@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { getDrawingSet, getPage, listPages } from '../../api/drawings'
 import { toApiError } from '../../api/errors'
 import {
+  carryGridDistances,
   findSimilarColumns,
   gridEditsOf,
   setPageGridEdits,
@@ -480,6 +481,21 @@ export function PageViewerPage() {
     },
     [pageHistory, detail, gridRestore],
   )
+  const carryDistances = useMutation({
+    mutationFn: () => carryGridDistances(projectId),
+    onSuccess: (result) => {
+      if (result.pages === 0) {
+        notify.info('Nothing to change', 'No other page draws these grids without their typed distances.')
+      } else {
+        const left = result.skipped.length
+        notify.success(
+          `Grid distances used on ${result.pages} page${result.pages === 1 ? '' : 's'}`,
+          `${result.queued.length} running again${left ? `; ${left} left as they are (review work or a run going): run those page by page` : ''}.`,
+        )
+      }
+      refreshGrids()
+    },
+  })
   const startGridPick = useCallback(() => {
     setAdding(null)
     setPickingReference(false)
@@ -1015,6 +1031,14 @@ export function PageViewerPage() {
                             onSelect={() => setGridFileOpen(true)}
                           >
                             Upload grids…
+                          </Menu.Item>
+                          <Menu.Item
+                            className="menu__item"
+                            title="The grid distances typed on any page of the project, used on every page that draws the same grids (those pages run again)"
+                            disabled={carryDistances.isPending}
+                            onSelect={() => carryDistances.mutate()}
+                          >
+                            Use grid distances on all pages
                           </Menu.Item>
                         </Menu.Content>
                       </Menu.Portal>

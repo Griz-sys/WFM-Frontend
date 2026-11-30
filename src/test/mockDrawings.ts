@@ -1352,6 +1352,9 @@ export const drawingHandlers = [
   }),
   // Upload grids (a Tekla file on the page), simplified: the file's grids on the page, the
   // first measured from, the others get a distance; the rest left out.
+  http.post('*/api/v1/projects/:id/grids/carry/', () =>
+    HttpResponse.json({ pages: 2, queued: ['00000000-0000-0000-0000-000000000001'], skipped: [{ page: '00000000-0000-0000-0000-000000000002', reason: 'review_in_progress' }] }),
+  ),
   http.post('*/api/v1/drawing-pages/:id/grids/import/', async ({ params, request }) => {
     const page = pageById(params.id as string) as Mutable<DrawingPage>
     const form = await request.formData()
