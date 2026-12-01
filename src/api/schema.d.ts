@@ -3551,6 +3551,11 @@ export interface components {
             label?: string;
             /** @description [x1, y1, x2, y2] of the line meant, when its label names several (PDF points) */
             at?: number[] | null;
+            /**
+             * @description delete: every line with the label (a misidentified grid)
+             * @default false
+             */
+            all: boolean;
             grid?: components["schemas"]["PageGridRequest"];
             /**
              * @description Confirm running again a page already reviewed

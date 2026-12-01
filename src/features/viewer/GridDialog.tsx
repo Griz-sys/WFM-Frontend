@@ -39,6 +39,8 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const [reviewWarning, setReviewWarning] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // a misidentified label: Delete removes every line with it, not just the one clicked
+  const [removeAll, setRemoveAll] = useState(false)
   const set = (changes: Partial<GridForm>) => onForm({ ...form, ...changes })
   const rotation = page.rotation
   const groups = slopeGroups(grids)
@@ -71,7 +73,9 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
       }
       return changePageGrid(
         page.id,
-        action === 'delete' || action === 'pick'
+        action === 'delete' && removeAll
+          ? { action, label: editing!, all: true }
+          : action === 'delete' || action === 'pick'
           ? { action, label: editing!, at: action === 'pick' ? line : at }
           : { action, label: editing ?? undefined, at, grid },
         { discardReview },
@@ -81,7 +85,12 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
     onSuccess: (_, { action }) => {
       const label = action === 'delete' || action === 'pick' ? editing : form.label.trim()
       const done = { add: 'added', edit: 'updated', delete: 'deleted', pick: 'set to this line' }[action]
-      const which = at && (action === 'edit' || action === 'delete') ? ' (this line only)' : ''
+      const which =
+        action === 'delete' && removeAll
+          ? ` (all ${repeated.count} lines)`
+          : at && (action === 'edit' || action === 'delete')
+          ? ' (this line only)'
+          : ''
       onSaved(before, `Grid “${label}”${which} ${done}: run the page again when you have finished with its grids`)
     },
     onError: (error) => {
@@ -211,18 +220,35 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
       </Dialog>
       <ConfirmDialog
         open={confirmDelete && !reviewWarning}
-        title={at ? `Delete this line of grid “${editing}”?` : `Delete grid “${editing}”?`}
-        confirmLabel={at ? 'Delete this line' : 'Delete grid'}
+        title={
+          removeAll
+            ? `Delete all ${repeated.count} lines of grid “${editing}”?`
+            : at
+            ? `Delete this line of grid “${editing}”?`
+            : `Delete grid “${editing}”?`
+        }
+        confirmLabel={removeAll ? 'Delete all lines' : at ? 'Delete this line' : 'Delete grid'}
         tone="danger"
         pending={save.isPending}
         error={save.error && !reviewWarning ? toApiError(save.error).message : null}
         onConfirm={() => save.mutate({ action: 'delete' })}
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => {
+          setConfirmDelete(false)
+          setRemoveAll(false)
+        }}
       >
-        {at ? (
+        {at && !removeAll ? (
           <p>The other lines labelled “{editing}” stay, and grids measured from it keep their reference.</p>
         ) : (
-          <p>Grids measured from it are measured from its own reference grid instead, with the distances added.</p>
+          <p>
+            {removeAll && `Every line labelled “${editing}” on this sheet is deleted. `}
+            Grids measured from it are measured from its own reference grid instead, with the distances added.
+          </p>
+        )}
+        {repeated.count > 1 && (
+          <label className="checkbox">
+            <input type="checkbox" checked={removeAll} onChange={(e) => setRemoveAll(e.target.checked)} /> Remove all instances of the grid
+          </label>
         )}
       </ConfirmDialog>
       <ConfirmDialog

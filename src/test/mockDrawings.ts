@@ -1351,6 +1351,7 @@ export const drawingHandlers = [
       action: 'add' | 'edit' | 'delete' | 'pick'
       label?: string
       at?: Ends
+      all?: boolean
       grid?: Record<string, unknown> & { label: string; orientation: string; x: number; y: number; reference?: string; distance?: string; direction?: string }
     }
     const edits = gridEditsOfMock(page)
@@ -1358,6 +1359,10 @@ export const drawingHandlers = [
     const copies = labels.filter((l) => l === body.label).length
     if (body.action === 'pick') {
       edits.primary = { ...edits.primary, [body.label!]: body.at! }
+    } else if (body.action === 'delete' && body.all) {
+      // every line with the label: the person's go, and every drawn copy
+      edits.grids = edits.grids.filter((r) => r.label !== body.label)
+      edits.deleted.push(body.label!)
     } else if (body.action === 'delete' && body.at && copies > 1) {
       edits.deleted.push({ label: body.label!, at: body.at })
     } else if (body.action === 'delete') {

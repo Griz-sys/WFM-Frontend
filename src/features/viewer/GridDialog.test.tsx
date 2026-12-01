@@ -67,6 +67,21 @@ describe('GridDialog on a label drawn more than once', () => {
     expect(posted).toEqual([expect.objectContaining({ action: 'delete', label: '1', at: ends(copy) })])
   })
 
+  it('removes every line with the label when "Remove all instances" is ticked', async () => {
+    const { dialog, onSaved } = open([real, copy, line('A', 300)], copy)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Grid' }))
+    let confirm = await screen.findByRole('dialog', { name: 'Delete this line of grid “1”?' })
+    const removeAll = within(confirm).getByRole('checkbox', { name: 'Remove all instances of the grid' })
+    expect(removeAll).not.toBeChecked()
+    await userEvent.click(removeAll)
+    confirm = await screen.findByRole('dialog', { name: 'Delete all 2 lines of grid “1”?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete all lines' }))
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(posted[0]).toMatchObject({ action: 'delete', label: '1', all: true })
+    expect(posted[0]).not.toHaveProperty('at')
+    expect(onSaved.mock.calls[0]![1]).toMatch(/Grid “1” \(all 2 lines\) deleted/)
+  })
+
   it('saves only the line clicked', async () => {
     const { dialog, onSaved } = open([real, copy], copy)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save Grid' }))
@@ -102,7 +117,9 @@ describe('GridDialog on a label drawn once', () => {
     const { dialog, onSaved } = open([a, line('1', 500)], a)
     expect(within(dialog).queryByText(/lines on this sheet are labelled/)).not.toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Grid' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete grid “A”?' })).getByRole('button', { name: 'Delete grid' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Delete grid “A”?' })
+    expect(within(confirm).queryByRole('checkbox', { name: /Remove all instances/ })).not.toBeInTheDocument()
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete grid' }))
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(posted[0]).toMatchObject({ action: 'delete', label: 'A' })
     expect(posted[0]).not.toHaveProperty('at')

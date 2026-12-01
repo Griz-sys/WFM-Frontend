@@ -219,7 +219,7 @@ export interface PageGridEdits {
  *  the real grid (``at``: that line's ends); the page runs again. */
 export async function changePageGrid(
   pageId: string,
-  change: { action: 'add' | 'edit' | 'delete' | 'pick'; label?: string; at?: LineEnds; grid?: PageGridInput },
+  change: { action: 'add' | 'edit' | 'delete' | 'pick'; label?: string; at?: LineEnds; all?: boolean; grid?: PageGridInput },
   options: { discardReview?: boolean } = {},
 ): Promise<DrawingPage> {
   const { data } = await apiClient.post<DrawingPage>(`/api/v1/drawing-pages/${pageId}/grids/`, {
