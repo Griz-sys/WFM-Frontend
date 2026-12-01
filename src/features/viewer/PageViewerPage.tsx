@@ -360,7 +360,7 @@ export function PageViewerPage() {
       }
       if (gridPick === 'point') {
         setGridPick(null)
-        setGridDialog({ point: location, editing: null, form: BLANK_GRID_FORM })
+        setGridDialog({ point: location, editing: null, form: detail ? initialForm(detail, detailRun?.grids ?? [], null, location) : BLANK_GRID_FORM })
         return
       }
       if (drawingArea || boxRemoving) {
@@ -392,7 +392,7 @@ export function PageViewerPage() {
       setTab('quantities')
       setPanelOpen(true)
     },
-    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation],
+    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation, detail, detailRun],
   )
 
   // Selecting in the list zooms the drawing to the member; selecting on the drawing opens
@@ -899,8 +899,9 @@ export function PageViewerPage() {
           }
           columns={detailRun?.columns ?? undefined}
           onColumnClick={canRun && !reviewLocked ? setRemovingColumn : undefined}
+          // not while the grid form is open: a click would swap it for another grid's and lose the typing
           onGridClick={
-            gridsEditable && detail
+            gridsEditable && detail && !gridDialog
               ? (label, point) => {
                   const record = gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label)
                   setGridDialog({

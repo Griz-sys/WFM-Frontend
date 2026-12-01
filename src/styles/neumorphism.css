@@ -259,8 +259,7 @@ h2 { letter-spacing: -0.01em; }
 .stepper__step[data-status='current'] .stepper__dot { box-shadow: var(--neu-inset-sm), 0 0 0 2px var(--color-primary); }
 
 /* --- Popovers and dialogs ----------------------------------------------------------------- */
-.dialog-overlay { background: rgb(20 26 38 / 35%); backdrop-filter: blur(3px); }
-.dialog { border-radius: var(--radius-lg); background: var(--color-bg); box-shadow: var(--neu-raised), 0 24px 60px rgb(0 0 0 / 22%); padding: var(--space-8); }
+.dialog-overlay { background: rgb(20 26 38 / 35%); backdrop-filter: blur(3px); }.dialog { border-radius: var(--radius-lg); background: var(--color-bg); box-shadow: var(--neu-raised), 0 24px 60px rgb(0 0 0 / 22%); padding: var(--space-8); }
 .dialog__close:hover { box-shadow: var(--neu-raised-xs); }
 .menu { border: none; border-radius: var(--radius); background: var(--color-surface-raised); box-shadow: var(--neu-raised), 0 12px 30px rgb(0 0 0 / 15%); }
 .menu__item[data-highlighted] { background: var(--color-primary-soft); color: var(--color-text); }

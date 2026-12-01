@@ -347,6 +347,8 @@ a.button { text-decoration: none; justify-content: center; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
+.dialog__header--movable { cursor: grab; user-select: none; touch-action: none; }
+.dialog__header--movable:active { cursor: grabbing; }
 .dialog__title { margin: 0 var(--space-8) var(--space-2) 0; font-size: 1.25rem; }
 .dialog__description { margin: 0 0 var(--space-4); color: var(--color-text-muted); }
 .dialog__close {

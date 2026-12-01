@@ -101,11 +101,95 @@ export function slopeGroups(grids: GridLine[]) {
   return groups
 }
 
-/** What the dialog opens with: a new grid at the point, or the grid being edited (as seen). */
-export function initialForm(page: DrawingPage, grids: GridLine[], editing: string | null): GridForm {
+/** The grids a new grid can be measured from: those of its own orientation as seen, or for a
+ *  diagonal those of its group (the same slope). Never itself, a grid labelled as the form is, or an arc. */
+export function referencesFor(grids: GridLine[], form: GridForm, editing: string | null, rotation: number): GridLine[] {
+  const diagonal = form.orientation === 'diagonal'
+  const groupSlope = form.group ? Number(form.group) : null
+  return grids.filter((g) => {
+    if (g.label === editing || g.label === form.label || g.arc) return false
+    if (!diagonal) return seenOrientation(kindOf(g), rotation) === form.orientation
+    const slope = slopeOf(g)
+    return groupSlope !== null && slope !== null && kindOf(g) === 'diagonal' && Math.abs(slope - groupSlope) <= SLOPE_TOLERANCE
+  })
+}
+
+/** How far (PDF points, as seen on the sheet) the point is from a grid line, signed: positive to
+ *  the right of a vertical one, above a horizontal one, or on the lower side of a diagonal. */
+function offsetFrom(orientation: Orientation, ref: GridLine, point: [number, number], rotation: number): number {
+  const [px, py] = seen(point, rotation)
+  const [ax, ay] = seen([ref.x1, ref.y1], rotation)
+  const [bx, by] = seen([ref.x2, ref.y2], rotation)
+  if (orientation === 'vertical') return px - ax
+  if (orientation === 'horizontal') return py - ay
+  // a diagonal: along its normal that points down (the left, when it is upright)
+  const length = Math.hypot(bx - ax, by - ay)
+  if (length < 1e-9) return 0
+  let nx = (ay - by) / length
+  let ny = (bx - ax) / length
+  if (ny > 1e-9 || (Math.abs(ny) <= 1e-9 && nx > 0)) [nx, ny] = [-nx, -ny]
+  return (px - ax) * nx + (py - ay) * ny
+}
+
+/** 126 → 10' 6"; '' when it rounds to less than an inch (what the distance field takes). */
+function feetInchesText(inches: number): string {
+  const total = Math.round(inches)
+  return total > 0 ? `${Math.floor(total / 12)}' ${total % 12}"` : ''
+}
+
+/** The form measured from ``ref``: the grid as reference, the distance to the point as the page's
+ *  scale gives it (PDF points → real inches) and the side it lies on. No ``ref`` clears both. */
+export function measuredFrom(
+  form: GridForm,
+  ref: GridLine | undefined,
+  point: [number, number],
+  rotation: number,
+  scaleRatio: number | null,
+): GridForm {
+  if (!ref) return { ...form, reference: '', distance: '' }
+  const offset = offsetFrom(form.orientation, ref, point, rotation)
+  return {
+    ...form,
+    reference: ref.label,
+    distance: scaleRatio ? feetInchesText((Math.abs(offset) * scaleRatio) / 72) : '',
+    direction: offset < 0 ? '-' : '+',
+  }
+}
+
+export interface NearestContext {
+  grids: GridLine[]
+  point: [number, number]
+  /** The grid being edited (its label), or null when adding one. */
+  editing: string | null
+  rotation: number
+  /** Real inches per inch on the sheet (96 for 1/8" = 1'-0"); null when the page has no scale. */
+  scaleRatio: number | null
+}
+
+/** The form measured from the closest grid of its group to the point. */
+export function withNearestReference(form: GridForm, { grids, point, editing, rotation, scaleRatio }: NearestContext): GridForm {
+  let nearest: GridLine | undefined
+  let best = Infinity
+  for (const ref of referencesFor(grids, form, editing, rotation)) {
+    const away = Math.abs(offsetFrom(form.orientation, ref, point, rotation))
+    if (away < best) {
+      best = away
+      nearest = ref
+    }
+  }
+  return measuredFrom(form, nearest, point, rotation, scaleRatio)
+}
+
+/** What the dialog opens with: a new grid at the point (measured from the closest grid), or the
+ *  grid being edited (as seen). */
+export function initialForm(page: DrawingPage, grids: GridLine[], editing: string | null, point?: [number, number]): GridForm {
   const blank = BLANK_GRID_FORM
-  if (!editing) return blank
   const rotation = page.rotation
+  if (!editing) {
+    return point
+      ? withNearestReference(blank, { grids, point, editing, rotation, scaleRatio: page.current_run?.scale_ratio ?? null })
+      : blank
+  }
   const record = gridEditsOf(page.grid_edits).grids.find((r) => r.label === editing)
   if (record) {
     const inches = record.distance_in
