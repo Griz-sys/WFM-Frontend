@@ -1,7 +1,7 @@
 import type { ProjectGrid } from '../../api/types'
 
-/** Two grid lines this close (mm, 6") that run the same way are one line drawn twice. */
-const SAME_PLACE_MM = 152.4
+/** Two grid lines closer than this (mm, 1") that run the same way are one line drawn twice. */
+const SAME_PLACE_MM = 25.4
 
 export type GridConflictKind = 'same_label' | 'overlapping' | 'plans_disagree'
 
