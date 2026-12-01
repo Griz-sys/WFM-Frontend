@@ -15,6 +15,7 @@ import {
   removeLike,
   undoRemoveInBox,
   type FindSimilarResult,
+  type LineEnds,
   type PageGridEdits,
   type RemovedInBox,
 } from '../../api/processing'
@@ -156,7 +157,7 @@ export function PageViewerPage() {
   const [gridPick, setGridPick] = useState<'point' | 'slope' | null>(null)
   // Upload grids: a grids file exported from Tekla gives the page's grids its distances.
   const [gridFileOpen, setGridFileOpen] = useState(false)
-  const [gridDialog, setGridDialog] = useState<{ point: [number, number]; editing: string | null; form: GridForm } | null>(null)
+  const [gridDialog, setGridDialog] = useState<{ point: [number, number]; editing: string | null; line?: LineEnds; form: GridForm } | null>(null)
   // The page's grids before each change (Undo) and after each undo (Redo): Ctrl+Z / Ctrl+Y.
   const [gridHistory, setGridHistory] = useState<{ pageId: string; undo: PageGridEdits[]; redo: PageGridEdits[] }>({
     pageId: '',
@@ -902,11 +903,13 @@ export function PageViewerPage() {
           // not while the grid form is open: a click would swap it for another grid's and lose the typing
           onGridClick={
             gridsEditable && detail && !gridDialog
-              ? (label, point) => {
-                  const record = gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label)
+              ? (label, point, line) => {
+                  // a drawn copy of a label the person placed elsewhere is that copy, not their record
+                  const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
                   setGridDialog({
                     point: record ? [record.x, record.y] : point,
                     editing: label,
+                    line: [line.x1, line.y1, line.x2, line.y2],
                     form: initialForm(detail, detailRun?.grids ?? [], label),
                   })
                 }
@@ -1313,6 +1316,7 @@ export function PageViewerPage() {
           grids={detailRun?.grids ?? []}
           point={gridDialog.point}
           editing={gridDialog.editing}
+          line={gridDialog.line}
           form={gridDialog.form}
           onForm={(form) => setGridDialog((d) => d && { ...d, form })}
           hidden={gridPick === 'slope'}

@@ -102,18 +102,42 @@ function findMember(id: string): { member: MockMember; pageId: string } | null {
   return null
 }
 
-type MockGridEdits = { grids: (Record<string, unknown> & { label: string; orientation: string; x: number; y: number; replaces?: string | null })[]; deleted: string[] }
+type Ends = [number, number, number, number]
+type MockGridEdits = {
+  grids: (Record<string, unknown> & { label: string; orientation: string; x: number; y: number; replaces?: string | null; replaces_at?: Ends | null })[]
+  deleted: (string | { label: string; at: Ends })[]
+  primary?: Record<string, Ends>
+}
 const drawnGridsOf = new Map<string, Record<string, unknown>[]>()
 
 function gridEditsOfMock(page: DrawingPage): MockGridEdits {
   const raw = (page.grid_edits ?? {}) as Partial<MockGridEdits>
-  return { grids: [...(raw.grids ?? [])], deleted: [...(raw.deleted ?? [])] }
+  const edits: MockGridEdits = { grids: [...(raw.grids ?? [])], deleted: [...(raw.deleted ?? [])] }
+  if (raw.primary) edits.primary = { ...raw.primary }
+  return edits
+}
+
+const deletedLabel = (entry: MockGridEdits['deleted'][number]) => (typeof entry === 'string' ? entry : entry.label)
+
+/** The same line, as the server matches one by its ends (either way round). */
+function sameEnds(g: Record<string, unknown>, at: Ends | null | undefined): boolean {
+  if (!at) return false
+  const near = (a: unknown, b: number) => Math.abs((a as number) - b) <= 1.5
+  const [x1, y1, x2, y2] = at
+  return (near(g.x1, x1) && near(g.y1, y1) && near(g.x2, x2) && near(g.y2, y2)) || (near(g.x1, x2) && near(g.y1, y2) && near(g.x2, x1) && near(g.y2, y1))
+}
+
+function isGone(g: Record<string, unknown>, edits: MockGridEdits): boolean {
+  const removes = (label: string, at: Ends | null | undefined) => g.label === label && (!at || sameEnds(g, at))
+  return (
+    edits.deleted.some((e) => (typeof e === 'string' ? g.label === e : removes(e.label, e.at))) ||
+    edits.grids.some((r) => r.replaces && removes(r.replaces, r.replaces_at))
+  )
 }
 
 function currentGridLabels(page: DrawingPage, edits: MockGridEdits): string[] {
   const drawn = drawnGridsOf.get(page.id) ?? ((page.current_run?.grids ?? []) as Record<string, unknown>[])
-  const gone = new Set([...edits.deleted, ...edits.grids.map((r) => r.replaces).filter(Boolean)])
-  return [...drawn.map((g) => g.label as string).filter((l) => !gone.has(l)), ...edits.grids.map((r) => r.label)]
+  return [...drawn.filter((g) => !isGone(g, edits)).map((g) => g.label as string), ...edits.grids.map((r) => r.label)]
 }
 
 /** The page's grids with its edits, shown at once on the current run (as the server does). */
@@ -124,12 +148,15 @@ function applyGridEdits(page: Mutable<DrawingPage>) {
   if (!drawnGridsOf.has(page.id)) drawnGridsOf.set(page.id, run.grids.filter((g) => !g.person))
   const drawn = drawnGridsOf.get(page.id)!
   const edits = gridEditsOfMock(page)
-  const gone = new Set([...edits.deleted, ...edits.grids.map((r) => r.replaces).filter(Boolean)])
   const xs = drawn.flatMap((g) => [g.x1 as number, g.x2 as number])
   const ys = drawn.flatMap((g) => [g.y1 as number, g.y2 as number])
   const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  const picked = (g: Record<string, unknown>) => edits.primary?.[g.label as string]
   run.grids = [
-    ...drawn.filter((g) => !gone.has(g.label as string)),
+    // a person's pick: the label's other lines are its copies
+    ...drawn
+      .filter((g) => !isGone(g, edits))
+      .map((g) => (picked(g) ? { ...g, secondary: !sameEnds(g, picked(g)) } : g)),
     ...edits.grids.map((rec) => {
       const vertical = rec.orientation === 'vertical'
       const ends = vertical ? { x1: rec.x, y1: b, x2: rec.x, y2: t } : { x1: l, y1: rec.y, x2: r, y2: rec.y }
@@ -1243,7 +1270,7 @@ export const drawingHandlers = [
       const backGrids = body.undo.grids ?? []
       if (backGrids.length) {
         const edits = gridEditsOfMock(page)
-        page.grid_edits = { ...edits, deleted: edits.deleted.filter((l) => !backGrids.includes(l)) }
+        page.grid_edits = { ...edits, deleted: edits.deleted.filter((e) => !backGrids.includes(deletedLabel(e))) }
         applyGridEdits(page)
       }
       return HttpResponse.json({ columns: [], members: [], kept: [], grids: [] })
@@ -1272,7 +1299,7 @@ export const drawingHandlers = [
         : [
             ...new Set(
               drawn
-                .filter((g) => !edits.deleted.includes(g.label as string))
+                .filter((g) => !isGone(g, edits))
                 .filter((g) =>
                   [...(g.bubbles as number[][]), [g.x1, g.y1], [g.x2, g.y2]].some(([x, y]) => inside(x as number, y as number)),
                 )
@@ -1321,13 +1348,19 @@ export const drawingHandlers = [
   http.post('*/api/v1/drawing-pages/:id/grids/', async ({ params, request }) => {
     const page = pageById(params.id as string) as Mutable<DrawingPage>
     const body = (await request.json()) as {
-      action: 'add' | 'edit' | 'delete'
+      action: 'add' | 'edit' | 'delete' | 'pick'
       label?: string
+      at?: Ends
       grid?: Record<string, unknown> & { label: string; orientation: string; x: number; y: number; reference?: string; distance?: string; direction?: string }
     }
     const edits = gridEditsOfMock(page)
     const labels = currentGridLabels(page, edits)
-    if (body.action === 'delete') {
+    const copies = labels.filter((l) => l === body.label).length
+    if (body.action === 'pick') {
+      edits.primary = { ...edits.primary, [body.label!]: body.at! }
+    } else if (body.action === 'delete' && body.at && copies > 1) {
+      edits.deleted.push({ label: body.label!, at: body.at })
+    } else if (body.action === 'delete') {
       const own = edits.grids.find((r) => r.label === body.label)
       if (own) {
         edits.grids = edits.grids.filter((r) => r !== own)
@@ -1340,6 +1373,7 @@ export const drawingHandlers = [
       }
       const record = { ...g, slope: g.slope ?? null, real_angle: g.real_angle ?? null, reference: g.reference ?? '', distance_text: g.distance ?? '', distance_in: null, base: Boolean(g.base), replaces: null as string | null }
       if (body.action === 'add') edits.grids.push(record)
+      else if (body.at && copies > 1) edits.grids.push({ ...record, replaces: body.label!, replaces_at: body.at })
       else {
         const i = edits.grids.findIndex((r) => r.label === body.label)
         if (i >= 0) edits.grids[i] = { ...record, replaces: edits.grids[i]!.replaces as string | null }

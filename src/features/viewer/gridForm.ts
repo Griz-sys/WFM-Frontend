@@ -1,7 +1,24 @@
-import { gridEditsOf } from '../../api/processing'
+import { gridEditsOf, type LineEnds } from '../../api/processing'
 import type { DrawingPage, GridLine } from '../../api/types'
 
 export type Orientation = 'vertical' | 'horizontal' | 'diagonal'
+
+const SAME_LINE = 1.5 // PDF points, as the backend matches a line by its ends
+
+function isLine(g: GridLine, ends: LineEnds): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_LINE
+  const [x1, y1, x2, y2] = ends
+  return (near(g.x1, x1) && near(g.y1, y1) && near(g.x2, x2) && near(g.y2, y2)) || (near(g.x1, x2) && near(g.y1, y2) && near(g.x2, x1) && near(g.y2, y1))
+}
+
+/** The lines named ``label`` on the page, and the clicked one among them when there are several. */
+export function repeatedLine(grids: GridLine[], label: string | null, line: LineEnds | undefined) {
+  const copies = label ? grids.filter((g) => g.label === label && !g.arc) : []
+  const clicked = line && copies.length > 1 ? copies.find((g) => isLine(g, line)) : undefined
+  // the real grid already: the copies around it are faded (secondary) and it is not
+  const isReal = clicked !== undefined && !clicked.secondary && copies.every((g) => g === clicked || g.secondary)
+  return { clicked, count: copies.length, isReal }
+}
 
 /** The dialog's values, kept while the person picks a second point for the slope. */
 export interface GridForm {

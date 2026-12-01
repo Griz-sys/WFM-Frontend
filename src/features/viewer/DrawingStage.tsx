@@ -76,8 +76,9 @@ interface DrawingStageProps {
   columns?: ColumnSymbol[] | null
   /** A click on a column's box (a person removing a column found wrongly); none: not clickable. */
   onColumnClick?: (column: ColumnSymbol) => void
-  /** Clicking a grid line edits it (Add grids): its label and the point clicked. */
-  onGridClick?: (label: string, point: [number, number]) => void
+  /** Clicking a grid line edits it (Add grids): its label, the point clicked and the line (which
+   *  one, when the label names several). */
+  onGridClick?: (label: string, point: [number, number], line: GridLine) => void
   /** Structural grid lines found on the plan, drawn when ``showGrids`` is on. */
   grids?: GridLine[] | null
   /** Reference lines at the ends of dimensions printed from a grid line, drawn with the grids. */
@@ -542,7 +543,7 @@ function GridOverlay({
   viewport: PageViewport
   grids: GridLine[]
   dimensionLines: DimensionLine[]
-  onGridClick?: (label: string, point: [number, number]) => void
+  onGridClick?: (label: string, point: [number, number], line: GridLine) => void
 }) {
   return (
     <svg
@@ -569,7 +570,7 @@ function GridOverlay({
         const carried = g.from_page != null ? `: ${g.distance_text} from ${g.reference} (typed on page ${g.from_page})` : ''
         const title = <title>{`Grid ${g.label}${carried}${note}`}</title>
         const edit = onGridClick
-          ? () => onGridClick(g.label, [(g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2])
+          ? () => onGridClick(g.label, [(g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2], g)
           : undefined
         return (
           <g
