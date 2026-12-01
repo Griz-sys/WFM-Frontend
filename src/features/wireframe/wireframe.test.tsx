@@ -301,6 +301,15 @@ describe('Project grids', () => {
     await waitFor(() => expect(within(row).getAllByText("31'-6\"")).toHaveLength(2))
     expect(within(row).getByText('You')).toBeInTheDocument()
 
+    // A fractional position reads the same in both columns, not rounded to the inch in the spacing.
+    await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
+    dialog = await screen.findByRole('dialog', { name: 'Grid 2' })
+    await userEvent.clear(within(dialog).getByLabelText('From the origin'))
+    await userEvent.type(within(dialog).getByLabelText('From the origin'), "19'-1 1/2\"")
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(within(within(card()).getByRole('row', { name: /^2 / })).getAllByText("19'-1 1/2\"")).toHaveLength(2))
+
     await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
     dialog = await screen.findByRole('dialog', { name: 'Add a grid' })
     await userEvent.type(within(dialog).getByLabelText('Label'), 'B')

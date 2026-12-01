@@ -1,5 +1,5 @@
 import type { WireframeGrid } from '../../api/types'
-import { signedFeetInches } from '../abm/format'
+import { signedFeetInchesSixteenths } from '../abm/format'
 
 /** Placing a member by grid and offset, as the old Wireframer did ("C/4, 2'-6" right"): the
  *  point is the grid line's position plus the offset, written in feet-inches for the fields. */
@@ -42,7 +42,7 @@ export function gridPoint(grids: WireframeGrid[], x: GridOffset, y: GridOffset):
     if (!line) return `Pick an ${axis} grid.`
     const offset = parseFeetInches(pick.offset)
     if (offset === null) return `${axis} offset: type a length like 2'-6".`
-    out[i] = signedFeetInches(String(Number(line.position_mm) + offset)) ?? ''
+    out[i] = signedFeetInchesSixteenths(String(Number(line.position_mm) + offset)) ?? ''
   }
   return out
 }
@@ -54,5 +54,6 @@ export function nearestGrid(grids: WireframeGrid[], direction: 'x' | 'y', mm: st
   const at = Number(mm)
   const near = lines.reduce((a, b) => (Math.abs(Number(b.position_mm) - at) < Math.abs(Number(a.position_mm) - at) ? b : a))
   const gap = at - Number(near.position_mm)
-  return { label: near.label, offset: Math.abs(gap) < 12.7 ? '0' : signedFeetInches(String(gap)) ?? '0' }
+  const offset = signedFeetInchesSixteenths(String(gap)) ?? '0'
+  return { label: near.label, offset: offset === `0'-0"` ? '0' : offset }
 }

@@ -19,7 +19,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { signedFeetInches } from '../abm/format'
+import { signedFeetInchesSixteenths } from '../abm/format'
 import { gridConflicts, type GridConflictKind } from './gridConflicts'
 import { GridSources } from './GridSources'
 
@@ -106,7 +106,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   for (const direction of ['x', 'y'] as const) {
     const line = rows.filter((g) => g.direction === direction && !g.hidden)
     line.forEach((g, i) => {
-      if (i > 0) spacing.set(g.id, signedFeetInches(String(Number(g.position_mm) - Number(line[i - 1]!.position_mm))) ?? '')
+      if (i > 0) spacing.set(g.id, signedFeetInchesSixteenths(String(Number(g.position_mm) - Number(line[i - 1]!.position_mm))) ?? '')
     })
   }
 

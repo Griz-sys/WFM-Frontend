@@ -1,7 +1,10 @@
 import { gridEditsOf, type LineEnds } from '../../api/processing'
 import type { DrawingPage, GridLine } from '../../api/types'
+import { signedFeetInchesSixteenths } from '../abm/format'
 
 export type Orientation = 'vertical' | 'horizontal' | 'diagonal'
+
+const MM_PER_INCH = 25.4
 
 const SAME_LINE = 1.5 // PDF points, as the backend matches a line by its ends
 
@@ -148,10 +151,10 @@ function offsetFrom(orientation: Orientation, ref: GridLine, point: [number, num
   return (px - ax) * nx + (py - ay) * ny
 }
 
-/** 126 → 10' 6"; '' when it rounds to less than an inch (what the distance field takes). */
+/** 126.5 → 10' 6 1/2" to the nearest 1/16"; '' when it rounds to nothing (what the distance field takes). */
 function feetInchesText(inches: number): string {
-  const total = Math.round(inches)
-  return total > 0 ? `${Math.floor(total / 12)}' ${total % 12}"` : ''
+  const text = signedFeetInchesSixteenths(String(inches * MM_PER_INCH))
+  return !text || text === `0'-0"` ? '' : text.replace("'-", "' ")
 }
 
 /** The form measured from ``ref``: the grid as reference, the distance to the point as the page's

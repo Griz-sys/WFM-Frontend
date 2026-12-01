@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw'
 
 import { ApiError } from '../api/errors'
+import { signedFeetInchesSixteenths } from '../features/abm/format'
 
 import type { DrawingPage, DrawingSet } from '../api/types'
 import { mockBackend } from './mockBackend'
@@ -188,8 +189,8 @@ function revise(m: MockMember, action: string, before: object, after: object, re
 /** Very small length parser for the mock: 24'-3" / 291" / 7391 mm / bare mm. */
 function parseLength(text: string): number | null | 'invalid' {
   if (!text.trim()) return null
-  const ft = /^(\d+)'(?:\s*-?\s*(\d+)")?$/.exec(text.trim())
-  if (ft) return Math.round((Number(ft[1]) * 12 + Number(ft[2] ?? 0)) * 254) / 10
+  const ft = /^(\d+)'(?:\s*-?\s*(\d+)(?:\s+(\d+)\/(\d+))?")?$/.exec(text.trim())
+  if (ft) return Math.round((Number(ft[1]) * 12 + Number(ft[2] ?? 0) + (ft[3] ? Number(ft[3]) / Number(ft[4]) : 0)) * 254) / 10
   const mm = /^(\d+(?:\.\d+)?)\s*(mm)?$/.exec(text.trim())
   if (mm) return Number(mm[1])
   return 'invalid'
@@ -321,10 +322,7 @@ function drawnGrids(): MockGrid[] {
 
 /** Feet-inches of a signed mm value, as the backend shows a grid position. */
 function signedFtIn(mm: number): string {
-  const sixteenths = Math.round((Math.abs(mm) / 25.4) * 16)
-  const feet = Math.floor(sixteenths / 192)
-  const inches = Math.round((sixteenths % 192) / 16)
-  return `${mm < 0 ? '-' : ''}${feet}'-${inches}"`
+  return signedFeetInchesSixteenths(String(mm)) ?? ''
 }
 
 interface MockWireframe {
