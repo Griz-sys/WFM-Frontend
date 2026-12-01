@@ -239,6 +239,15 @@ export function gridEditsOf(raw: unknown): PageGridEdits {
   return { grids: value.grids ?? [], deleted: value.deleted ?? [] }
 }
 
+export type CarryGridDistancesResult = Schemas['CarryGridDistancesResult']
+
+/** "Use on all pages": the grid distances typed on any page, on every processed page that
+ *  draws the same grids (those pages run again; pages with review work are listed). */
+export async function carryGridDistances(projectId: string): Promise<CarryGridDistancesResult> {
+  const { data } = await apiClient.post<CarryGridDistancesResult>(`/api/v1/projects/${projectId}/grids/carry/`)
+  return data
+}
+
 export type PageGridImportResult = Schemas['PageGridImportResult']
 
 /** A Tekla grids file on the page (the old Wireframer's "Attach Grids CSV"): the page's grids

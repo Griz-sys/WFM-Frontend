@@ -215,5 +215,9 @@ export function initialForm(page: DrawingPage, grids: GridLine[], editing: strin
     label: drawn.label,
     orientation: seenOrientation(kindOf(drawn), rotation),
     slope: diagonal && slope !== null ? String(seenSlope(slope, rotation)) : '',
+    // A distance typed on another page and used here: shown, so it can be changed for this page.
+    ...(drawn.from_page != null && drawn.reference
+      ? { reference: drawn.reference, distance: (drawn.distance_text || '').replace(/^-/, '') }
+      : {}),
   }
 }

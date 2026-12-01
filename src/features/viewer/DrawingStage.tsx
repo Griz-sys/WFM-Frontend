@@ -566,7 +566,8 @@ function GridOverlay({
         const [x1, y1] = viewport.convertToViewportPoint(g.x1, g.y1) as [number, number]
         const [x2, y2] = viewport.convertToViewportPoint(g.x2, g.y2) as [number, number]
         const note = g.secondary ? ' (another line is the real grid; no grid points here)' : g.drawn ? '' : ' (only a stub is drawn; position inferred)'
-        const title = <title>{`Grid ${g.label}${note}`}</title>
+        const carried = g.from_page != null ? `: ${g.distance_text} from ${g.reference} (typed on page ${g.from_page})` : ''
+        const title = <title>{`Grid ${g.label}${carried}${note}`}</title>
         const edit = onGridClick
           ? () => onGridClick(g.label, [(g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2])
           : undefined

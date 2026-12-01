@@ -474,6 +474,14 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(await screen.findByRole('button', { name: 'Undo grid' })).toBeInTheDocument()
   })
 
+  it('uses the grid distances typed on any page on every page drawing the same grids', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await gridsMenu('Use grid distances on all pages')
+    expect(await screen.findByText('Grid distances used on 2 pages')).toBeInTheDocument()
+    expect(screen.getByText(/1 running again; 1 left as they are/)).toBeInTheDocument()
+  })
+
   it('a label already on the page is refused', async () => {
     await openProcessedPage()
     await screen.findByRole('table', { name: /Detected members/ })

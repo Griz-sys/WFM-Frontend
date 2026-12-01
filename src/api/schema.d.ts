@@ -1543,6 +1543,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_pk}/grids/carry/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description "Use on all pages": the grid distances typed on any page, used on every processed page
+         *     that draws the same grids (pages run again).
+         */
+        post: operations["projects_grids_carry_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_pk}/members/": {
         parameters: {
             query?: never;
@@ -2245,6 +2265,15 @@ export interface components {
             changes?: components["schemas"]["BulkChangesRequest"];
             /** @default  */
             reason: string;
+        };
+        /**
+         * @description The pages drawing grids with distances typed on another page: run again, or left as they
+         *     are (review work, a job running) with the distances shown.
+         */
+        CarryGridDistancesResult: {
+            pages: number;
+            queued: string[];
+            skipped: components["schemas"]["SetScaleSkipped"][];
         };
         /**
          * @description * `members` - members
@@ -3089,6 +3118,18 @@ export interface components {
             secondary: boolean;
             /** @description A curved grid line: its circle and span (x1…y2 are then its ends) */
             arc?: components["schemas"]["GridArc"] | null;
+            /** @description Its distance was typed on this page number of the project (carried here) */
+            from_page?: number | null;
+            /**
+             * @description Carried: the grid its distance is from
+             * @default
+             */
+            reference: string;
+            /**
+             * @description Carried: the distance as typed, ft-in
+             * @default
+             */
+            distance_text: string;
         };
         /**
          * @description * `vertical` - vertical
@@ -7781,6 +7822,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DrawingSet"];
+                };
+            };
+        };
+    };
+    projects_grids_carry_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarryGridDistancesResult"];
                 };
             };
         };
