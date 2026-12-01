@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DrawingPage, GridLine } from '../../api/types'
-import { initialForm, seenDirection, seenOrientation, seenSlope, slopeBetween } from './gridForm'
+import {
+  BLANK_GRID_FORM,
+  initialForm,
+  measuredFrom,
+  referencesFor,
+  seenDirection,
+  seenOrientation,
+  seenSlope,
+  slopeBetween,
+  withNearestReference,
+} from './gridForm'
 
 const grid = (label: string, x1: number, y1: number, x2: number, y2: number, orientation: string) =>
   ({ label, x1, y1, x2, y2, orientation, angle: 0, drawn: true, bubbles: [] }) as unknown as GridLine
-const page = (rotation: number, grid_edits = {}) => ({ rotation, grid_edits }) as unknown as DrawingPage
+/** ``scale_ratio`` 96 is 1/8" = 1'-0": one PDF point is 96/72 real inches. */
+const page = (rotation: number, grid_edits = {}, scale_ratio: number | null = 96) =>
+  ({ rotation, grid_edits, current_run: { scale_ratio } }) as unknown as DrawingPage
 
 describe('grid dialog on a sheet stored turned (Clwan Up: /Rotate 90)', () => {
   it('shows a PDF-horizontal grid as the vertical line seen on the sheet', () => {
@@ -30,5 +42,77 @@ describe('grid dialog on a sheet stored turned (Clwan Up: /Rotate 90)', () => {
     expect(slopeBetween([0, 0], [10, 0], 90)).toBe('')
     expect(slopeBetween([0, 0], [10, 5], 0)).toBe('0.5')
     expect(slopeBetween([0, 0], [10, 5], 90)).toBe('-2')
+  })
+})
+
+describe('a new grid opens with the closest grid of its group as reference', () => {
+  const v1 = grid('V1', 100, 0, 100, 1000, 'vertical')
+  const v2 = grid('V2', 400, 0, 400, 1000, 'vertical')
+  const h1 = grid('H1', 0, 100, 1000, 100, 'horizontal')
+  const h2 = grid('H2', 0, 400, 1000, 400, 'horizontal')
+
+  it('takes the nearer vertical grid and the scaled distance to it, on its left', () => {
+    const form = initialForm(page(0), [v1, v2], null, [310, 500])
+    // 90 pt at 1/8" = 1'-0" is 120"
+    expect(form).toMatchObject({ orientation: 'vertical', reference: 'V2', distance: `10' 0"`, direction: '-' })
+  })
+
+  it('rounds to the inch, and puts a grid right of its reference on +', () => {
+    // 60 pt is 80"
+    expect(initialForm(page(0), [v1, v2], null, [160, 500])).toMatchObject({ reference: 'V1', distance: `6' 8"`, direction: '+' })
+    // 40 pt is 53.3": 4'-5"
+    expect(initialForm(page(0), [v1, v2], null, [60, 500])).toMatchObject({ reference: 'V1', distance: `4' 5"`, direction: '-' })
+  })
+
+  it('takes a horizontal form’s nearer horizontal grid: above is +, below is -', () => {
+    const ctx = { grids: [h1, h2, v1], editing: null, rotation: 0, scaleRatio: 96 }
+    const horizontal = { ...BLANK_GRID_FORM, orientation: 'horizontal' as const }
+    expect(withNearestReference(horizontal, { ...ctx, point: [500, 160] })).toMatchObject({ reference: 'H1', distance: `6' 8"`, direction: '+' })
+    expect(withNearestReference(horizontal, { ...ctx, point: [500, 60] })).toMatchObject({ reference: 'H1', distance: `4' 5"`, direction: '-' })
+  })
+
+  it('measures along the sheet as seen when the page is stored turned (/Rotate 90)', () => {
+    // a PDF-horizontal grid is a vertical line on the sheet; the point is 60 pt to its right
+    const form = initialForm(page(90), [h1], null, [500, 160])
+    expect(form).toMatchObject({ orientation: 'vertical', reference: 'H1', distance: `6' 8"`, direction: '+' })
+  })
+
+  it('leaves the distance empty without a scale, or when it rounds to nothing', () => {
+    expect(initialForm(page(0, {}, null), [v1, v2], null, [310, 500])).toMatchObject({ reference: 'V2', distance: '' })
+    expect(initialForm(page(0), [v1, v2], null, [100.2, 500])).toMatchObject({ reference: 'V1', distance: '' })
+  })
+
+  it('leaves the reference empty when the group has no grid', () => {
+    expect(initialForm(page(0), [h1, h2], null, [310, 500])).toMatchObject({ reference: '', distance: '' })
+  })
+
+  it('measures a diagonal from the nearest grid of the chosen group, on the side it lies', () => {
+    const d1 = grid('D1', 0, 0, 1000, 1000, 'diagonal')
+    const d2 = grid('D2', 0, 500, 1000, 1500, 'diagonal')
+    const steep = grid('S1', 0, 1000, 1000, 0, 'diagonal')
+    const ctx = { grids: [d1, d2, steep], editing: null, rotation: 0, scaleRatio: 96 }
+    const diagonal = { ...BLANK_GRID_FORM, orientation: 'diagonal' as const, group: '1' }
+    // 200 / √2 = 141.4 pt from D1 (not D2, and not S1, which is another slope): 188.6" is 15'-9"
+    expect(withNearestReference(diagonal, { ...ctx, point: [600, 400] })).toMatchObject({ reference: 'D1', distance: `15' 9"`, direction: '+' })
+    expect(withNearestReference(diagonal, { ...ctx, point: [400, 600] })).toMatchObject({ reference: 'D1', direction: '-' })
+    // a new slope has no group to measure within
+    expect(withNearestReference({ ...diagonal, group: '' }, { ...ctx, point: [600, 400] })).toMatchObject({ reference: '', distance: '' })
+  })
+
+  it('measures from the grid picked, or clears the distance for none', () => {
+    const form = { ...BLANK_GRID_FORM, reference: 'V2', distance: `10' 0"`, direction: '-' as const }
+    expect(measuredFrom(form, v1, [310, 500], 0, 96)).toMatchObject({ reference: 'V1', distance: `23' 4"`, direction: '+' })
+    expect(measuredFrom(form, undefined, [310, 500], 0, 96)).toMatchObject({ reference: '', distance: '' })
+  })
+
+  it('offers the grids of its group, never itself or an arc', () => {
+    const arc: GridLine = { ...grid('AR', 0, 0, 10, 10, 'vertical'), arc: { cx: 0, cy: 0, r: 5, a0: 0, a1: 90 } }
+    const form = { ...BLANK_GRID_FORM, label: 'V2' }
+    expect(referencesFor([v1, v2, h1, arc], form, null, 0).map((g) => g.label)).toEqual(['V1'])
+    expect(referencesFor([v1, v2, h1], BLANK_GRID_FORM, 'V1', 0).map((g) => g.label)).toEqual(['V2'])
+  })
+
+  it('never prefills a grid being edited', () => {
+    expect(initialForm(page(0), [v1, v2], 'V1', [310, 500])).toMatchObject({ label: 'V1', reference: '', distance: '' })
   })
 })

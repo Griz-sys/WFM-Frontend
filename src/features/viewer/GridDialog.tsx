@@ -9,7 +9,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { kindOf, seenDirection, seenOrientation, seenSlope, slopeGroups, slopeOf, SLOPE_TOLERANCE, type GridForm } from './gridForm'
+import { measuredFrom, referencesFor, seenDirection, seenOrientation, seenSlope, slopeGroups, withNearestReference, type GridForm } from './gridForm'
 
 interface GridDialogProps {
   page: DrawingPage
@@ -40,12 +40,11 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
   const groups = slopeGroups(grids)
   const diagonal = form.orientation === 'diagonal'
   const groupSlope = form.group ? Number(form.group) : null
-  const references = grids.filter((g) => {
-    if (g.label === editing || g.label === form.label || g.arc) return false
-    if (!diagonal) return seenOrientation(kindOf(g), rotation) === form.orientation
-    const slope = slopeOf(g)
-    return groupSlope !== null && slope !== null && kindOf(g) === 'diagonal' && Math.abs(slope - groupSlope) <= SLOPE_TOLERANCE
-  })
+  const references = referencesFor(grids, form, editing, rotation)
+  const scaleRatio = page.current_run?.scale_ratio ?? null
+  // A change of orientation or group measures again from the closest grid of the new one.
+  const measureAgain = (changes: Partial<GridForm>) =>
+    onForm(withNearestReference({ ...form, ...changes }, { grids, point, editing, rotation, scaleRatio }))
   const before = gridEditsOf(page.grid_edits)
 
   const save = useMutation({
@@ -99,7 +98,7 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
 
   return (
     <>
-      <Dialog open={!hidden && !reviewWarning} onOpenChange={(o) => !o && onClose()} title={editing ? 'Edit Grid Line' : 'Add Grid Line'}>
+      <Dialog open={!hidden && !reviewWarning} onOpenChange={(o) => !o && onClose()} title={editing ? 'Edit Grid Line' : 'Add Grid Line'} movable modal={false}>
         <FormAlert message={errors.form ?? errors.fields.label?.[0] ?? null} />
         <form onSubmit={submit} noValidate className="grid-form">
           <p className="muted">
@@ -108,9 +107,9 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
           <TextField label="Grid Label" value={form.label} onChange={(e) => set({ label: e.target.value })} placeholder="e.g., A, 1, D1" maxLength={16} autoFocus />
           <div className="pill-group" role="group" aria-label="Orientation">
             <span className="pill-group__label">Orientation</span>
-            {pill('vertical', 'Vertical', form.orientation, () => set({ orientation: 'vertical', reference: '' }))}
-            {pill('horizontal', 'Horizontal', form.orientation, () => set({ orientation: 'horizontal', reference: '' }))}
-            {pill('diagonal', 'Diagonal', form.orientation, () => set({ orientation: 'diagonal', reference: '', base: false }))}
+            {pill('vertical', 'Vertical', form.orientation, () => measureAgain({ orientation: 'vertical' }))}
+            {pill('horizontal', 'Horizontal', form.orientation, () => measureAgain({ orientation: 'horizontal' }))}
+            {pill('diagonal', 'Diagonal', form.orientation, () => measureAgain({ orientation: 'diagonal', base: false }))}
           </div>
           {!diagonal && (
             <label className="checkbox">
@@ -122,7 +121,7 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
               <SelectField
                 label="Diagonal Group (existing slope)"
                 value={form.group}
-                onChange={(e) => set({ group: e.target.value, reference: '' })}
+                onChange={(e) => measureAgain({ group: e.target.value })}
                 options={[
                   { value: '', label: '— New slope —' },
                   ...groups.map((g) => ({ value: String(g.slope), label: `Slope ${seenSlope(g.slope, rotation)} (${g.labels.join(', ')})` })),
@@ -148,7 +147,7 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
           <SelectField
             label={diagonal ? 'Reference Grid (same group)' : `Reference Grid (${form.orientation === 'vertical' ? 'Vertical' : 'Horizontal'})`}
             value={form.reference}
-            onChange={(e) => set({ reference: e.target.value })}
+            onChange={(e) => onForm(measuredFrom(form, grids.find((g) => g.label === e.target.value), point, rotation, scaleRatio))}
             options={[{ value: '', label: '—' }, ...references.map((g) => ({ value: g.label, label: g.label }))]}
           />
           {form.reference && (

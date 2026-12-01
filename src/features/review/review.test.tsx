@@ -348,9 +348,15 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(screen.getByText(/Click on the drawing where the grid line is/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    // opens measured from the closest vertical grid (the only one, 1): the point is 350 pt to its
+    // right (the test's viewport puts the click at x = 500, grid 1 is at 150), 350 × 96 / 72 = 467"
+    expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 11"`)
+    expect(within(dialog).getByRole('button', { name: '+ (Right / Above)' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.type(within(dialog).getByLabelText('Grid Label'), '2')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
     await userEvent.selectOptions(within(dialog).getByLabelText('Reference Grid (Vertical)'), '1')
+    await userEvent.clear(within(dialog).getByLabelText('Distance from Ref (ft / in)'))
     await userEvent.type(within(dialog).getByLabelText('Distance from Ref (ft / in)'), "10' 6\"")
     await userEvent.click(within(dialog).getByRole('button', { name: '- (Left / Below)' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
@@ -365,6 +371,53 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo grid' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit grid 2' })).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Redo grid' })).toBeInTheDocument()
+  })
+
+  it('leaves the drawing usable while the form is open, and a click outside does not close it', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.keyboard('g')
+    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    await userEvent.type(within(dialog).getByLabelText('Grid Label'), 'X1')
+    expect(document.querySelector('.dialog-overlay')).toBeNull()
+
+    // a grid line no longer opens its own form over the one being filled in
+    expect(screen.queryByRole('button', { name: 'Edit grid A' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
+    expect(screen.getByRole('dialog', { name: 'Add Grid Line' })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('X1')
+
+    // the drawing can still be zoomed
+    const drawing = screen.getByRole('img', { name: /Drawing/ })
+    const zoom = drawing.getAttribute('data-zoom')
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    await waitFor(() => expect(drawing.getAttribute('data-zoom')).not.toBe(zoom))
+    expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('X1')
+
+    // Escape still closes it, and the grid lines can be edited again
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add Grid Line' })).not.toBeInTheDocument())
+    expect(await screen.findByRole('button', { name: 'Edit grid A' })).toBeInTheDocument()
+  })
+
+  it('measures again from the closest grid when the orientation changes, or another reference is picked', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.keyboard('g')
+    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    // horizontal: the closest is A (y = 95); the point is at y = 1284, 1189 pt above it: 1189 × 96 / 72 = 1585"
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Horizontal' }))
+    expect(within(dialog).getByLabelText('Reference Grid (Horizontal)')).toHaveValue('A')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`132' 1"`)
+    // no reference: no distance
+    await userEvent.selectOptions(within(dialog).getByLabelText('Reference Grid (Horizontal)'), '—')
+    expect(within(dialog).queryByLabelText('Distance from Ref (ft / in)')).not.toBeInTheDocument()
+    // and back to a vertical grid: measured from 1 again
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
+    expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 11"`)
   })
 
   it('a click on a grid line edits it; Delete Grid removes it', async () => {
