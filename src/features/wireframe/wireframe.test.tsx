@@ -293,11 +293,63 @@ describe('Project grids', () => {
     expect(within(row).getByText('⚠ 1 of 2 agree')).toBeInTheDocument()
     // Listed above the table as a conflict, with the way to resolve it.
     const conflicts = within(card()).getByRole('region', { name: 'Grid conflicts' })
-    expect(within(conflicts).getByText(/Grid 2: 1 of 2 plans agree on where it is/)).toBeInTheDocument()
+    expect(within(conflicts).getByRole('button', { name: '1 of 2 plans agree on where it is' })).toBeInTheDocument()
     await userEvent.click(within(conflicts).getByRole('button', { name: 'Edit 2' }))
     expect(await screen.findByRole('dialog', { name: 'Grid 2' })).toBeInTheDocument()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Grid 2' })).getByRole('button', { name: 'Cancel' }))
     expect(within(card()).getByRole('button', { name: 'Refresh from the drawings' })).toBeInTheDocument()
+  })
+
+  it('opens where a grid comes from out of its conflict, to take the position a plan gives', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const conflicts = await within(card()).findByRole('region', { name: 'Grid conflicts' })
+    // The message itself is the way in, so there is no second link beside it.
+    expect(within(conflicts).queryByRole('button', { name: 'Where 2 comes from' })).not.toBeInTheDocument()
+    await userEvent.click(within(conflicts).getByRole('button', { name: '1 of 2 plans agree on where it is' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Where grid 2 comes from' })
+    // One plan agrees with the table and one does not.
+    expect(await within(dialog).findAllByText('Yes')).toHaveLength(1)
+    await userEvent.click(within(dialog).getByRole('button', { name: `Use p.2's position for grid 2: 36'-8"` }))
+    expect(await within(dialog).findByText(/In the table: 36'-8"/)).toBeInTheDocument()
+    // Not Escape: that goes to the toast saying the grid was set, which sits above the dialog.
+    await userEvent.click(within(dialog).getByText('Close'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const row = within(await within(card()).findByRole('table', { name: 'The project’s grid lines' })).getByRole('row', { name: /^2 / })
+    expect(within(row).getAllByText('36\'-8"').length).toBeGreaterThan(0)
+    expect(within(row).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked()
+    // Taking a plan's position locks the line, so there is nothing left to check
+    await waitFor(() => expect(within(card()).queryByRole('region', { name: 'Grid conflicts' })).not.toBeInTheDocument())
+  })
+
+  it('leaves a grid out of the conflicts while it is locked or hidden', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const table = await within(card()).findByRole('table', { name: 'The project’s grid lines' })
+    const conflict = () => within(card()).queryByRole('region', { name: 'Grid conflicts' })
+    expect(conflict()).toBeInTheDocument()
+    for (const name of ['Lock grid 2', 'Hide grid 2']) {
+      await userEvent.click(within(table).getByRole('checkbox', { name }))
+      await waitFor(() => expect(conflict()).not.toBeInTheDocument())
+      await userEvent.click(within(table).getByRole('checkbox', { name }))
+      await waitFor(() => expect(conflict()).toBeInTheDocument())
+    }
+  })
+
+  it('folds the grid conflicts away behind their count, and remembers it', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const conflicts = await within(card()).findByRole('region', { name: 'Grid conflicts' })
+    expect(within(conflicts).getByRole('button', { name: /1 of 2 plans agree/ })).toBeInTheDocument()
+    await userEvent.click(within(conflicts).getByRole('button', { name: /Hide conflicts/ }))
+    expect(within(conflicts).queryByRole('button', { name: /1 of 2 plans agree/ })).not.toBeInTheDocument()
+    expect(within(conflicts).getByText('1 grid conflict')).toBeInTheDocument()
+    expect(localStorage.getItem(`steelo.grid-conflicts-shown.${project.id}`)).toBe('0')
+    await userEvent.click(within(conflicts).getByRole('button', { name: /Show conflicts/ }))
+    expect(within(conflicts).getByRole('button', { name: /1 of 2 plans agree/ })).toBeInTheDocument()
   })
 
   it('folds the grid table away behind a summary, and remembers it', async () => {

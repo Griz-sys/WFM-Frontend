@@ -41,6 +41,19 @@ describe('Grid conflicts', () => {
     ])
   })
 
+  it('does not ask for a check on a line a person has locked, but still reports one in the wrong place', () => {
+    const disagreeing = { disagrees: true, spread_mm: '304.8', plans_agreeing: 1 }
+    expect(gridConflicts([grid('1', 'C', 'y', 6096, { ...disagreeing, locked: true })])).toEqual([])
+    // Locking does not make two lines one, or two labels different
+    const found = gridConflicts([
+      grid('1', 'A', 'x', 0, { locked: true }),
+      grid('2', 'A', 'x', 9144, { locked: true }),
+      grid('3', 'B', 'y', 0, { locked: true }),
+      grid('4', 'B.1', 'y', 12.7, { locked: true }),
+    ])
+    expect(found.map((c) => c.kind)).toEqual(['same_label', 'overlapping'])
+  })
+
   it('only calls lines overlapping when they are under 1" apart', () => {
     const overlapping = (gap_mm: number) =>
       gridConflicts([grid('1', 'B', 'y', 0), grid('2', 'B.1', 'y', gap_mm)]).some((c) => c.kind === 'overlapping')

@@ -14,7 +14,8 @@ const angle = (g: ProjectGrid) => g.angle_deg ?? 0
 
 /** What a person should look at in the grid table, worked out from the table alone: a label
  *  used twice, two lines in one place under different labels, and lines the plans place in
- *  different places (``disagrees``). Hidden lines are left out. */
+ *  different places (``disagrees``) that nobody has locked yet: locking is how a person says
+ *  they have checked it. Hidden lines are left out. */
 export function gridConflicts(rows: ProjectGrid[]): GridConflict[] {
   const shown = rows.filter((g) => !g.hidden)
   const found: GridConflict[] = []
@@ -34,6 +35,6 @@ export function gridConflicts(rows: ProjectGrid[]): GridConflict[] {
         found.push({ kind: 'overlapping', grids: [g, next] })
     })
   }
-  for (const g of shown) if (g.disagrees) found.push({ kind: 'plans_disagree', grids: [g] })
+  for (const g of shown) if (g.disagrees && !g.locked) found.push({ kind: 'plans_disagree', grids: [g] })
   return found
 }

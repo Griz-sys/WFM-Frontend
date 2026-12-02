@@ -11,13 +11,16 @@ interface DialogProps {
   /** False leaves the page behind the dialog usable (no overlay, no focus trap), and a click or
    *  focus outside does not close it: only Escape or its own buttons do. */
   modal?: boolean
+  /** Grows the dialog to fit wide content such as a table, up to the width of the window, instead
+   *  of the standard fixed width. */
+  fitContent?: boolean
   children: ReactNode
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 /** Accessible modal: focus trap, Escape to close, focus returns to the trigger. */
-export function Dialog({ open, onOpenChange, title, description, movable = false, modal = true, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, movable = false, modal = true, fitContent = false, children }: DialogProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   // Held here, not in the content, so a dialog hidden for a moment comes back where it was left.
   const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -56,7 +59,7 @@ export function Dialog({ open, onOpenChange, title, description, movable = false
         <DialogPrimitive.Overlay className="dialog-overlay" />
         <DialogPrimitive.Content
           ref={contentRef}
-          className="dialog"
+          className={fitContent ? 'dialog dialog--fit' : 'dialog'}
           style={movable ? { translate: `${offset.x}px ${offset.y}px` } : undefined}
           onInteractOutside={modal ? undefined : (event) => event.preventDefault()}
         >

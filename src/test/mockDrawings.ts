@@ -1853,6 +1853,31 @@ export const drawingHandlers = [
     return HttpResponse.json(columnMarks(params.id as string))
   }),
   http.get('*/api/v1/projects/:id/grids/', ({ params }) => HttpResponse.json(gridTables[params.id as string] ?? [])),
+  // Each plan that draws the line: those that agree put it where the plans agree, the others
+  // `spread_mm` further on; whether one agrees is measured against the table's value (1/16").
+  http.get('*/api/v1/projects/:id/grids/:grid/sources/', ({ params }) => {
+    const grid = gridTables[params.id as string]?.find((g) => g.id === params.grid)
+    if (!grid) return err(404, 'not_found', 'Grid not found.')
+    const drawn = drawnGrids().find((d) => d.label === grid.label && d.direction === grid.direction)
+    return HttpResponse.json(
+      Array.from({ length: grid.plans }, (_, i) => {
+        const mm = Number(drawn?.position_mm ?? grid.position_mm) + (i < grid.plans_agreeing ? 0 : Number(drawn?.spread_mm ?? 0))
+        return {
+          page_id: `source-page-${i + 1}`,
+          page_number: i + 1,
+          sheet_number: `S${i + 1}`,
+          level_label: `LEVEL ${i + 1}`,
+          position_mm: mm.toFixed(1),
+          position_display: signedFtIn(mm),
+          reference_label: 'A/1',
+          from_reference_mm: mm.toFixed(1),
+          from_reference_display: signedFtIn(mm),
+          measured_by: 'printed_dimensions',
+          agrees: Math.abs(mm - Number(grid.position_mm)) <= 1.5875,
+        }
+      }),
+    )
+  }),
   http.post('*/api/v1/projects/:id/grids/fill/', ({ params }) => {
     const table = (gridTables[params.id as string] ??= [])
     const result = { added: 0, updated: 0, removed: 0, kept: 0 }

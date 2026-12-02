@@ -38,6 +38,19 @@ describe('Dialog', () => {
     expect(dialog.style.translate).toBe('60px 40px')
   })
 
+  it('keeps its standard width unless asked to fit its content', () => {
+    expect(renderDialog().dialog).not.toHaveClass('dialog--fit')
+  })
+
+  it('grows to fit its content when asked', () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="Wide table" fitContent>
+        <p>Body</p>
+      </Dialog>,
+    )
+    expect(screen.getByRole('dialog', { name: 'Wide table' })).toHaveClass('dialog', 'dialog--fit')
+  })
+
   describe('when not modal', () => {
     function renderBesidePage() {
       const onOpenChange = vi.fn()
