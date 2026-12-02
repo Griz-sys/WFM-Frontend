@@ -3533,13 +3533,29 @@ export interface components {
          * @description * `add` - add
          *     * `edit` - edit
          *     * `delete` - delete
+         *     * `pick` - pick
          * @enum {string}
          */
-        PageGridChangeActionEnum: "add" | "edit" | "delete";
+        PageGridChangeActionEnum: "add" | "edit" | "delete" | "pick";
         PageGridChangeRequest: {
+            /**
+             * @description pick: the line ``at`` is the real grid of a label drawn more than once
+             *
+             *     * `add` - add
+             *     * `edit` - edit
+             *     * `delete` - delete
+             *     * `pick` - pick
+             */
             action: components["schemas"]["PageGridChangeActionEnum"];
             /** @description The grid edited or deleted */
             label?: string;
+            /** @description [x1, y1, x2, y2] of the line meant, when its label names several (PDF points) */
+            at?: number[] | null;
+            /**
+             * @description delete: every line with the label (a misidentified grid)
+             * @default false
+             */
+            all: boolean;
             grid?: components["schemas"]["PageGridRequest"];
             /**
              * @description Confirm running again a page already reviewed
@@ -3548,7 +3564,7 @@ export interface components {
             discard_review: boolean;
         };
         PageGridEditsRequest: {
-            /** @description {"grids": [...], "deleted": [...]}, as saved */
+            /** @description {"grids": [...], "deleted": [...], "primary": {...}}, as saved */
             grid_edits: unknown;
             /** @default false */
             discard_review: boolean;

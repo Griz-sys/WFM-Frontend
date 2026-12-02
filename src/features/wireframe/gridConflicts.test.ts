@@ -29,7 +29,7 @@ describe('Grid conflicts', () => {
       grid('1', 'A', 'x', 0),
       grid('2', 'A', 'x', 9144),
       grid('3', 'B', 'y', 0),
-      grid('4', 'B.1', 'y', 76.2), // 3" from B: one line drawn twice
+      grid('4', 'B.1', 'y', 12.7), // ½" from B: one line drawn twice
       grid('5', 'C', 'y', 6096, { disagrees: true, spread_mm: '304.8', plans_agreeing: 1 }),
       grid('6', 'D', 'y', 6200, { hidden: true }), // hidden: not shown, not a conflict
     ]
@@ -39,6 +39,14 @@ describe('Grid conflicts', () => {
       ['overlapping', ['3', '4']],
       ['plans_disagree', ['5']],
     ])
+  })
+
+  it('only calls lines overlapping when they are under 1" apart', () => {
+    const overlapping = (gap_mm: number) =>
+      gridConflicts([grid('1', 'B', 'y', 0), grid('2', 'B.1', 'y', gap_mm)]).some((c) => c.kind === 'overlapping')
+    expect(overlapping(25.3)).toBe(true)
+    expect(overlapping(25.4)).toBe(false) // exactly 1"
+    expect(overlapping(76.2)).toBe(false) // 3"
   })
 
   it('finds nothing in a clean table', () => {

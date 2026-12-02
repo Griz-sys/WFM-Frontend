@@ -58,4 +58,17 @@ describe('grid positions', () => {
     expect(nearestGrid(GRIDS, 'y', '0.0')).toEqual({ label: '1', offset: '0' })
     expect(nearestGrid([], 'x', '100')).toEqual({ label: '', offset: '0' })
   })
+
+  describe('a grid at a fractional inch', () => {
+    const fractional = [grid('1.6', 'x', '5829.3'), grid('1', 'y', '0.0')] // 19'-1 1/2"
+
+    it('a crossing with no offset keeps the fraction', () => {
+      expect(gridPoint(fractional, { label: '1.6', offset: '0' }, { label: '1', offset: '0' })).toEqual(["19'-1 1/2\"", "0'-0\""])
+    })
+
+    it('a point on the grid is on it; a quarter inch past it is not', () => {
+      expect(nearestGrid(fractional, 'x', '5829.3')).toEqual({ label: '1.6', offset: '0' })
+      expect(nearestGrid(fractional, 'x', String(5829.3 + 6.35))).toEqual({ label: '1.6', offset: "0'-0 1/4\"" })
+    })
+  })
 })

@@ -2,14 +2,14 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 
 import { toApiError } from '../../api/errors'
-import { changePageGrid, gridEditsOf, type PageGridEdits, type PageGridInput } from '../../api/processing'
+import { changePageGrid, gridEditsOf, type LineEnds, type PageGridEdits, type PageGridInput } from '../../api/processing'
 import type { DrawingPage, GridLine } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { measuredFrom, referencesFor, seenDirection, seenOrientation, seenSlope, slopeGroups, withNearestReference, type GridForm } from './gridForm'
+import { measuredFrom, referencesFor, repeatedLine, seenDirection, seenOrientation, seenSlope, slopeGroups, withNearestReference, type GridForm } from './gridForm'
 
 interface GridDialogProps {
   page: DrawingPage
@@ -18,6 +18,8 @@ interface GridDialogProps {
   point: [number, number]
   /** The grid being edited (its label), or null when adding one. */
   editing: string | null
+  /** The ends of the line clicked: when its label names several lines, only that one changes. */
+  line?: LineEnds
   form: GridForm
   onForm: (form: GridForm) => void
   /** Hidden while the person picks the second point of a slope. */
@@ -31,10 +33,14 @@ interface GridDialogProps {
 /** "Add Grid Line" / "Edit Grid Line", as the old Wireframer's: label, orientation, base grid,
  *  reference grid and the distance from it (ft-in, + or -); a diagonal's slope from an existing
  *  group, typed, or picked from two points. Shown at once; the page runs again when asked. */
-export function GridDialog({ page, grids, point, editing, form, onForm, hidden, onPickSlope, onSaved, onClose }: GridDialogProps) {
+type GridAction = 'add' | 'edit' | 'delete' | 'pick'
+
+export function GridDialog({ page, grids, point, editing, line, form, onForm, hidden, onPickSlope, onSaved, onClose }: GridDialogProps) {
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const [reviewWarning, setReviewWarning] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // a misidentified label: Delete removes every line with it, not just the one clicked
+  const [removeAll, setRemoveAll] = useState(false)
   const set = (changes: Partial<GridForm>) => onForm({ ...form, ...changes })
   const rotation = page.rotation
   const groups = slopeGroups(grids)
@@ -46,9 +52,12 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
   const measureAgain = (changes: Partial<GridForm>) =>
     onForm(withNearestReference({ ...form, ...changes }, { grids, point, editing, rotation, scaleRatio }))
   const before = gridEditsOf(page.grid_edits)
+  const repeated = repeatedLine(grids, editing, line)
+  // the drawn line meant, when the label names several (person-placed lines go by their label)
+  const at: LineEnds | undefined = repeated.clicked && !repeated.clicked.person ? line : undefined
 
   const save = useMutation({
-    mutationFn: ({ action, discardReview }: { action: 'add' | 'edit' | 'delete'; discardReview?: boolean }) => {
+    mutationFn: ({ action, discardReview }: { action: GridAction; discardReview?: boolean }) => {
       // The form is the sheet as seen; the page keeps its grids in PDF terms (``gridForm``).
       const grid: PageGridInput = {
         label: form.label.trim(),
@@ -64,14 +73,25 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
       }
       return changePageGrid(
         page.id,
-        action === 'delete' ? { action, label: editing! } : { action, label: editing ?? undefined, grid },
+        action === 'delete' && removeAll
+          ? { action, label: editing!, all: true }
+          : action === 'delete' || action === 'pick'
+          ? { action, label: editing!, at: action === 'pick' ? line : at }
+          : { action, label: editing ?? undefined, at, grid },
         { discardReview },
       )
     },
     meta: { suppressErrorToast: true },
     onSuccess: (_, { action }) => {
-      const label = action === 'delete' ? editing : form.label.trim()
-      onSaved(before, `Grid “${label}” ${action === 'add' ? 'added' : action === 'edit' ? 'updated' : 'deleted'}: run the page again when you have finished with its grids`)
+      const label = action === 'delete' || action === 'pick' ? editing : form.label.trim()
+      const done = { add: 'added', edit: 'updated', delete: 'deleted', pick: 'set to this line' }[action]
+      const which =
+        action === 'delete' && removeAll
+          ? ` (all ${repeated.count} lines)`
+          : at && (action === 'edit' || action === 'delete')
+          ? ' (this line only)'
+          : ''
+      onSaved(before, `Grid “${label}”${which} ${done}: run the page again when you have finished with its grids`)
     },
     onError: (error) => {
       const apiError = toApiError(error)
@@ -99,11 +119,29 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
   return (
     <>
       <Dialog open={!hidden && !reviewWarning} onOpenChange={(o) => !o && onClose()} title={editing ? 'Edit Grid Line' : 'Add Grid Line'} movable modal={false}>
-        <FormAlert message={errors.form ?? errors.fields.label?.[0] ?? null} />
+        <FormAlert message={errors.form ?? errors.fields.label?.[0] ?? errors.fields.at?.[0] ?? null} />
         <form onSubmit={submit} noValidate className="grid-form">
           <p className="muted">
             Picked point: x {point[0].toFixed(1)}, y {point[1].toFixed(1)} (PDF points)
           </p>
+          {repeated.clicked && (
+            <div className="grid-form__repeated">
+              <p className="muted">
+                {repeated.count} lines on this sheet are labelled “{editing}”.{' '}
+                {repeated.isReal
+                  ? 'This one is used as the grid; the others are shown faded.'
+                  : repeated.clicked.secondary
+                  ? 'This one is shown faded: another is used as the grid.'
+                  : 'Steelo could not tell which is the real grid.'}{' '}
+                Saving or deleting changes this line only.
+              </p>
+              {!repeated.isReal && (
+                <Button onClick={() => save.mutate({ action: 'pick' })} loading={save.isPending && save.variables?.action === 'pick'}>
+                  Use this line as grid {editing}
+                </Button>
+              )}
+            </div>
+          )}
           <TextField label="Grid Label" value={form.label} onChange={(e) => set({ label: e.target.value })} placeholder="e.g., A, 1, D1" maxLength={16} autoFocus />
           <div className="pill-group" role="group" aria-label="Orientation">
             <span className="pill-group__label">Orientation</span>
@@ -167,7 +205,7 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
             </>
           )}
           <div className="button-row">
-            <Button type="submit" variant="primary" loading={save.isPending && save.variables?.action !== 'delete'}>
+            <Button type="submit" variant="primary" loading={save.isPending && (save.variables?.action === 'add' || save.variables?.action === 'edit')}>
               {editing ? 'Save Grid' : 'Add Grid'}
             </Button>
             {diagonal && <Button onClick={onPickSlope}>Pick Points for Slope</Button>}
@@ -182,15 +220,36 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
       </Dialog>
       <ConfirmDialog
         open={confirmDelete && !reviewWarning}
-        title={`Delete grid “${editing}”?`}
-        confirmLabel="Delete grid"
+        title={
+          removeAll
+            ? `Delete all ${repeated.count} lines of grid “${editing}”?`
+            : at
+            ? `Delete this line of grid “${editing}”?`
+            : `Delete grid “${editing}”?`
+        }
+        confirmLabel={removeAll ? 'Delete all lines' : at ? 'Delete this line' : 'Delete grid'}
         tone="danger"
         pending={save.isPending}
         error={save.error && !reviewWarning ? toApiError(save.error).message : null}
         onConfirm={() => save.mutate({ action: 'delete' })}
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => {
+          setConfirmDelete(false)
+          setRemoveAll(false)
+        }}
       >
-        <p>Grids measured from it are measured from its own reference grid instead, with the distances added.</p>
+        {at && !removeAll ? (
+          <p>The other lines labelled “{editing}” stay, and grids measured from it keep their reference.</p>
+        ) : (
+          <p>
+            {removeAll && `Every line labelled “${editing}” on this sheet is deleted. `}
+            Grids measured from it are measured from its own reference grid instead, with the distances added.
+          </p>
+        )}
+        {repeated.count > 1 && (
+          <label className="checkbox">
+            <input type="checkbox" checked={removeAll} onChange={(e) => setRemoveAll(e.target.checked)} /> Remove all instances of the grid
+          </label>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         open={reviewWarning !== null}
@@ -198,7 +257,7 @@ export function GridDialog({ page, grids, point, editing, form, onForm, hidden, 
         confirmLabel="Run again and replace review"
         tone="danger"
         pending={save.isPending}
-        onConfirm={() => save.mutate({ action: confirmDelete ? 'delete' : action, discardReview: true })}
+        onConfirm={() => save.mutate({ action: save.variables?.action ?? action, discardReview: true })}
         onCancel={() => {
           setReviewWarning(null)
           save.reset()

@@ -10,7 +10,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { signedFeetInches } from '../abm/format'
+import { signedFeetInchesSixteenths } from '../abm/format'
 import { ColumnQuickEdit } from './ColumnScheduler'
 import { gridPoint, nearestGrid, parseFeetInches, straightGrids, type GridOffset } from './gridPosition'
 
@@ -18,7 +18,7 @@ const AXES = ['x', 'y', 'z'] as const
 const PROVENANCE: Record<string, string> = { generated: 'Generated', edited: 'Edited', added: 'Added by hand' }
 
 type PointText = [string, string, string]
-const asText = (p: string[] | null): PointText => (p ? (p.map((v) => signedFeetInches(v) ?? '') as PointText) : ['', '', ''])
+const asText = (p: string[] | null): PointText => (p ? (p.map((v) => signedFeetInchesSixteenths(v) ?? '') as PointText) : ['', '', ''])
 const filled = (p: PointText) => p.every((v) => v.trim() !== '')
 
 /** Place a point by grid crossing and offsets ("B, -2'-6"" / "2, 0"), as the old Wireframer did:

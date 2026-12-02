@@ -1008,6 +1008,8 @@ a.button { text-decoration: none; justify-content: center; }
 .pill { padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .pill[aria-pressed='true'] { border-color: var(--color-primary); color: var(--color-primary); font-weight: 600; }
 .grid-form .checkbox { margin: 0 0 var(--space-3); }
+.grid-form__repeated { display: grid; justify-items: start; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.grid-form__repeated p { margin: 0; }
 .column-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .column-overlay[data-clickable] rect, .column-overlay[data-clickable] circle { pointer-events: all; cursor: pointer; }
 .column-overlay[data-clickable] rect:hover, .column-overlay[data-clickable] circle:hover { fill: rgb(234 88 12 / 30%); }

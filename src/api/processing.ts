@@ -200,17 +200,26 @@ export interface PageGridRecord {
   distance_in: number | null
   base: boolean
   replaces: string | null
+  /** The ends of the drawn line replaced, when its label names several lines. */
+  replaces_at?: LineEnds | null
 }
+
+/** [x1, y1, x2, y2] of a grid line, PDF points: names one line of a label drawn more than once. */
+export type LineEnds = [number, number, number, number]
 
 export interface PageGridEdits {
   grids: PageGridRecord[]
-  deleted: string[]
+  /** A label (every line with it), or one line of a label drawn more than once. */
+  deleted: (string | { label: string; at: LineEnds })[]
+  /** The line a person picked as the real grid of a repeated label. */
+  primary?: Record<string, LineEnds>
 }
 
-/** Add a grid, edit one (drawn or added) or delete one; the page runs again. */
+/** Add a grid, edit one (drawn or added), delete one, or pick which line of a repeated label is
+ *  the real grid (``at``: that line's ends); the page runs again. */
 export async function changePageGrid(
   pageId: string,
-  change: { action: 'add' | 'edit' | 'delete'; label?: string; grid?: PageGridInput },
+  change: { action: 'add' | 'edit' | 'delete' | 'pick'; label?: string; at?: LineEnds; all?: boolean; grid?: PageGridInput },
   options: { discardReview?: boolean } = {},
 ): Promise<DrawingPage> {
   const { data } = await apiClient.post<DrawingPage>(`/api/v1/drawing-pages/${pageId}/grids/`, {
@@ -236,7 +245,10 @@ export async function setPageGridEdits(
 /** The page's grid edits as saved ({} on a page without any). */
 export function gridEditsOf(raw: unknown): PageGridEdits {
   const value = (raw ?? {}) as Partial<PageGridEdits>
-  return { grids: value.grids ?? [], deleted: value.deleted ?? [] }
+  const edits: PageGridEdits = { grids: value.grids ?? [], deleted: value.deleted ?? [] }
+  // kept, so undo and redo don't drop a person's pick
+  if (value.primary && Object.keys(value.primary).length) edits.primary = value.primary
+  return edits
 }
 
 export type CarryGridDistancesResult = Schemas['CarryGridDistancesResult']

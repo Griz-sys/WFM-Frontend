@@ -40,6 +40,15 @@ describe('placing by grid (old Wireframer)', () => {
     expect(screen.getByLabelText('End y')).toHaveValue("25'-0\"")
   })
 
+  it('a crossing on a grid at a fractional inch keeps the fraction', async () => {
+    renderForm([grid('1.6', 'x', '5829.3'), grid('1', 'y', '0.0')])
+    await userEvent.click(screen.getByRole('button', { name: 'Place start by grid' }))
+    await userEvent.selectOptions(screen.getByLabelText('Start X grid'), '1.6')
+    await userEvent.selectOptions(screen.getByLabelText('Start Y grid'), '1')
+    await userEvent.click(screen.getByRole('button', { name: 'Use this point' }))
+    expect(screen.getByLabelText('Start x')).toHaveValue("19'-1 1/2\"")
+  })
+
   it('a project without grid lines shows the fields only, as before', () => {
     renderForm([])
     expect(screen.queryByRole('button', { name: /by grid/ })).toBeNull()

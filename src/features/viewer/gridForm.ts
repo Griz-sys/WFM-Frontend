@@ -1,7 +1,27 @@
-import { gridEditsOf } from '../../api/processing'
+import { gridEditsOf, type LineEnds } from '../../api/processing'
 import type { DrawingPage, GridLine } from '../../api/types'
+import { signedFeetInchesSixteenths } from '../abm/format'
 
 export type Orientation = 'vertical' | 'horizontal' | 'diagonal'
+
+const MM_PER_INCH = 25.4
+
+const SAME_LINE = 1.5 // PDF points, as the backend matches a line by its ends
+
+function isLine(g: GridLine, ends: LineEnds): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_LINE
+  const [x1, y1, x2, y2] = ends
+  return (near(g.x1, x1) && near(g.y1, y1) && near(g.x2, x2) && near(g.y2, y2)) || (near(g.x1, x2) && near(g.y1, y2) && near(g.x2, x1) && near(g.y2, y1))
+}
+
+/** The lines named ``label`` on the page, and the clicked one among them when there are several. */
+export function repeatedLine(grids: GridLine[], label: string | null, line: LineEnds | undefined) {
+  const copies = label ? grids.filter((g) => g.label === label && !g.arc) : []
+  const clicked = line && copies.length > 1 ? copies.find((g) => isLine(g, line)) : undefined
+  // the real grid already: the copies around it are faded (secondary) and it is not
+  const isReal = clicked !== undefined && !clicked.secondary && copies.every((g) => g === clicked || g.secondary)
+  return { clicked, count: copies.length, isReal }
+}
 
 /** The dialog's values, kept while the person picks a second point for the slope. */
 export interface GridForm {
@@ -131,10 +151,10 @@ function offsetFrom(orientation: Orientation, ref: GridLine, point: [number, num
   return (px - ax) * nx + (py - ay) * ny
 }
 
-/** 126 → 10' 6"; '' when it rounds to less than an inch (what the distance field takes). */
+/** 126.5 → 10' 6 1/2" to the nearest 1/16"; '' when it rounds to nothing (what the distance field takes). */
 function feetInchesText(inches: number): string {
-  const total = Math.round(inches)
-  return total > 0 ? `${Math.floor(total / 12)}' ${total % 12}"` : ''
+  const text = signedFeetInchesSixteenths(String(inches * MM_PER_INCH))
+  return !text || text === `0'-0"` ? '' : text.replace("'-", "' ")
 }
 
 /** The form measured from ``ref``: the grid as reference, the distance to the point as the page's
