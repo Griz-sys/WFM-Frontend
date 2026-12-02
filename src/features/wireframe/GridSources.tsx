@@ -20,7 +20,7 @@ export function GridSources({ projectId, grid, onClose }: { projectId: string; g
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={`Where grid ${grid.label} comes from`}>
       <p className="muted">
-        In the table: {grid.position_display} from the origin. Each plan that draws it places it from its own reference crossing; a plan more than 6"
+        In the table: {grid.position_display} from the origin. Each plan that draws it places it from its own reference crossing; a plan more than 1/16"
         away is marked. Open it to check its scale, its reference point, or the grid on it (Add grids).
       </p>
       {sources.isLoading ? (

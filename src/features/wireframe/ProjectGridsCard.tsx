@@ -235,7 +235,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                         {g.disagrees ? (
                           <span
                             className="field__error"
-                            title="Some plans place this line elsewhere (more than 6 inches away): a sheet may be read at a wrong scale, or the label names another line there. The position is the one the plans that agree give."
+                            title="Some plans place this line elsewhere (more than 1/16 inch away): a sheet may be read at a wrong scale, or the label names another line there. The position is the one the plans that agree give."
                           >
                             ⚠ {g.plans_agreeing} of {g.plans} agree
                           </span>
