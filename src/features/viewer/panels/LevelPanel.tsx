@@ -216,7 +216,8 @@ export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, grid
             </div>
           )}
           <p className="muted">
-            <Link to={`/projects/${projectId}/wireframe`}>Open the wireframe</Link>
+            <Link to={`/projects/${projectId}/wireframe`}>Open the wireframe</Link> ·{' '}
+            <Link to={`/projects/${projectId}/wireframe#grids`}>Grid table</Link>
           </p>
         </form>
       )}

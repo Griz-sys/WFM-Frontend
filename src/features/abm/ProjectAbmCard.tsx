@@ -46,6 +46,9 @@ export function ProjectAbmCard({ project }: { project: Project }) {
           <Link className="button button--secondary" to={`/projects/${project.id}/columns`}>
             Column scheduler
           </Link>
+          <Link className="button button--secondary" to={`/projects/${project.id}/wireframe#grids`}>
+            Grids
+          </Link>
           <Button loading={download.isPending} onClick={() => download.mutate()}>
             Download ABM
           </Button>

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 
 import { toApiError } from '../../api/errors'
 import type { GridImportResult, ProjectGrid } from '../../api/types'
@@ -93,6 +94,13 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
       }
       return !was
     })
+  // A link to #grids unfolds the table, once per visit to the link; the fold choice saved above is left as it was.
+  const { hash, key: visit } = useLocation()
+  const [unfoldedFor, setUnfoldedFor] = useState<string | null>(null)
+  if (hash === '#grids' && visit !== unfoldedFor) {
+    setUnfoldedFor(visit)
+    setShown(true)
+  }
   const counts = {
     x: rows.filter((g) => g.direction === 'x').length,
     y: rows.filter((g) => g.direction === 'y').length,
@@ -111,7 +119,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   }
 
   return (
-    <section className="card" aria-labelledby="wf-grids">
+    <section className="card" id="grids" aria-labelledby="wf-grids">
       <div className="card__header">
         <h2 id="wf-grids">Grids</h2>
         {canEdit && (

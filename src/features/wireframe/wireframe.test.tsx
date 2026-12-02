@@ -314,6 +314,57 @@ describe('Project grids', () => {
     expect(within(card()).getByRole('table', { name: 'The project’s grid lines' })).toBeInTheDocument()
   })
 
+  describe('shortcut', () => {
+    const tableName = 'The project’s grid lines'
+
+    /** A project whose grid table is filled, with the person having folded it away. */
+    async function projectWithFoldedGrids() {
+      const { project, page } = await addedPage()
+      await call('POST', `/projects/${project.id}/grids/fill/`)
+      localStorage.setItem(`steelo.grids-table-shown.${project.id}`, '0')
+      return { project, page }
+    }
+
+    it('opens the wireframe at the grid table, unfolded, from a #grids link', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const { project } = await projectWithFoldedGrids()
+      renderApp(`/projects/${project.id}/wireframe#grids`)
+      expect(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.some((el) => (el as Element).id === 'grids')).toBe(true))
+      // The person's own choice to fold it is not overwritten.
+      expect(localStorage.getItem(`steelo.grids-table-shown.${project.id}`)).toBe('0')
+      scroll.mockRestore()
+    })
+
+    it('has a jump bar whose Grids link unfolds and scrolls to the table, every time', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const { project } = await projectWithFoldedGrids()
+      renderApp(`/projects/${project.id}/wireframe`)
+      await screen.findByRole('region', { name: 'Grids' })
+      expect(within(card()).queryByRole('table', { name: tableName })).not.toBeInTheDocument()
+      const jump = within(screen.getByRole('navigation', { name: 'On this page' }))
+      expect(jump.getByRole('link', { name: 'Level set-up' })).toHaveAttribute('href', `/projects/${project.id}/wireframe#wf-setup`)
+      await userEvent.click(jump.getByRole('link', { name: 'Grids' }))
+      expect(await within(card()).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.filter((el) => (el as Element).id === 'grids')).toHaveLength(1))
+      // Folded again by hand, the same link brings it back.
+      await userEvent.click(within(card()).getByRole('button', { name: 'Hide table' }))
+      await userEvent.click(jump.getByRole('link', { name: 'Grids' }))
+      expect(await within(card()).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.filter((el) => (el as Element).id === 'grids')).toHaveLength(2))
+      scroll.mockRestore()
+    })
+
+    it('is offered from the project page and from a page’s Level tab', async () => {
+      const { project, page } = await addedPage()
+      const grids = `/projects/${project.id}/wireframe#grids`
+      const { router } = renderApp(`/projects/${project.id}`)
+      expect(await screen.findByRole('link', { name: 'Grids' })).toHaveAttribute('href', grids)
+      await router.navigate(`/projects/${project.id}/pages/${page.id}?tab=level`)
+      expect(await screen.findByRole('link', { name: 'Grid table' })).toHaveAttribute('href', grids)
+    })
+  })
+
   it('corrects, adds, hides and deletes grid lines', async () => {
     const { project } = await addedPage()
     renderApp(`/projects/${project.id}/wireframe`)
