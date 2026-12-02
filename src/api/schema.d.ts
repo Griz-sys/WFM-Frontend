@@ -4027,7 +4027,7 @@ export interface components {
             readonly plans_agreeing: number;
             /** Format: decimal */
             readonly spread_mm: string | null;
-            /** @description Some plans that draw it place it elsewhere (more than 6" away): check it */
+            /** @description Some plans that draw it place it elsewhere (more than 1/16" away): check it */
             readonly disagrees: boolean;
             readonly locked: boolean;
             readonly hidden: boolean;

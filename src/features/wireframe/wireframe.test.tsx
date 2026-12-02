@@ -285,6 +285,7 @@ describe('Project grids', () => {
     renderApp(`/projects/${project.id}/wireframe`)
     await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
     await within(card()).findByRole('table')
+    expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).not.toBeChecked()
 
     await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
     let dialog = await screen.findByRole('dialog', { name: 'Grid 2' })
@@ -300,6 +301,8 @@ describe('Project grids', () => {
     // From the origin, and the spacing from grid 1 (at the origin): both 31'-6".
     await waitFor(() => expect(within(row).getAllByText("31'-6\"")).toHaveLength(2))
     expect(within(row).getByText('You')).toBeInTheDocument()
+    // A line a person corrects is locked, so a refresh or a grids file leaves it alone.
+    await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked())
 
     // A fractional position reads the same in both columns, not rounded to the inch in the spacing.
     await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
@@ -323,6 +326,19 @@ describe('Project grids', () => {
     await userEvent.click(within(card()).getByRole('button', { name: 'Delete grid B' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete grid B?' })).getByRole('button', { name: 'Delete grid' }))
     await waitFor(() => expect(within(card()).queryByRole('row', { name: /^B / })).toBeNull())
+  })
+
+  it('does not lock a grid line when it is saved without a change', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    await within(card()).findByRole('table')
+
+    await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Grid 2' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).not.toBeChecked()
   })
 
   it('previews a Tekla grids file against the drawings, then puts it in the table', async () => {

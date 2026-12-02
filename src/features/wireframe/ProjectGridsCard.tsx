@@ -145,8 +145,8 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
       )}
       <p className="muted">
         The project’s grid lines, measured from the reference crossing (the origin) as the plans place them, or loaded from a Tekla grids file. Put a line right
-        here if the drawings read it wrong: the 3D view draws this table when the wireframe is generated again. Lines you
-        change or lock are kept when the table is refreshed from the drawings.
+        here if the drawings read it wrong: the 3D view draws this table when the wireframe is generated again. A line you
+        change is locked, and locked lines are kept when the table is refreshed from the drawings or a grids file is loaded.
       </p>
       {grids.isPending && <LoadingState label="Loading the grids…" />}
       {grids.data && rows.length === 0 && (
@@ -235,7 +235,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                         {g.disagrees ? (
                           <span
                             className="field__error"
-                            title="Some plans place this line elsewhere (more than 6 inches away): a sheet may be read at a wrong scale, or the label names another line there. The position is the one the plans that agree give."
+                            title="Some plans place this line elsewhere (more than 1/16 inch away): a sheet may be read at a wrong scale, or the label names another line there. The position is the one the plans that agree give."
                           >
                             ⚠ {g.plans_agreeing} of {g.plans} agree
                           </span>
@@ -335,6 +335,8 @@ function GridDialog({
       if (form.label.trim() !== grid.label) changes.label = form.label.trim()
       if (form.position.trim() !== grid.position_display) changes.position = form.position.trim()
       if (grid.direction === 'angled' && angle !== grid.angle_deg) changes.angle_deg = angle
+      // A line a person corrects stays as they set it when the table is refreshed or a grids file is loaded
+      if (Object.keys(changes).length > 0) changes.locked = true
       return changeProjectGrid(projectId, grid.id, changes)
     },
     meta: { suppressErrorToast: true, successMessage: grid ? 'Grid saved' : 'Grid added' },
