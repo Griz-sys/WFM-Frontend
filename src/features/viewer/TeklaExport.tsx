@@ -1,10 +1,12 @@
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import { toApiError } from '../../api/errors'
 import type { PageTekla } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
 import { notify } from '../../components/feedback/toastStore'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { downloadText, pushToTekla, skippedSummary, type TeklaSkipped } from './tekla'
 
 function plural(n: number, word: string): string {
@@ -13,8 +15,10 @@ function plural(n: number, word: string): string {
 
 /** The Export menu of a plan page, Export CSV and Push to Tekla: its members placed as the 3D
  *  wireframe places them (project mm from the reference point, Z from the level). */
-export function TeklaExport({ pageId }: { pageId: string }) {
+export function TeklaExport({ projectId, pageId }: { projectId: string; pageId: string }) {
   const [busy, setBusy] = useState<'csv' | 'push' | null>(null)
+  // A push sends the page's grids as they are, so people are asked to check them first.
+  const [confirmPush, setConfirmPush] = useState(false)
 
   async function load(): Promise<{ data: PageTekla; left: string } | null> {
     const data = await getPageTekla(pageId)
@@ -68,25 +72,43 @@ export function TeklaExport({ pageId }: { pageId: string }) {
     })
 
   return (
-    <Menu.Root>
-      <Menu.Trigger className="button button--secondary" disabled={busy !== null} aria-busy={busy !== null || undefined}>
-        {busy === 'csv' ? 'Exporting…' : busy === 'push' ? 'Pushing to Tekla…' : 'Export'}
-        <span aria-hidden="true"> ▾</span>
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Content className="menu" align="end" sideOffset={6}>
-          <Menu.Item className="menu__item" onSelect={exportCsv} title="Download this page's beams, columns and grids as CSV, in the old Wireframer's format (mm)">
-            Export CSV
-          </Menu.Item>
-          <Menu.Item
-            className="menu__item"
-            onSelect={push}
-            title="Send this page's grids, beams and columns to Tekla on this PC (the Tekla macro's HTTP server must be running)"
-          >
-            Push to Tekla
-          </Menu.Item>
-        </Menu.Content>
-      </Menu.Portal>
-    </Menu.Root>
+    <>
+      <Menu.Root>
+        <Menu.Trigger className="button button--secondary" disabled={busy !== null} aria-busy={busy !== null || undefined}>
+          {busy === 'csv' ? 'Exporting…' : busy === 'push' ? 'Pushing to Tekla…' : 'Export'}
+          <span aria-hidden="true"> ▾</span>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content className="menu" align="end" sideOffset={6}>
+            <Menu.Item className="menu__item" onSelect={exportCsv} title="Download this page's beams, columns and grids as CSV, in the old Wireframer's format (mm)">
+              Export CSV
+            </Menu.Item>
+            <Menu.Item
+              className="menu__item"
+              onSelect={() => setConfirmPush(true)}
+              title="Send this page's grids, beams and columns to Tekla on this PC (the Tekla macro's HTTP server must be running)"
+            >
+              Push to Tekla
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
+      <ConfirmDialog
+        open={confirmPush}
+        title="Check the grids first"
+        confirmLabel="Push to Tekla"
+        tone="primary"
+        onConfirm={() => {
+          setConfirmPush(false)
+          void push()
+        }}
+        onCancel={() => setConfirmPush(false)}
+      >
+        <p>
+          This page’s grid lines go to Tekla as they are, and its beams and columns are placed on them. Check them in the{' '}
+          <Link to={`/projects/${projectId}/wireframe#grids`}>grid table</Link> before you push.
+        </p>
+      </ConfirmDialog>
+    </>
   )
 }
