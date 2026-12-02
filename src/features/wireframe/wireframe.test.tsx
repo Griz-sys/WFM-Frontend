@@ -233,6 +233,40 @@ describe('Level set-up', () => {
     await waitFor(() => expect(mockDrawings.sets[0]!.pages[0]!.elevation_mm).toBe('4267.2'))
   })
 
+  it('marks a row up to date when the page has its level, elevation and reference point', async () => {
+    const { project } = await addedPage()
+    Object.assign(mockDrawings.sets[0]!.pages[0]!, {
+      level_label: 'LEVEL 2',
+      elevation_mm: '4267.2',
+      elevation_display: `14'-0"`,
+      reference_point: [150, 95],
+      reference_label: 'A/1',
+    })
+    renderApp(`/projects/${project.id}/wireframe`)
+    const card = await screen.findByRole('region', { name: 'Proposed from the drawings' })
+    const row = within(card).getByRole('row', { name: /Page 1/ })
+    expect(within(row).getByText('Up to date')).toBeInTheDocument()
+    expect(within(row).queryByText('Set')).toBeNull()
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
+  it('says a row needs the elevation when neither the drawings nor the page have one', async () => {
+    const { project, page } = await addedPage()
+    mockDrawings.noElevationProposed(page.id)
+    Object.assign(mockDrawings.sets[0]!.pages[0]!, {
+      level_label: 'LEVEL 2',
+      elevation_mm: null,
+      reference_point: [150, 95],
+      reference_label: 'A/1',
+    })
+    renderApp(`/projects/${project.id}/wireframe`)
+    const card = await screen.findByRole('region', { name: 'Proposed from the drawings' })
+    const row = within(card).getByRole('row', { name: /Page 1/ })
+    expect(within(row).getByText('Needs elevation')).toBeInTheDocument()
+    expect(within(row).queryByText('Up to date')).toBeNull()
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
   it('explains a bad elevation', async () => {
     const { project, page } = await addedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
