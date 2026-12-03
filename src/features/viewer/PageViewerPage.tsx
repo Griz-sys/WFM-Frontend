@@ -1106,7 +1106,7 @@ export function PageViewerPage() {
               )}
               {current.current_run && kindGroup(current) === 'plan' && (
                 <div className="tool-group" role="group" aria-label="Export">
-                  <TeklaExport pageId={current.id} />
+                  <TeklaExport projectId={projectId} pageId={current.id} />
                 </div>
               )}
             </>

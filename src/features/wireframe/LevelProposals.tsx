@@ -3,8 +3,11 @@ import { Link } from 'react-router'
 
 import { applyLevelProposals } from '../../api/wireframe'
 import { Button } from '../../components/ui/Button'
+import { StatusBadge } from '../../components/ui/StatusBadge'
 import { signedFeetInches } from '../abm/format'
-import { differs, elevationDiffers, fills, hasProposal, PROPOSAL_ISSUES, useLevelProposals } from './useLevelProposals'
+import { differs, elevationDiffers, fills, hasProposal, missingFields, PROPOSAL_ISSUES, useLevelProposals } from './useLevelProposals'
+
+const listFormat = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' })
 
 /** The level set-up read from the drawings, page by page, for a person to apply. */
 export function LevelProposalsCard({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
@@ -50,7 +53,7 @@ export function LevelProposalsCard({ projectId, canEdit }: { projectId: string; 
               <th scope="col">Notes</th>
               {canEdit && (
                 <th scope="col">
-                  <span className="visually-hidden">Apply</span>
+                  <span className="visually-hidden">Apply or status</span>
                 </th>
               )}
             </tr>
@@ -116,8 +119,10 @@ export function LevelProposalsCard({ projectId, canEdit }: { projectId: string; 
                       >
                         Replace with drawings
                       </Button>
+                    ) : missingFields(p).length ? (
+                      <StatusBadge tone="warning" label={`Needs ${listFormat.format(missingFields(p))}`} />
                     ) : (
-                      <span className="muted">Set</span>
+                      <StatusBadge tone="success" label="Up to date" />
                     )}
                   </td>
                 )}

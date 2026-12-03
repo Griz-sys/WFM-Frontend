@@ -32,6 +32,14 @@ export const fills = (p: LevelProposal) =>
       (p.reference_point && !p.current.has_reference_point),
   )
 
+/** What the page still lacks, for a person to type on its Level tab: read it only for a row
+ * where ``fills`` is false, since otherwise the drawings can supply the blank. */
+export const missingFields = (p: LevelProposal): string[] => [
+  ...(p.current.level_label ? [] : ['level']),
+  ...(p.current.elevation_mm == null ? ['elevation'] : []),
+  ...(p.current.has_reference_point ? [] : ['reference point']),
+]
+
 /** The page's saved elevation differs from the drawings' (shown both ways). */
 export const elevationDiffers = (p: LevelProposal) =>
   p.elevation_mm != null && p.current.elevation_mm != null && Number(p.elevation_mm) !== Number(p.current.elevation_mm)

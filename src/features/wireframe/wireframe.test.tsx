@@ -233,6 +233,40 @@ describe('Level set-up', () => {
     await waitFor(() => expect(mockDrawings.sets[0]!.pages[0]!.elevation_mm).toBe('4267.2'))
   })
 
+  it('marks a row up to date when the page has its level, elevation and reference point', async () => {
+    const { project } = await addedPage()
+    Object.assign(mockDrawings.sets[0]!.pages[0]!, {
+      level_label: 'LEVEL 2',
+      elevation_mm: '4267.2',
+      elevation_display: `14'-0"`,
+      reference_point: [150, 95],
+      reference_label: 'A/1',
+    })
+    renderApp(`/projects/${project.id}/wireframe`)
+    const card = await screen.findByRole('region', { name: 'Proposed from the drawings' })
+    const row = within(card).getByRole('row', { name: /Page 1/ })
+    expect(within(row).getByText('Up to date')).toBeInTheDocument()
+    expect(within(row).queryByText('Set')).toBeNull()
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
+  it('says a row needs the elevation when neither the drawings nor the page have one', async () => {
+    const { project, page } = await addedPage()
+    mockDrawings.noElevationProposed(page.id)
+    Object.assign(mockDrawings.sets[0]!.pages[0]!, {
+      level_label: 'LEVEL 2',
+      elevation_mm: null,
+      reference_point: [150, 95],
+      reference_label: 'A/1',
+    })
+    renderApp(`/projects/${project.id}/wireframe`)
+    const card = await screen.findByRole('region', { name: 'Proposed from the drawings' })
+    const row = within(card).getByRole('row', { name: /Page 1/ })
+    expect(within(row).getByText('Needs elevation')).toBeInTheDocument()
+    expect(within(row).queryByText('Up to date')).toBeNull()
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
   it('explains a bad elevation', async () => {
     const { project, page } = await addedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
@@ -259,11 +293,63 @@ describe('Project grids', () => {
     expect(within(row).getByText('⚠ 1 of 2 agree')).toBeInTheDocument()
     // Listed above the table as a conflict, with the way to resolve it.
     const conflicts = within(card()).getByRole('region', { name: 'Grid conflicts' })
-    expect(within(conflicts).getByText(/Grid 2: 1 of 2 plans agree on where it is/)).toBeInTheDocument()
+    expect(within(conflicts).getByRole('button', { name: '1 of 2 plans agree on where it is' })).toBeInTheDocument()
     await userEvent.click(within(conflicts).getByRole('button', { name: 'Edit 2' }))
     expect(await screen.findByRole('dialog', { name: 'Grid 2' })).toBeInTheDocument()
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Grid 2' })).getByRole('button', { name: 'Cancel' }))
     expect(within(card()).getByRole('button', { name: 'Refresh from the drawings' })).toBeInTheDocument()
+  })
+
+  it('opens where a grid comes from out of its conflict, to take the position a plan gives', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const conflicts = await within(card()).findByRole('region', { name: 'Grid conflicts' })
+    // The message itself is the way in, so there is no second link beside it.
+    expect(within(conflicts).queryByRole('button', { name: 'Where 2 comes from' })).not.toBeInTheDocument()
+    await userEvent.click(within(conflicts).getByRole('button', { name: '1 of 2 plans agree on where it is' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Where grid 2 comes from' })
+    // One plan agrees with the table and one does not.
+    expect(await within(dialog).findAllByText('Yes')).toHaveLength(1)
+    await userEvent.click(within(dialog).getByRole('button', { name: `Use p.2's position for grid 2: 36'-8"` }))
+    expect(await within(dialog).findByText(/In the table: 36'-8"/)).toBeInTheDocument()
+    // Not Escape: that goes to the toast saying the grid was set, which sits above the dialog.
+    await userEvent.click(within(dialog).getByText('Close'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const row = within(await within(card()).findByRole('table', { name: 'The project’s grid lines' })).getByRole('row', { name: /^2 / })
+    expect(within(row).getAllByText('36\'-8"').length).toBeGreaterThan(0)
+    expect(within(row).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked()
+    // Taking a plan's position locks the line, so there is nothing left to check
+    await waitFor(() => expect(within(card()).queryByRole('region', { name: 'Grid conflicts' })).not.toBeInTheDocument())
+  })
+
+  it('leaves a grid out of the conflicts while it is locked or hidden', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const table = await within(card()).findByRole('table', { name: 'The project’s grid lines' })
+    const conflict = () => within(card()).queryByRole('region', { name: 'Grid conflicts' })
+    expect(conflict()).toBeInTheDocument()
+    for (const name of ['Lock grid 2', 'Hide grid 2']) {
+      await userEvent.click(within(table).getByRole('checkbox', { name }))
+      await waitFor(() => expect(conflict()).not.toBeInTheDocument())
+      await userEvent.click(within(table).getByRole('checkbox', { name }))
+      await waitFor(() => expect(conflict()).toBeInTheDocument())
+    }
+  })
+
+  it('folds the grid conflicts away behind their count, and remembers it', async () => {
+    const { project } = await addedPage()
+    renderApp(`/projects/${project.id}/wireframe`)
+    await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+    const conflicts = await within(card()).findByRole('region', { name: 'Grid conflicts' })
+    expect(within(conflicts).getByRole('button', { name: /1 of 2 plans agree/ })).toBeInTheDocument()
+    await userEvent.click(within(conflicts).getByRole('button', { name: /Hide conflicts/ }))
+    expect(within(conflicts).queryByRole('button', { name: /1 of 2 plans agree/ })).not.toBeInTheDocument()
+    expect(within(conflicts).getByText('1 grid conflict')).toBeInTheDocument()
+    expect(localStorage.getItem(`steelo.grid-conflicts-shown.${project.id}`)).toBe('0')
+    await userEvent.click(within(conflicts).getByRole('button', { name: /Show conflicts/ }))
+    expect(within(conflicts).getByRole('button', { name: /1 of 2 plans agree/ })).toBeInTheDocument()
   })
 
   it('folds the grid table away behind a summary, and remembers it', async () => {
@@ -278,6 +364,57 @@ describe('Project grids', () => {
     expect(localStorage.getItem(`steelo.grids-table-shown.${project.id}`)).toBe('0')
     await userEvent.click(within(card()).getByRole('button', { name: 'Show table' }))
     expect(within(card()).getByRole('table', { name: 'The project’s grid lines' })).toBeInTheDocument()
+  })
+
+  describe('shortcut', () => {
+    const tableName = 'The project’s grid lines'
+
+    /** A project whose grid table is filled, with the person having folded it away. */
+    async function projectWithFoldedGrids() {
+      const { project, page } = await addedPage()
+      await call('POST', `/projects/${project.id}/grids/fill/`)
+      localStorage.setItem(`steelo.grids-table-shown.${project.id}`, '0')
+      return { project, page }
+    }
+
+    it('opens the wireframe at the grid table, unfolded, from a #grids link', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const { project } = await projectWithFoldedGrids()
+      renderApp(`/projects/${project.id}/wireframe#grids`)
+      expect(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.some((el) => (el as Element).id === 'grids')).toBe(true))
+      // The person's own choice to fold it is not overwritten.
+      expect(localStorage.getItem(`steelo.grids-table-shown.${project.id}`)).toBe('0')
+      scroll.mockRestore()
+    })
+
+    it('has a jump bar whose Grids link unfolds and scrolls to the table, every time', async () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const { project } = await projectWithFoldedGrids()
+      renderApp(`/projects/${project.id}/wireframe`)
+      await screen.findByRole('region', { name: 'Grids' })
+      expect(within(card()).queryByRole('table', { name: tableName })).not.toBeInTheDocument()
+      const jump = within(screen.getByRole('navigation', { name: 'On this page' }))
+      expect(jump.getByRole('link', { name: 'Level set-up' })).toHaveAttribute('href', `/projects/${project.id}/wireframe#wf-setup`)
+      await userEvent.click(jump.getByRole('link', { name: 'Grids' }))
+      expect(await within(card()).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.filter((el) => (el as Element).id === 'grids')).toHaveLength(1))
+      // Folded again by hand, the same link brings it back.
+      await userEvent.click(within(card()).getByRole('button', { name: 'Hide table' }))
+      await userEvent.click(jump.getByRole('link', { name: 'Grids' }))
+      expect(await within(card()).findByRole('table', { name: tableName })).toBeInTheDocument()
+      await waitFor(() => expect(scroll.mock.contexts.filter((el) => (el as Element).id === 'grids')).toHaveLength(2))
+      scroll.mockRestore()
+    })
+
+    it('is offered from the project page and from a page’s Level tab', async () => {
+      const { project, page } = await addedPage()
+      const grids = `/projects/${project.id}/wireframe#grids`
+      const { router } = renderApp(`/projects/${project.id}`)
+      expect(await screen.findByRole('link', { name: 'Grids' })).toHaveAttribute('href', grids)
+      await router.navigate(`/projects/${project.id}/pages/${page.id}?tab=level`)
+      expect(await screen.findByRole('link', { name: 'Grid table' })).toHaveAttribute('href', grids)
+    })
   })
 
   it('corrects, adds, hides and deletes grid lines', async () => {

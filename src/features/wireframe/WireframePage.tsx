@@ -24,6 +24,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { SelectField, TextField } from '../../components/ui/Field'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import type { StatusTone } from '../../components/ui/StatusIcon'
+import { useScrollToHash } from '../../lib/useScrollToHash'
 import { signedFeetInches } from '../abm/format'
 import { projectCan } from '../projects/useProjectPermissions'
 import { AddElementForm, ElementPanel } from './ElementPanel'
@@ -105,6 +106,7 @@ export function WireframePage() {
     },
   })
   const error = project.error ?? setup.error ?? revisions.error
+  useScrollToHash(Boolean(project.data && setup.data && revisions.data))
   if (error) {
     return toApiError(error).status === 404 ? (
       <div className="state state--empty">
@@ -161,6 +163,13 @@ export function WireframePage() {
           </div>
         )}
       </div>
+
+      <nav aria-label="On this page" className="jump-links">
+        <Link to={{ hash: '#wf-setup' }}>Level set-up</Link>
+        <Link to={{ hash: '#grids' }}>Grids</Link>
+        <Link to={{ hash: '#wf-column-marks' }}>Column sizes</Link>
+        {current && <Link to={{ hash: '#wf-revision' }}>3D model</Link>}
+      </nav>
 
       <p className="notice" role="note">
         <strong>This is a starting wireframe, not a detailed model.</strong> It shows member centrelines only. Sectional

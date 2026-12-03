@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 
 import { toApiError } from '../../api/errors'
 import type { GridImportResult, ProjectGrid } from '../../api/types'
@@ -29,10 +30,40 @@ const SOURCES: Record<ProjectGrid['source'], string> = { found: 'Drawings', pers
 /** The project's grid lines (the old Wireframer's grid table): filled from the drawings, put
  *  right by a person, and drawn in the 3D view when the wireframe is generated. */
 /** What each grid conflict means, in plain words. */
-const CONFLICTS: Record<GridConflictKind, (grids: ProjectGrid[]) => string> = {
+const CONFLICTS: Record<GridConflictKind, (grids: ProjectGrid[], openSources: (grid: ProjectGrid) => void) => ReactNode> = {
   same_label: (g) => `Grid ${g[0]!.label} is in the table ${g.length} times (${g.map((x) => x.position_display).join(', ')}): keep the right one.`,
   overlapping: (g) => `Grids ${g[0]!.label} and ${g[1]!.label} are in the same place (${g[0]!.position_display}, ${g[1]!.position_display}): one line drawn twice?`,
-  plans_disagree: (g) => `Grid ${g[0]!.label}: ${g[0]!.plans_agreeing} of ${g[0]!.plans} plans agree on where it is. Check it, then lock it.`,
+  // The count of plans is the way into the plans themselves, where one can be taken as the position.
+  plans_disagree: (g, openSources) => (
+    <>
+      Grid {g[0]!.label}:{' '}
+      <button type="button" className="link-button" onClick={() => openSources(g[0]!)}>
+        {g[0]!.plans_agreeing} of {g[0]!.plans} plans agree on where it is
+      </button>
+      . Check it, then lock it.
+    </>
+  ),
+}
+
+/** Whether a part of the card is unfolded; the person's choice is remembered in this browser. */
+function useRememberedFold(storageKey: string) {
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) !== '0'
+    } catch {
+      return true
+    }
+  })
+  const toggle = () =>
+    setShown((was) => {
+      try {
+        localStorage.setItem(storageKey, was ? '0' : '1')
+      } catch {
+        // storage unavailable: the choice lasts this visit
+      }
+      return !was
+    })
+  return [shown, setShown, toggle] as const
 }
 
 export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
@@ -41,7 +72,8 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   const grids = useQuery({ queryKey: key, queryFn: () => listProjectGrids(projectId) })
   const [editing, setEditing] = useState<ProjectGrid | 'new' | null>(null)
   const [deleting, setDeleting] = useState<ProjectGrid | null>(null)
-  const [tracing, setTracing] = useState<ProjectGrid | null>(null)
+  // By id, looked up in the table below, so the dialog shows the line's value after it is changed.
+  const [tracingId, setTracingId] = useState<string | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: key })
   const fileInput = useRef<HTMLInputElement>(null)
   // A grids file read and lined up with the project, waiting to be applied.
@@ -75,24 +107,17 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   })
 
   const rows = grids.data ?? []
-  // The table can be folded away (it runs to dozens of rows); the choice is remembered.
-  const shownKey = `steelo.grids-table-shown.${projectId}`
-  const [shown, setShown] = useState(() => {
-    try {
-      return localStorage.getItem(shownKey) !== '0'
-    } catch {
-      return true
-    }
-  })
-  const toggleShown = () =>
-    setShown((was) => {
-      try {
-        localStorage.setItem(shownKey, was ? '0' : '1')
-      } catch {
-        // storage unavailable: the choice lasts this visit
-      }
-      return !was
-    })
+  const tracing = rows.find((g) => g.id === tracingId) ?? null
+  // The table can be folded away (it runs to dozens of rows), and so can the conflicts above it.
+  const [shown, setShown, toggleShown] = useRememberedFold(`steelo.grids-table-shown.${projectId}`)
+  const [conflictsShown, , toggleConflictsShown] = useRememberedFold(`steelo.grid-conflicts-shown.${projectId}`)
+  // A link to #grids unfolds the table, once per visit to the link; the fold choice saved above is left as it was.
+  const { hash, key: visit } = useLocation()
+  const [unfoldedFor, setUnfoldedFor] = useState<string | null>(null)
+  if (hash === '#grids' && visit !== unfoldedFor) {
+    setUnfoldedFor(visit)
+    setShown(true)
+  }
   const counts = {
     x: rows.filter((g) => g.direction === 'x').length,
     y: rows.filter((g) => g.direction === 'y').length,
@@ -111,7 +136,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   }
 
   return (
-    <section className="card" aria-labelledby="wf-grids">
+    <section className="card" id="grids" aria-labelledby="wf-grids">
       <div className="card__header">
         <h2 id="wf-grids">Grids</h2>
         {canEdit && (
@@ -154,34 +179,54 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
       )}
       {conflicts.length > 0 && (
         <div className="notice notice--warning grid-conflicts" role="region" aria-label="Grid conflicts">
-          <p>
-            <strong>{conflicts.length === 1 ? '1 grid conflict' : `${conflicts.length} grid conflicts`}</strong> to resolve before the 3D view is
-            generated again:
-          </p>
-          <ul>
-            {conflicts.map((c) => (
-              <li key={`${c.kind}-${c.grids.map((g) => g.id).join('-')}`}>
-                {CONFLICTS[c.kind](c.grids)}
-                {canEdit &&
-                  c.grids.map((g) => (
-                    <span key={g.id} className="grid-conflicts__actions">
-                      {' '}
-                      <button type="button" className="link-button" onClick={() => setEditing(g)}>
-                        Edit {g.label}
-                      </button>
-                      {c.kind !== 'plans_disagree' && (
-                        <>
-                          {' · '}
-                          <button type="button" className="link-button" onClick={() => setDeleting(g)}>
-                            Delete {g.label} ({g.position_display})
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  ))}
-              </li>
-            ))}
-          </ul>
+          <div className="grids-fold">
+            <p className="grids-fold__summary">
+              <strong>{conflicts.length === 1 ? '1 grid conflict' : `${conflicts.length} grid conflicts`}</strong> to resolve before the 3D view is
+              generated again{conflictsShown ? ':' : '.'}
+            </p>
+            <Button aria-expanded={conflictsShown} aria-controls="grid-conflicts-list" onClick={toggleConflictsShown}>
+              {conflictsShown ? 'Hide conflicts' : 'Show conflicts'} <span aria-hidden="true">{conflictsShown ? '▴' : '▾'}</span>
+            </Button>
+          </div>
+          {conflictsShown && (
+            <ul id="grid-conflicts-list">
+              {conflicts.map((c) => (
+                <li key={`${c.kind}-${c.grids.map((g) => g.id).join('-')}`}>
+                  {CONFLICTS[c.kind](c.grids, (g) => setTracingId(g.id))}
+                  {c.grids.map((g) => {
+                    // Where it comes from opens for anyone (a disagreement links to it from its message);
+                    // putting the line right is for editors.
+                    const actions: ReactNode[] = []
+                    if (g.plans > 0 && c.kind !== 'plans_disagree')
+                      actions.push(
+                        <button key="sources" type="button" className="link-button" onClick={() => setTracingId(g.id)}>
+                          Where {g.label} comes from
+                        </button>,
+                      )
+                    if (canEdit)
+                      actions.push(
+                        <button key="edit" type="button" className="link-button" onClick={() => setEditing(g)}>
+                          Edit {g.label}
+                        </button>,
+                      )
+                    if (canEdit && c.kind !== 'plans_disagree')
+                      actions.push(
+                        <button key="delete" type="button" className="link-button" onClick={() => setDeleting(g)}>
+                          Delete {g.label} ({g.position_display})
+                        </button>,
+                      )
+                    if (actions.length === 0) return null
+                    return (
+                      <span key={g.id} className="grid-conflicts__actions">
+                        {' '}
+                        {actions.flatMap((action, i) => (i === 0 ? [action] : [' · ', action]))}
+                      </span>
+                    )
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {rows.length > 0 && (
@@ -242,7 +287,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                         ) : (
                           `${g.plans} ${g.plans === 1 ? 'plan' : 'plans'}`
                         )}{' '}
-                        <button type="button" className="link-button" aria-label={`Where grid ${g.label} comes from`} onClick={() => setTracing(g)}>
+                        <button type="button" className="link-button" aria-label={`Where grid ${g.label} comes from`} onClick={() => setTracingId(g.id)}>
                           Where from?
                         </button>
                       </>
@@ -293,7 +338,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
       {editing && (
         <GridDialog projectId={projectId} grid={editing === 'new' ? null : editing} onDone={() => setEditing(null)} onSaved={refresh} />
       )}
-      {tracing && <GridSources projectId={projectId} grid={tracing} onClose={() => setTracing(null)} />}
+      {tracing && <GridSources projectId={projectId} grid={tracing} canEdit={canEdit} onClose={() => setTracingId(null)} />}
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete grid ${deleting?.label ?? ''}?`}
