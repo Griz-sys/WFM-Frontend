@@ -465,6 +465,165 @@ describe('Project grids', () => {
     await waitFor(() => expect(within(card()).queryByRole('row', { name: /^B / })).toBeNull())
   })
 
+  describe('measuring a grid from another grid', () => {
+    async function openTable() {
+      const { project } = await addedPage()
+      renderApp(`/projects/${project.id}/wireframe`)
+      await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+      await within(card()).findByRole('table')
+    }
+    async function openEdit() {
+      await openTable()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
+      return screen.findByRole('dialog', { name: 'Grid 2' })
+    }
+
+    it('works out the position from the reference grid, the distance and the side', async () => {
+      const dialog = await openEdit()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      // the grid nearest to where this one is, with the distance that now separates them
+      expect(within(dialog).getByLabelText('Reference grid')).toHaveValue('1')
+      expect(within(dialog).getByLabelText('Distance from the reference grid')).toHaveValue(`30'-0"`)
+      expect(within(dialog).queryByLabelText('From the origin')).toBeNull()
+
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), "25'-0\"")
+      expect(within(dialog).getByRole('status')).toHaveTextContent(`From the origin: 25'-0"`)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      const row = within(card()).getByRole('row', { name: /^2 / })
+      await waitFor(() => expect(within(row).getAllByText("25'-0\"")).toHaveLength(2))
+      await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked())
+    })
+
+    it('measures a new grid to the other side of its reference', async () => {
+      await openTable()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
+      const add = await screen.findByRole('dialog', { name: 'Add a grid' })
+      await userEvent.type(within(add).getByLabelText('Label'), 'B')
+      await userEvent.selectOptions(within(add).getByLabelText('Direction'), 'y')
+      await userEvent.click(within(add).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(add).getByLabelText('Reference grid'), 'A')
+      await userEvent.type(within(add).getByLabelText('Distance from the reference grid'), "12'-6\"")
+      await userEvent.click(within(add).getByRole('button', { name: /^- .*Below/ }))
+      expect(within(add).getByRole('status')).toHaveTextContent(`From the origin: -12'-6"`)
+      await userEvent.click(within(add).getByRole('button', { name: 'Add grid' }))
+      expect(await within(card()).findByRole('row', { name: /^B Along Y -12'-6"/ })).toBeInTheDocument()
+    })
+
+    it('saves a position past 1000 feet from the origin', async () => {
+      await openTable()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
+      const add = await screen.findByRole('dialog', { name: 'Add a grid' })
+      await userEvent.type(within(add).getByLabelText('Label'), '9')
+      await userEvent.type(within(add).getByLabelText('From the origin'), "1408'-11 1/16\"")
+      await userEvent.click(within(add).getByRole('button', { name: 'Add grid' }))
+      expect(await within(card()).findByRole('row', { name: /^9 Along X 1408'-11 1\/16"/ })).toBeInTheDocument()
+
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid 2' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Grid 2' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(dialog).getByLabelText('Reference grid'), '9')
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), "1'-2\"")
+      await userEvent.click(within(dialog).getByRole('button', { name: /^- / }))
+      expect(within(dialog).getByRole('status')).toHaveTextContent(`From the origin: 1407'-9 1/16"`)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(within(within(card()).getByRole('row', { name: /^2 / })).getAllByText("1407'-9 1/16\"").length).toBeGreaterThan(0)
+    })
+
+    async function addGrid(label: string, position: string) {
+      await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
+      const add = await screen.findByRole('dialog', { name: 'Add a grid' })
+      await userEvent.type(within(add).getByLabelText('Label'), label)
+      await userEvent.type(within(add).getByLabelText('From the origin'), position)
+      await userEvent.click(within(add).getByRole('button', { name: 'Add grid' }))
+      await within(card()).findByRole('row', { name: new RegExp(`^${label} Along X`) })
+    }
+    /** Edits grid ``label`` to lie ``distance`` past ``reference``; the body its save sent. */
+    async function measureGrid(label: string, reference: string, distance: string) {
+      let sent: { position?: string; locked?: boolean } | null = null
+      server.use(
+        http.patch('*/api/v1/projects/:id/grids/:grid/', async ({ request }) => {
+          sent = (await request.clone().json()) as { position?: string; locked?: boolean }
+        }),
+      )
+      await userEvent.click(within(card()).getByRole('button', { name: `Edit grid ${label}` }))
+      const dialog = await screen.findByRole('dialog', { name: `Grid ${label}` })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(dialog).getByLabelText('Reference grid'), reference)
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), distance)
+      await userEvent.click(within(dialog).getByRole('button', { name: /^\+ / }))
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      return sent
+    }
+
+    it('sends the exact position, not one rounded to 1/16", so the spacing to the reference is the distance given', async () => {
+      await openTable()
+      // a grid the drawings placed off the 1/16" steps
+      await addGrid('S', '9150.5 mm')
+      expect(await measureGrid('2', 'S', "1'-0\"")).toEqual({ position: '9455.3 mm' })
+      // locking it is the backend's, on a real change
+      await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked())
+    })
+
+    it('moves a grid by less than the 1/16" the table shows, though both positions read the same', async () => {
+      await openTable()
+      await addGrid('S', '9150 mm')
+      // T is 1'-2 1/16" past S (356.5 mm), and 1'-2" past S (9505.6 mm) reads as 31'-2 1/4", as T does
+      await addGrid('T', '9506.5 mm')
+      expect(await measureGrid('T', 'S', `1'-2"`)).toEqual({ position: '9505.6 mm' })
+      await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid T' })).toBeChecked())
+    })
+
+    it('leaves a grid where it is when the distance filled in is not changed', async () => {
+      await openTable()
+      await addGrid('S', '9150 mm')
+      await addGrid('T', '9506.5 mm')
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid T' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Grid T' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      expect(within(dialog).getByLabelText('Distance from the reference grid')).toHaveValue(`1'-2 1/16"`)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(within(card()).getByRole('checkbox', { name: 'Lock grid T' })).not.toBeChecked()
+    })
+
+    it('asks for the reference grid and a readable distance before saving', async () => {
+      const dialog = await openEdit()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(dialog).getByLabelText('Reference grid'), '')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      expect(await within(dialog).findByText('Choose the grid to measure from.')).toBeInTheDocument()
+
+      await userEvent.selectOptions(within(dialog).getByLabelText('Reference grid'), '1')
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), 'far')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      expect(await within(dialog).findByText(/Use feet and inches, like/)).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Grid 2' })).toBeInTheDocument()
+    })
+
+    it('keeps the position when it goes back to the origin, and does not lock a grid left as it was', async () => {
+      const dialog = await openEdit()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), "10'-0\"")
+      await userEvent.click(within(dialog).getByRole('button', { name: 'The origin' }))
+      expect(within(dialog).getByLabelText('From the origin')).toHaveValue(`10'-0"`)
+
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Another grid' }))
+      await userEvent.clear(within(dialog).getByLabelText('Distance from the reference grid'))
+      await userEvent.type(within(dialog).getByLabelText('Distance from the reference grid'), "30'-0\"")
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).not.toBeChecked()
+    })
+  })
+
   it('does not lock a grid line when it is saved without a change', async () => {
     const { project } = await addedPage()
     renderApp(`/projects/${project.id}/wireframe`)

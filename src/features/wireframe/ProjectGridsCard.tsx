@@ -22,6 +22,8 @@ import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { gridConflicts, type GridConflictKind } from './gridConflicts'
+import { parseFeetInches } from './gridPosition'
+import { measureFromReference, nearestReference, positionFromReference, positionInput, referenceCandidates, type Side } from './gridReference'
 import { GridSources } from './GridSources'
 
 const DIRECTIONS: Record<ProjectGrid['direction'], string> = { x: 'Along X', y: 'Along Y', angled: 'Angled' }
@@ -249,7 +251,9 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                 <th scope="col">Grid</th>
                 <th scope="col">Direction</th>
                 <th scope="col" className="num">From the origin</th>
-                <th scope="col" className="num">Spacing</th>
+                <th scope="col" className="num" title="Gap to the grid in the row above (same direction)">
+                  Spacing<span className="visually-hidden"> from the grid above</span>
+                </th>
                 <th scope="col">From</th>
                 <th scope="col">On the plans</th>
                 <th scope="col">Locked</th>
@@ -336,7 +340,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
         />
       )}
       {editing && (
-        <GridDialog projectId={projectId} grid={editing === 'new' ? null : editing} onDone={() => setEditing(null)} onSaved={refresh} />
+        <GridDialog projectId={projectId} grid={editing === 'new' ? null : editing} grids={rows} onDone={() => setEditing(null)} onSaved={refresh} />
       )}
       {tracing && <GridSources projectId={projectId} grid={tracing} canEdit={canEdit} onClose={() => setTracingId(null)} />}
       <ConfirmDialog
@@ -353,14 +357,24 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   )
 }
 
+/** Which way the + side of a grid's reference lies, in words. */
+const SIDES: Record<ProjectGrid['direction'], Record<Side, string>> = {
+  x: { '+': '+ (Right)', '-': '- (Left)' },
+  y: { '+': '+ (Above)', '-': '- (Below)' },
+  angled: { '+': '+ (Higher position)', '-': '- (Lower position)' },
+}
+
 function GridDialog({
   projectId,
   grid,
+  grids,
   onDone,
   onSaved,
 }: {
   projectId: string
   grid: ProjectGrid | null
+  /** The whole table, for the grids this one can be measured from. */
+  grids: ProjectGrid[]
   onDone: () => void
   onSaved: () => unknown
 }) {
@@ -370,18 +384,59 @@ function GridDialog({
     position: grid?.position_display ?? '',
     angle: grid?.angle_deg != null ? String(Math.round(grid.angle_deg * 100) / 100) : '',
   })
+  // The position is typed from the origin, or worked out from another grid (its label), a distance and a side.
+  const [measureFrom, setMeasureFrom] = useState<'origin' | 'grid'>('origin')
+  const [reference, setReference] = useState('')
+  const [distance, setDistance] = useState('')
+  const [side, setSide] = useState<Side>('+')
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [field]: e.target.value }))
+
+  const typedAngle = form.direction === 'angled' && form.angle.trim() !== '' && Number.isFinite(Number(form.angle)) ? Number(form.angle) : null
+  const candidates = referenceCandidates(grids, { id: grid?.id ?? null, direction: form.direction, angle: typedAngle })
+  const referenceGrid = candidates.find((g) => g.label === reference)
+  const fromReference = referenceGrid ? positionFromReference(referenceGrid, distance, side) : null
+  // The position this form saves as the table would show it, and as it is sent: a position worked out
+  // from a grid goes in millimetres, since feet-inches text is rounded and would shift the spacing.
+  const fromGrid = measureFrom === 'grid' ? fromReference : null
+  const position = fromGrid ? fromGrid.text : form.position.trim()
+  const positionToSend = fromGrid ? positionInput(fromGrid.mm) : position
+
+  // What moving to a reference grid filled in: the distance is rounded to 1/16", so while it is as
+  // filled in the grid stays where it is, however its position reads against the reference's.
+  const [filledIn, setFilledIn] = useState<{ reference: string; distance: string; side: Side } | null>(null)
+  const asFilledIn = filledIn?.reference === reference && filledIn.distance === distance && filledIn.side === side
+
+  /** Moving to a reference grid starts from where the grid is now: the nearest grid and the distance to it. */
+  function measureFromGrid() {
+    setMeasureFrom('grid')
+    // the grid's stored position, unless the person has typed another since
+    const untouched = grid !== null && form.position.trim() === grid.position_display
+    const now = untouched ? Number(grid.position_mm) : form.position.trim() === '' ? null : parseFeetInches(form.position)
+    const nearest = now === null ? undefined : nearestReference(candidates, now)
+    if (now === null || !nearest) return
+    const measured = measureFromReference(nearest, now)
+    setReference(nearest.label)
+    setDistance(measured.distance)
+    setSide(measured.side)
+    setFilledIn({ reference: nearest.label, distance: measured.distance, side: measured.side })
+  }
+  function measureFromOrigin() {
+    setMeasureFrom('origin')
+    if (fromReference) setForm((f) => ({ ...f, position: fromReference.text }))
+  }
+
   const save = useMutation({
     mutationFn: () => {
       const angle = form.direction === 'angled' && form.angle.trim() ? Number(form.angle) : null
-      if (!grid) return addProjectGrid(projectId, { label: form.label.trim(), direction: form.direction, position: form.position.trim(), angle_deg: angle })
+      if (!grid) return addProjectGrid(projectId, { label: form.label.trim(), direction: form.direction, position: positionToSend, angle_deg: angle })
       const changes: GridChanges = {}
       if (form.label.trim() !== grid.label) changes.label = form.label.trim()
-      if (form.position.trim() !== grid.position_display) changes.position = form.position.trim()
+      // Sent unless it is as the table shows it (origin) or as filled in (grid). Whether it moved is for
+      // the backend, which compares the stored millimetres; it locks the line when it did.
+      const untouched = fromGrid ? asFilledIn : position === grid.position_display
+      if (!untouched) changes.position = positionToSend
       if (grid.direction === 'angled' && angle !== grid.angle_deg) changes.angle_deg = angle
-      // A line a person corrects stays as they set it when the table is refreshed or a grids file is loaded
-      if (Object.keys(changes).length > 0) changes.locked = true
       return changeProjectGrid(projectId, grid.id, changes)
     },
     meta: { suppressErrorToast: true, successMessage: grid ? 'Grid saved' : 'Grid added' },
@@ -393,8 +448,20 @@ function GridDialog({
   })
   function submit(event: FormEvent) {
     event.preventDefault()
+    if (measureFrom === 'grid') {
+      if (!referenceGrid) return setErrors({ fields: { reference: ['Choose the grid to measure from.'] }, form: null })
+      if (!fromReference) {
+        const problem = distance.trim() ? `Use feet and inches, like 25'-0".` : 'Enter the distance from the reference grid.'
+        return setErrors({ fields: { distance: [problem] }, form: null })
+      }
+    }
     save.mutate()
   }
+  const pill = (value: string, label: string, current: string, onPick: () => void) => (
+    <button key={value} type="button" className="pill" aria-pressed={current === value} onClick={onPick}>
+      {label}
+    </button>
+  )
   return (
     <Dialog open onOpenChange={(o) => !o && onDone()} title={grid ? `Grid ${grid.label}` : 'Add a grid'}>
       <FormAlert message={errors.form} />
@@ -404,7 +471,11 @@ function GridDialog({
           <SelectField
             label="Direction"
             value={form.direction}
-            onChange={set('direction')}
+            onChange={(e) => {
+              set('direction')(e)
+              // the grids to measure from are those of the direction
+              setReference('')
+            }}
             error={errors.fields.direction}
             options={[
               { value: 'x', label: 'Along X (drawn up the plan)' },
@@ -413,14 +484,55 @@ function GridDialog({
             ]}
           />
         )}
-        <TextField
-          label="From the origin"
-          value={form.position}
-          onChange={set('position')}
-          error={errors.fields.position}
-          placeholder={'e.g. 30\'-0" or -12\'-6"'}
-          hint="Measured from the reference crossing; negative on the other side."
-        />
+        <div className="pill-group" role="group" aria-label="Measure from">
+          <span className="pill-group__label">Measure from</span>
+          {pill('origin', 'The origin', measureFrom, measureFromOrigin)}
+          {pill('grid', 'Another grid', measureFrom, measureFromGrid)}
+        </div>
+        {measureFrom === 'origin' ? (
+          <TextField
+            label="From the origin"
+            value={form.position}
+            onChange={set('position')}
+            error={errors.fields.position}
+            placeholder={'e.g. 30\'-0" or -12\'-6"'}
+            hint="Measured from the reference crossing; negative on the other side."
+          />
+        ) : (
+          <>
+            <SelectField
+              label="Reference grid"
+              value={referenceGrid?.label ?? ''}
+              onChange={(e) => setReference(e.target.value)}
+              error={errors.fields.reference}
+              hint={candidates.length === 0 ? 'No other grid in this direction to measure from.' : undefined}
+              options={[{ value: '', label: '—' }, ...candidates.map((g) => ({ value: g.label, label: `${g.label} (${g.position_display})` }))]}
+            />
+            <TextField
+              label="Distance from the reference grid"
+              value={distance}
+              onChange={(e) => setDistance(e.target.value)}
+              error={errors.fields.distance}
+              placeholder={`e.g. 25' 0"`}
+            />
+            <div className="pill-group" role="group" aria-label="Side of the reference grid">
+              <span className="pill-group__label">Side of the reference grid</span>
+              {(['+', '-'] as const).map((s) => pill(s, SIDES[form.direction][s], side, () => setSide(s)))}
+            </div>
+            <p className="muted" role="status">
+              {fromReference
+                ? `From the origin: ${fromReference.text}`
+                : referenceGrid
+                ? 'Give the distance in feet and inches to see where the grid lies.'
+                : 'Choose the reference grid to see where the grid lies.'}
+            </p>
+            {errors.fields.position && (
+              <p className="field__error" role="alert">
+                The table did not take this position: {errors.fields.position.join(' ')}
+              </p>
+            )}
+          </>
+        )}
         {form.direction === 'angled' && (
           <TextField label="Angle (degrees)" inputMode="decimal" value={form.angle} onChange={set('angle')} error={errors.fields.angle_deg} />
         )}

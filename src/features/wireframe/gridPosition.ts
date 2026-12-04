@@ -11,10 +11,10 @@ export interface GridOffset {
 
 const LENGTH = /^(-)?\s*(?:(\d+(?:\.\d+)?)\s*')?\s*-?\s*(?:(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?\s*")?$/
 
-/** Millimetres of a feet-inches length (2'-6", -6", 1'-0 1/2", 10'); blank or 0 is 0; null when
- *  it isn't a length. */
+/** Millimetres of a feet-inches length (2'-6", -6", 1'-0 1/2", 10'; 1,410' too); blank or 0 is 0;
+ *  null when it isn't a length. */
 export function parseFeetInches(text: string): number | null {
-  const value = text.trim()
+  const value = text.trim().replace(/,/g, '')
   if (value === '' || value === '0') return 0
   const m = LENGTH.exec(value)
   if (!m || (m[2] === undefined && m[3] === undefined)) return null
