@@ -1947,9 +1947,16 @@ export const drawingHandlers = [
       const mm = parseLength(body.position.replace(/^-/, ''))
       if (mm === 'invalid') return err(400, 'validation_error', 'Some fields are invalid.', { position: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
       const value = (body.position.trim().startsWith('-') ? -1 : 1) * Number(mm ?? 0)
-      Object.assign(grid, { position_mm: value.toFixed(1), position_display: signedFtIn(value), source: 'person' })
+      // As the backend: a position or label that really changes makes the row the person's, and locks it unless they say otherwise
+      if (value.toFixed(1) !== grid.position_mm) {
+        Object.assign(grid, { position_mm: value.toFixed(1), position_display: signedFtIn(value), source: 'person' })
+        if (body.locked === undefined) grid.locked = true
+      }
     }
-    if (body.label !== undefined) Object.assign(grid, { label: body.label, source: 'person' })
+    if (body.label !== undefined && body.label !== grid.label) {
+      Object.assign(grid, { label: body.label, source: 'person' })
+      if (body.locked === undefined) grid.locked = true
+    }
     if (body.hidden !== undefined) grid.hidden = body.hidden
     if (body.locked !== undefined) grid.locked = body.locked
     return HttpResponse.json(grid)

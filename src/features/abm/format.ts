@@ -27,7 +27,8 @@ export function feetInches(mm: string | null): string | null {
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 
 /** Feet-inches of a signed millimetre value to the nearest 1/16", as the backend writes a grid
- *  position (19'-1 1/2"), so a figure computed here matches one it sent. */
+ *  position (19'-1 1/2"), so a figure computed here matches one it sent. The feet carry no
+ *  thousands separator: the backend's length parser refuses one, and the text goes back into inputs. */
 export function signedFeetInchesSixteenths(mm: string | null): string | null {
   if (mm == null) return null
   const value = Number(mm)
@@ -36,7 +37,7 @@ export function signedFeetInchesSixteenths(mm: string | null): string | null {
   const inches = Math.floor((sixteenths % 192) / 16)
   const part = sixteenths % 16
   const fraction = part ? ` ${part / gcd(part, 16)}/${16 / gcd(part, 16)}` : ''
-  return `${value < 0 && sixteenths > 0 ? '-' : ''}${feet.toLocaleString('en-US')}'-${inches}${fraction}"`
+  return `${value < 0 && sixteenths > 0 ? '-' : ''}${feet}'-${inches}${fraction}"`
 }
 
 /** Like feetInches, for coordinates and elevations that may be negative. */

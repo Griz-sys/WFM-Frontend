@@ -22,6 +22,12 @@ describe('signedFeetInchesSixteenths', () => {
     expect(signedFeetInchesSixteenths(String(0.97 * 25.4))).toBe("0'-1\"")
   })
 
+  it('writes the feet without a thousands separator, as the backend does and its parsers read', () => {
+    const mm = String(((1410 * 12 + 1 + 1 / 16) * 25.4).toFixed(3))
+    expect(signedFeetInchesSixteenths(mm)).toBe("1410'-1 1/16\"")
+    expect(signedFeetInchesSixteenths(`-${mm}`)).toBe("-1410'-1 1/16\"")
+  })
+
   it('reduces the fraction', () => {
     expect(signedFeetInchesSixteenths(String(0.125 * 25.4))).toBe("0'-0 1/8\"")
     expect(signedFeetInchesSixteenths(String(0.4375 * 25.4))).toBe("0'-0 7/16\"")
