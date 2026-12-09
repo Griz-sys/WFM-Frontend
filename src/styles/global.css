@@ -486,10 +486,6 @@ a.button { text-decoration: none; justify-content: center; }
 .file-row__name { font-weight: 600; word-break: break-word; }
 .file-row__menu { margin-left: auto; min-width: 40px; padding-inline: var(--space-2); }
 .file-row__error { flex-basis: 100%; margin: 0; }
-.projects__thumb { width: 96px; }
-.projects__thumb .thumbnail { width: 88px; height: 62px; border-radius: var(--radius); overflow: hidden; }
-.projects__thumb .thumbnail img { width: 100%; height: 100%; object-fit: cover; }
-.projects__thumb-empty { font-size: 0.8rem; }
 .settings-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-4) 0 0; font-size: 0.9rem; }
 .settings-facts dt { color: var(--color-text-muted); }
 .settings-facts dd { margin: 0; }

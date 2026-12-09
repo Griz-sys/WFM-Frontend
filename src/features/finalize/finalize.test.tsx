@@ -209,7 +209,7 @@ describe('A finalised project', () => {
     const p = await project({ complete: true })
     await call('POST', `/projects/${p.id}/finalize/`, {})
     renderApp('/projects')
-    const row = (await screen.findByRole('link', { name: 'Warehouse' })).closest('tr')!
-    expect(within(row).getByText('Finalised')).toBeInTheDocument()
+    const card = (await screen.findByRole('link', { name: 'Warehouse' })).closest('li')!
+    expect(within(card).getByText('Finalised')).toBeInTheDocument()
   })
 })
