@@ -3021,7 +3021,14 @@ export interface components {
             label: string;
             direction: components["schemas"]["DirectionEnum"];
             /** @description From the origin, e.g. 30'-0", -12'-6", 0 or 9144 mm */
-            position: string | null;
+            position?: string | null;
+            /**
+             * Format: uuid
+             * @description A grid to measure this one from (instead of the position); it moves with it
+             */
+            reference?: string;
+            /** @description From the reference, signed: negative is left of or below it */
+            distance?: string | null;
             /** Format: double */
             angle_deg?: number | null;
         };
@@ -3846,6 +3853,13 @@ export interface components {
             label?: string;
             /** @description From the origin, e.g. 30'-0", -12'-6", 0 or 9144 mm */
             position?: string | null;
+            /**
+             * Format: uuid
+             * @description A grid to measure this one from (instead of the position); it moves with it
+             */
+            reference?: string;
+            /** @description From the reference, signed: negative is left of or below it */
+            distance?: string | null;
             /** Format: double */
             angle_deg?: number | null;
             hidden?: boolean;
@@ -4019,6 +4033,12 @@ export interface components {
             readonly position_mm: string;
             /** @description Position in feet-inches */
             readonly position_display: string;
+            /** Format: uuid */
+            readonly reference: string | null;
+            /** Format: decimal */
+            readonly distance_mm: string | null;
+            /** @description Distance from its reference in feet-inches; null when measured from none */
+            readonly distance_display: string | null;
             /** Format: double */
             readonly angle_deg: number | null;
             /** Format: decimal */
