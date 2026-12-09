@@ -24,11 +24,9 @@ function timeAgo(iso: string, now = Date.now()) {
   return found ? RELATIVE.format(Math.round(seconds / found[1]), found[0]) : 'just now'
 }
 
-/** Client, team and people on the project, whichever are known. */
-function projectMeta(project: Pick<ProjectListItem, 'client_name' | 'team_name' | 'member_count'>) {
-  const parts = [project.client_name, project.team_name].filter(Boolean)
-  if (project.member_count) parts.push(`${project.member_count} ${project.member_count === 1 ? 'member' : 'members'}`)
-  return parts.join(' · ')
+/** Client and team, whichever are known. */
+function projectMeta(project: Pick<ProjectListItem, 'client_name' | 'team_name'>) {
+  return [project.client_name, project.team_name].filter(Boolean).join(' · ')
 }
 
 export function ProjectCard({ project }: { project: ProjectListItem }) {
