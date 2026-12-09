@@ -25,7 +25,10 @@ export function CreateProjectDialog({ open, onClose }: { open: boolean; onClose:
   }
 
   const mutation = useMutation({
-    mutationFn: () => createProject({ name: name.trim(), ...detailsPayload(details) }),
+    mutationFn: () => {
+      const { client_name, tekla_version } = detailsPayload(details)
+      return createProject({ name: name.trim(), client_name, tekla_version })
+    },
     meta: { suppressErrorToast: true, successMessage: 'Project created' },
     onSuccess: async (project) => {
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -60,7 +63,7 @@ export function CreateProjectDialog({ open, onClose }: { open: boolean; onClose:
           required
           autoFocus
         />
-        <ProjectDetailsFields value={details} onChange={setDetails} errors={errors} />
+        <ProjectDetailsFields creating value={details} onChange={setDetails} errors={errors} />
         <div className="button-row">
           <Button type="submit" variant="primary" loading={mutation.isPending}>
             Create project

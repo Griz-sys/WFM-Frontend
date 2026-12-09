@@ -75,12 +75,12 @@ describe('Projects list', () => {
 
     await userEvent.type(within(dialog).getByLabelText('Project name'), 'Airport Hangar')
     await userEvent.type(within(dialog).getByLabelText('Client name'), 'Acme Builders')
-    await userEvent.type(within(dialog).getByLabelText('Team'), 'Team North')
     await userEvent.type(within(dialog).getByLabelText('Tekla version'), '2024 SP3')
-    await userEvent.type(within(dialog).getByLabelText('Target completion date'), '2026-12-15')
+    expect(within(dialog).queryByLabelText('Team')).not.toBeInTheDocument() // set later in Project settings
+    expect(within(dialog).queryByLabelText('Target completion date')).not.toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create project' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Airport Hangar' })).toBeInTheDocument()
-    expect(screen.getByText(/Acme Builders · Team North · Tekla 2024 SP3 · Target 15 Dec 2026/)).toBeInTheDocument()
+    expect(screen.getByText(/Acme Builders · Tekla 2024 SP3/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Project settings' })).toBeInTheDocument() // owner actions
   })
 })
