@@ -22,6 +22,8 @@ import {
 interface ExportedGridsQuery {
   data?: PageTekla
   isPending: boolean
+  /** A fetch is under way, also when the rows below are from before it (after a grid edit). */
+  isFetching: boolean
   error: Error | null
   refetch: () => unknown
 }
@@ -109,6 +111,12 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
             </EmptyState>
           ) : (
             <>
+              {/* the old rows stay, so a value from before an edit is never shown as the current one without this */}
+              {exported.isFetching && exported.data && (
+                <p className="muted" role="status">
+                  Updating the spacing…
+                </p>
+              )}
               {axes.length > 0 && (
                 <p className="muted grid-note">
                   A printed dimension sets a grid's position when it agrees with the drawing at its scale. Where it disagrees, or none is

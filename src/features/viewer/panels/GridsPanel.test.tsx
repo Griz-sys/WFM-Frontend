@@ -14,10 +14,11 @@ const drawn = (label: string, extra: Partial<GridLine> = {}) => ({ label, second
 const printed = (grids: string[], valueMm: number, text: string, extra: Partial<GridSpacing> = {}) =>
   ({ grids, text, value_mm: valueMm, drawn_mm: valueMm, agrees: true, ...extra }) as GridSpacing
 
-function exported(csv: string | null, extra: { fromTable?: string[]; isPending?: boolean; error?: Error | null } = {}) {
+function exported(csv: string | null, extra: { fromTable?: string[]; isPending?: boolean; isFetching?: boolean; error?: Error | null } = {}) {
   return {
     data: csv === null ? undefined : ({ grids_csv: csv, grid_spacing: { from_table: extra.fromTable ?? [], order_differs: [] } } as unknown as PageTekla),
     isPending: extra.isPending ?? false,
+    isFetching: extra.isFetching ?? extra.isPending ?? false,
     error: extra.error ?? null,
     refetch: vi.fn(),
   }
@@ -255,6 +256,29 @@ describe('Grids panel', () => {
     setup({ runGrids: [], exported: exported(`${HEADER}\n`) })
     expect(screen.getByText('No grids on this page')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add grids' })).toBeInTheDocument()
+  })
+
+  it('keeps the rows and says the spacing is being updated while the export is fetched again', () => {
+    const { rerender } = setup({ exported: exported(CSV, { isFetching: true }) })
+    expect(screen.getByRole('status')).toHaveTextContent('Updating the spacing…')
+    expect(screen.getByRole('table', { name: 'All spacings' })).toBeInTheDocument()
+    rerender(
+      <GridsPanel
+        hasRun
+        exportable
+        runLoading={false}
+        runGrids={[drawn('1')]}
+        printed={[]}
+        exported={exported(CSV)}
+        selected={null}
+        canEdit
+        adding={false}
+        onSelect={vi.fn()}
+        onEdit={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('shows loading while the exported spacing is worked out', () => {
