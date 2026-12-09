@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { toApiError } from '../../api/errors'
-import { getPenAt, setProjectPens, type Pen, type ProjectPens } from '../../api/processing'
+import { setProjectPens, type Pen, type ProjectPens } from '../../api/processing'
 import type { Project } from '../../api/types'
 import { LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert } from '../../components/ui/Field'
+import { penAtQuery } from './penAt'
 
 type Kind = 'member' | 'grid' | 'column'
 const KINDS: Record<Kind, string> = { member: 'Member lines', grid: 'Grid lines', column: 'Columns' }
@@ -93,25 +94,32 @@ export function ProjectPensList({ project, canEdit }: { project: Project; canEdi
 }
 
 /** The pen of the line clicked on the drawing, and whether the project reads members, grid
- *  lines or columns by it. */
+ *  lines or columns by it. Movable and unblurred so the line highlighted under it stays in view. */
 export function PickedPenDialog({
   project,
   pageId,
   point,
+  onSend,
   onClose,
 }: {
   project: Project
   pageId: string
   point: [number, number]
+  /** The pen is being saved: the line read need not be shown any longer. */
+  onSend?: () => void
   onClose: () => void
 }) {
-  const pen = useQuery({ queryKey: ['pen-at', pageId, point], queryFn: () => getPenAt(pageId, point), retry: false })
+  const pen = useQuery(penAtQuery(pageId, point))
   const pens = pensOf(project)
   const save = useSavePens(project, onClose)
   const picked: Pen | null = pen.data ? { width: pen.data.width, colour: pen.data.colour } : null
-  const use = (kind: Kind) => picked && save.mutate({ ...pens, [kind]: [...pens[kind].filter((p) => !samePen(p, picked)), picked] })
+  const use = (kind: Kind) => {
+    if (!picked) return
+    onSend?.()
+    save.mutate({ ...pens, [kind]: [...pens[kind].filter((p) => !samePen(p, picked)), picked] })
+  }
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Pen of this line">
+    <Dialog open onOpenChange={(o) => !o && onClose()} title="Pen of this line" movable blur={false}>
       {pen.isPending && <LoadingState label="Reading the line…" />}
       {pen.error && <FormAlert message={toApiError(pen.error).message} />}
       {pen.data && picked && (

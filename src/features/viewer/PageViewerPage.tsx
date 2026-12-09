@@ -36,6 +36,7 @@ import { isActiveJob, PAGE_STATUS } from '../drawings/status'
 import { groupLabel, kindGroup, tabFromParam } from '../drawings/sheets'
 import { usePagePreview } from './usePagePreview'
 import { ProjectLockedNotice } from '../finalize/ProjectLockedNotice'
+import { lineOf, penAtQuery } from '../projects/penAt'
 import { PickedPenDialog } from '../projects/ProjectPens'
 import { projectCan } from '../projects/useProjectPermissions'
 import { AddMemberForm } from '../review/AddMemberForm'
@@ -165,6 +166,11 @@ export function PageViewerPage() {
     redo: [],
   })
   const [penPoint, setPenPoint] = useState<[number, number] | null>(null)
+  // The pen picked was sent (saved): its line is no longer highlighted.
+  const [penSent, setPenSent] = useState(false)
+  // The pen dialog's own request (same key): the line read is highlighted while it is decided on.
+  const penAt = useQuery({ ...penAtQuery(pageId, penPoint ?? [0, 0]), enabled: penPoint !== null })
+  const penLine = penPoint && !penSent ? lineOf(penAt.data) : null
   // A column a person is removing (found wrongly), and the last one removed (for Undo).
   const [removingColumn, setRemovingColumn] = useState<ColumnSymbol | null>(null)
   const [lastRemoved, setLastRemoved] = useState<{ pageId: string; points: [number, number][] } | null>(null)
@@ -277,6 +283,7 @@ export function PageViewerPage() {
     setFindingSimilar(false)
     setDrawingArea(false)
     setPickingPen(false)
+    setPenPoint(null)
     setBoxRemoving(false)
     setGridPick(null)
   }, [])
@@ -371,6 +378,7 @@ export function PageViewerPage() {
       }
       if (pickingPen) {
         setPickingPen(false)
+        setPenSent(false)
         setPenPoint(location)
         return
       }
@@ -503,6 +511,7 @@ export function PageViewerPage() {
     setFindingSimilar(false)
     setDrawingArea(false)
     setPickingPen(false)
+    setPenPoint(null)
     setBoxRemoving(false)
     setGridPick('point')
     setPlacing(true)
@@ -574,6 +583,7 @@ export function PageViewerPage() {
     setPickingReference(false)
     setPickedReference(null)
     setPickedLabel(null)
+    setPenPoint(null) // the line read belongs to this page
     const filter = openedFrom ? `?batch=${openedFrom.id}` : sheets === 'all' ? '' : `?sheets=${sheets}`
     navigate(`/projects/${projectId}/pages/${id}${filter}`)
   }
@@ -962,6 +972,7 @@ export function PageViewerPage() {
             findSimilar.mutate({ point: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], box })
           }}
           onCancelPlace={cancelPlace}
+          highlightLine={penLine}
           marker={
             pickedReference || current.reference_point
               ? {
@@ -1298,7 +1309,13 @@ export function PageViewerPage() {
       </ConfirmDialog>
 
       {penPoint && project.data && (
-        <PickedPenDialog project={project.data} pageId={pageId} point={penPoint} onClose={() => setPenPoint(null)} />
+        <PickedPenDialog
+          project={project.data}
+          pageId={pageId}
+          point={penPoint}
+          onSend={() => setPenSent(true)}
+          onClose={() => setPenPoint(null)}
+        />
       )}
       {gridFileOpen && detail && (
         <GridFileDialog

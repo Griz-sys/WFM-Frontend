@@ -70,6 +70,9 @@ interface DrawingStageProps {
   area?: [number, number, number, number] | null
   /** A labelled point to mark on the drawing (PDF points), e.g. the reference grid point. */
   marker?: { point: [number, number]; label: string } | null
+  /** The line a pen was just read from ([x1, y1, x2, y2], PDF points), highlighted while it is
+   *  being decided on. */
+  highlightLine?: [number, number, number, number] | null
   /** Text shown while placing (default: placing a member). */
   placingHint?: string
   /** Column symbols found on the plan (drawn with the outlines). */
@@ -430,6 +433,9 @@ export function DrawingStage(props: DrawingStageProps) {
             {props.marker && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
               <PointMarker viewport={viewport} {...props.marker} />
             )}
+            {props.highlightLine && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
+              <PenLineOverlay viewport={viewport} line={props.highlightLine} />
+            )}
             {band && <div className="stage__band" style={band} aria-hidden="true" />}
           </div>
         )}
@@ -467,6 +473,22 @@ function PointMarker({ viewport, point, label }: { viewport: PageViewport; point
       <line x1={x - 20} y1={y} x2={x + 20} y2={y} />
       <line x1={x} y1={y - 20} x2={x} y2={y + 20} />
       <text x={x + 16} y={y - 14}>{label}</text>
+    </svg>
+  )
+}
+
+const tenth = (v: number) => Math.round(v * 10) / 10
+
+/** The line a pen was read from: a wide halo under a solid stroke. Decorative only, since the
+ *  pen dialog names the pen in text. */
+function PenLineOverlay({ viewport, line }: { viewport: PageViewport; line: [number, number, number, number] }) {
+  const [x1, y1] = viewport.convertToViewportPoint(line[0], line[1]) as [number, number]
+  const [x2, y2] = viewport.convertToViewportPoint(line[2], line[3]) as [number, number]
+  const ends = { x1: tenth(x1), y1: tenth(y1), x2: tenth(x2), y2: tenth(y2) }
+  return (
+    <svg className="pen-line-overlay" width={viewport.width} height={viewport.height} aria-hidden="true">
+      <line className="pen-line-overlay__halo" {...ends} />
+      <line className="pen-line-overlay__core" {...ends} />
     </svg>
   )
 }

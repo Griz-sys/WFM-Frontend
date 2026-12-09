@@ -962,6 +962,11 @@ a.button { text-decoration: none; justify-content: center; }
 .point-marker circle { fill: none; stroke: #dc2626; stroke-width: 2.5; }
 .point-marker line { stroke: #dc2626; stroke-width: 2; }
 .point-marker text { fill: #dc2626; font: 700 14px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+/* Bright halo and red core so the line read still stands out through the dialog's darkening */
+.pen-line-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.pen-line-overlay line { stroke-linecap: round; }
+.pen-line-overlay__halo { stroke: #facc15; stroke-width: 12px; opacity: 0.75; }
+.pen-line-overlay__core { stroke: #dc2626; stroke-width: 3px; }
 .level-proposal p { margin: 0 0 var(--space-1); font-size: 0.9rem; }
 .level-form { display: flex; flex-direction: column; gap: var(--space-2); }
 .level-form__fields { border: none; margin: 0; padding: 0; min-width: 0; }
