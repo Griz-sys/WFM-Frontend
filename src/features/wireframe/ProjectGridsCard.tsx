@@ -23,6 +23,7 @@ import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { gridConflicts, type GridConflictKind } from './gridConflicts'
 import { parseFeetInches } from './gridPosition'
+import { invalidateGridOutputs } from './gridQueries'
 import { measureFromReference, nearestReference, positionFromReference, positionInput, referenceCandidates, type Side } from './gridReference'
 import { GridSources } from './GridSources'
 
@@ -76,7 +77,8 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   const [deleting, setDeleting] = useState<ProjectGrid | null>(null)
   // By id, looked up in the table below, so the dialog shows the line's value after it is changed.
   const [tracingId, setTracingId] = useState<string | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
+  // The table, and the exports its grids reach (the project's and the drawing pages').
+  const refresh = () => invalidateGridOutputs(queryClient, projectId)
   const fileInput = useRef<HTMLInputElement>(null)
   // A grids file read and lined up with the project, waiting to be applied.
   const [loaded, setLoaded] = useState<{ file: File; result: GridImportResult } | null>(null)

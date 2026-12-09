@@ -44,6 +44,7 @@ import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
 import { ReviewBar } from '../review/ReviewBar'
 import { useMemberCache } from '../review/useMemberCache'
+import { invalidateGridOutputs } from '../wireframe/gridQueries'
 import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStage'
 import { columnBreakdown } from './columnSymbols'
 import { gridsBox, nearestGridPoint } from './grids'
@@ -469,10 +470,13 @@ export function PageViewerPage() {
     () => (gridHistory.pageId === pageId ? gridHistory : { pageId, undo: [] as PageGridEdits[], redo: [] as PageGridEdits[] }),
     [gridHistory, pageId],
   )
+  // A page's typed distances and exported grids feed the project's grid table and every page's
+  // export (carry distances changes other pages), so those are refreshed as well.
   const refreshGrids = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId] })
     void queryClient.invalidateQueries({ queryKey: ['drawing-set', setId], predicate: (q) => q.queryKey[2] !== 'pdf' })
-  }, [queryClient, pageId, setId])
+    void invalidateGridOutputs(queryClient, projectId)
+  }, [queryClient, pageId, setId, projectId])
   // A grid line's form, from the drawing (a click on the line) or from the Grids tab.
   const editGrid = useCallback(
     (label: string, point: [number, number], line: GridLine) => {
@@ -715,7 +719,7 @@ export function PageViewerPage() {
                 <button
                   type="button"
                   className="status-badge status-badge--warning viewer__outdated"
-                  title="The grids show as changed. Columns at grid crossings, member ends and exact positions follow them when the page runs again: run it again once you have finished with the grids."
+                  title="The grids are exported where you set them. Columns at grid crossings and member ends follow them when the page runs again: run it again once you have finished with the grids."
                   onClick={() => {
                     setTab('page')
                     setPanelOpen(true)

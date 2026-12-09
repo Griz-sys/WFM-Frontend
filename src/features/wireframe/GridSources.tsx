@@ -7,6 +7,7 @@ import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
+import { invalidateGridOutputs } from './gridQueries'
 
 const MEASURED: Record<string, string> = {
   printed_dimensions: 'printed grid dimensions',
@@ -38,7 +39,7 @@ export function GridSources({
     onSuccess: async (_grid, source) => {
       notify.success(`Grid ${grid.label} set to ${source.position_display}`, `As placed on p.${source.page_number}`)
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['project-grids', projectId] }),
+        invalidateGridOutputs(queryClient, projectId),
         queryClient.invalidateQueries({ queryKey: sourcesKey }),
       ])
     },

@@ -58,6 +58,8 @@ describe('where a grid comes from', () => {
       expect(changeProjectGrid).toHaveBeenCalledWith('pr', 'g2', { position: '9448.8 mm', locked: true })
       await vi.waitFor(() => {
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-grids', 'pr'] })
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', 'pr'] })
+        expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['grid-sources', 'pr', 'g2'] })
       })
     })

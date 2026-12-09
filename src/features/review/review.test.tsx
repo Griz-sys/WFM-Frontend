@@ -418,7 +418,14 @@ async function gridsMenu(item: string) {
 
 describe('Add grids (as the old Wireframer)', () => {
   it('adds a grid at the point clicked, with its reference and distance, and Undo takes it away', async () => {
-    const { page } = await openProcessedPage()
+    const { page, project, queryClient } = await openProcessedPage()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    // what a grid edit on the page reaches: the project's grid table and export, and the pages' exports
+    const refreshed = () => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-grids', project.id] })
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', project.id] })
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
+    }
     await screen.findByRole('table', { name: /Detected members/ })
     await gridsMenu('Add grids (G)')
     expect(screen.getByText(/Click on the drawing where the grid line is/)).toBeInTheDocument()
@@ -443,10 +450,13 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(record).toMatchObject({ label: '2', orientation: 'vertical', reference: '1', distance: "10' 6\"", direction: '-' })
     expect(page.id).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
+    refreshed()
 
+    invalidate.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Undo grid' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit grid 2' })).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Redo grid' })).toBeInTheDocument()
+    refreshed()
   })
 
   it('adds a grid from the Grids tab, which lists it with how its spacing compares with the printed one', async () => {

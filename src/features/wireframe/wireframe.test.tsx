@@ -624,6 +624,22 @@ describe('Project grids', () => {
     })
   })
 
+  describe('refreshing what a grid edit reaches', () => {
+    it('makes the exports of the drawing pages and of the project out of date, as well as the table', async () => {
+      const { project } = await addedPage()
+      const { queryClient } = renderApp(`/projects/${project.id}/wireframe`)
+      await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+      const table = await within(card()).findByRole('table')
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+      await userEvent.click(within(table).getByRole('checkbox', { name: 'Hide grid 2' }))
+      await waitFor(() => {
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-grids', project.id] })
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', project.id] })
+        expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
+      })
+    })
+  })
+
   it('does not lock a grid line when it is saved without a change', async () => {
     const { project } = await addedPage()
     renderApp(`/projects/${project.id}/wireframe`)
