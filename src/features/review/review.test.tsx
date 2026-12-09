@@ -449,6 +449,28 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(screen.getByRole('button', { name: 'Redo grid' })).toBeInTheDocument()
   })
 
+  it('adds a grid from the Grids tab, which lists it with how its spacing compares with the printed one', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.click(screen.getByRole('tab', { name: /^Grids/ }))
+    const panel = screen.getByRole('tabpanel')
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Add grids' }))
+    expect(within(panel).getByRole('button', { name: 'Stop adding grids' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    // not while the form is open: another would swap it and lose what was typed
+    expect(within(panel).queryByRole('button', { name: /^Edit grid/ })).not.toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText('Grid Label'), '2')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
+    // the export is asked again: grid 2 joins grid 1, and the drawing prints 19'-0" between them
+    const all = await within(panel).findByRole('table', { name: 'All spacings' })
+    expect(within(all).getByText(/^Differs: printed 19'-0"/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Add grids' })).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'X grids' }))
+    expect(within(panel).getByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
+  })
+
   it('leaves the drawing usable while the form is open, and a click outside does not close it', async () => {
     await openProcessedPage()
     await screen.findByRole('table', { name: /Detected members/ })

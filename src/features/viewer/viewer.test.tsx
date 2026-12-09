@@ -396,11 +396,64 @@ describe('Page workspace', () => {
     expect(within(panel).getByText(/1\/8" = 1'-0"/)).toBeInTheDocument()
     expect(within(panel).getByText('Confirm')).toBeInTheDocument()
     expect(within(panel).getByText(/3 of 3 printed dimensions measure true at this scale: not enough/)).toBeInTheDocument()
-    const spacing = within(panel).getByRole('table', { name: 'Grid spacing, as printed' })
-    expect(within(spacing).getByRole('row', { name: /1 – 2 19'-0" Matches/ })).toBeInTheDocument()
+    // the printed grid spacing moved to the Grids tab
+    expect(within(panel).queryByRole('table', { name: 'Grid spacing, as printed' })).not.toBeInTheDocument()
 
     await userEvent.click(tab('Page'))
     expect(within(screen.getByRole('tabpanel')).getByText('Plan')).toBeInTheDocument()
+  })
+
+  it('points from the Scale tab to the Grids tab for the grid spacing', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Scale'))
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Grids tab' }))
+    expect(tab('Grids')).toHaveAttribute('aria-selected', 'true')
+    // the mock plan has one grid each way: nothing to space yet, but a view for each direction
+    const panel = screen.getByRole('tabpanel')
+    expect(await within(panel).findByText(/one grid in each direction/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('lists the grids as they are exported, and marks one on the drawing when it is pressed', async () => {
+    const { container } = await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Grids'))
+    const panel = screen.getByRole('tabpanel')
+    // the mock plan draws grid 1 (vertical) and A (horizontal): a view for each direction
+    await userEvent.click(await within(panel).findByRole('button', { name: 'X grids' }))
+    expect(within(within(panel).getByRole('table', { name: 'X grids' })).getByRole('button', { name: '1' })).toBeInTheDocument()
+    expect(container.querySelector('.grid-overlay [data-highlighted="true"]')).toBeNull()
+
+    await userEvent.click(within(panel).getByRole('button', { name: 'Y grids' }))
+    expect(within(panel).queryByRole('table', { name: 'X grids' })).not.toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'A' }))
+    expect(within(panel).getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.grid-overlay [data-highlighted="true"] title')).toHaveTextContent(/Grid A/)
+    expect(container.querySelectorAll('.grid-overlay [data-highlighted="true"]')).toHaveLength(1)
+  })
+
+  it('shows a grid on the drawing even when grids were hidden from the Show menu', async () => {
+    const { container } = await openViewer()
+    await runPlan()
+    await userEvent.click(await showOption(/Grids/))
+    await waitFor(() => expect(container.querySelector('.grid-overlay')).toBeNull())
+    await userEvent.click(tab('Grids'))
+    const panel = screen.getByRole('tabpanel')
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Y grids' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'A' }))
+    await waitFor(() => expect(container.querySelector('.grid-overlay [data-highlighted="true"]')).not.toBeNull())
+  })
+
+  it('edits a grid from the Grids tab with the grid form', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Grids'))
+    const panel = screen.getByRole('tabpanel')
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Y grids' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Edit grid A' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Grid Line' })
+    expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('A')
   })
 
   it('changes the scale of this page, and goes back to the drawing\'s', async () => {

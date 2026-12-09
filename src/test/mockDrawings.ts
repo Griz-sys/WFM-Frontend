@@ -170,6 +170,26 @@ function pageById(id: string) {
   return sets.flatMap((s) => s.pages).find((p) => p.id === id) as Mutable<DrawingPage> | undefined
 }
 
+/** The page's grids as the export's grids CSV gives them: the straight, primary lines by
+ *  direction (x: vertical lines, y: horizontal), lowest first, a label once, at the run's scale in
+ *  whole inches (the first line of each direction at 0). Simplified from the server's export. */
+function mockGridsCsv(page: DrawingPage): string {
+  const run = page.current_run as unknown as { grids: Record<string, unknown>[]; scale_ratio: number | null } | null
+  const inches = (pt: number) => Math.round((pt / 72) * (run?.scale_ratio ?? 96))
+  const rows: string[] = []
+  for (const [direction, orientation, at] of [['X', 'vertical', 'x1'], ['Y', 'horizontal', 'y1']] as const) {
+    const lines = (run?.grids ?? [])
+      .filter((g) => !g.secondary && g.orientation === orientation)
+      .map((g) => ({ label: g.label as string, inches: inches(g[at] as number) }))
+      .sort((a, b) => a.inches - b.inches)
+      .filter((g, i, all) => all.findIndex((o) => o.label === g.label) === i)
+    if (!lines.length) continue
+    const first = lines[0]!.inches
+    rows.push(`${rows.length},${direction},${lines.map((g) => ((g.inches - first) * 25.4).toFixed(1)).join(' ')},${lines.map((g) => g.label).join(' ')},,,`)
+  }
+  return ['index,direction,values,labels,angle_deg,origin_x_mm,origin_y_mm', ...rows, ''].join('\n')
+}
+
 /** 1/4\" = 1'-0\" → 48, 1:100 → 100; null when not a scale. */
 function scaleRatio(text: string): number | null {
   const metric = /^(?:SCALE\s*)?1\s?:\s?(\d{1,4})$/i.exec(text)
@@ -1417,6 +1437,26 @@ export const drawingHandlers = [
       applyGridEdits(page)
     }
     return HttpResponse.json({ format: 'tekla', applied: apply, grids })
+  }),
+  // What Export CSV / Push to Tekla send for a page (only the grids are filled in here).
+  http.get('*/api/v1/drawing-pages/:id/tekla/', ({ params }) => {
+    const page = pageById(params.id as string)
+    if (!page) return err(404, 'not_found', 'No such page.')
+    if (!page.current_run) return err(409, 'page_not_processed', 'Run the page first.')
+    const grids_csv = mockGridsCsv(page)
+    return HttpResponse.json({
+      file_stem: 'GA_p1',
+      beams_csv: '',
+      columns_csv: '',
+      grids_csv,
+      payload: {},
+      classes: {},
+      counts: { beams: 0, columns: 0, grids: Math.max(0, grids_csv.split('\n').length - 2), skipped: 0 },
+      skipped: [],
+      elevation_assumed: false,
+      reference_assumed: false,
+      grid_spacing: { from_table: [], order_differs: [] },
+    })
   }),
   http.put('*/api/v1/drawing-pages/:id/grids/', async ({ params, request }) => {
     const page = pageById(params.id as string) as Mutable<DrawingPage>

@@ -1,0 +1,367 @@
+import { useMemo, useState } from 'react'
+
+import type { GridLine, GridSpacing, PageTekla } from '../../../api/types'
+import { EmptyState, ErrorState, LoadingState } from '../../../components/feedback/States'
+import { Button } from '../../../components/ui/Button'
+import { StatusBadge } from '../../../components/ui/StatusBadge'
+import { feetInches, signedFeetInchesSixteenths } from '../../abm/format'
+import {
+  axisKey,
+  axisName,
+  axisRows,
+  notExported,
+  parseExportedGrids,
+  spacingRows,
+  unmatchedPrinted,
+  type ExportedAxis,
+  type NotExportedReason,
+  type PrintedMatch,
+  type SpacingRow,
+} from '../exportedGrids'
+
+interface ExportedGridsQuery {
+  data?: PageTekla
+  isPending: boolean
+  error: Error | null
+  refetch: () => unknown
+}
+
+interface GridsPanelProps {
+  /** Whether the page has a run (its grids are read by Run Plan). */
+  hasRun: boolean
+  /** Only plan pages are exported to Tekla: on any other page there is no exported spacing. */
+  exportable: boolean
+  /** The page detail, which carries the run's overlay data, is still loading. */
+  runLoading: boolean
+  /** The grid lines drawn on the page (from the page detail). */
+  runGrids: GridLine[] | null | undefined
+  /** The spacings the drawing prints between grid lines. */
+  printed: GridSpacing[] | null | undefined
+  /** The page's export, whose grids CSV is what Tekla receives. */
+  exported: ExportedGridsQuery
+  selected: string | null
+  canEdit: boolean
+  /** Add grids is waiting for a click on the drawing. */
+  adding: boolean
+  onSelect: (label: string) => void
+  onEdit: (label: string) => void
+  onAdd: () => void
+}
+
+const NOT_SENT: Record<NotExportedReason, string> = {
+  secondary: 'another line with this label is the grid',
+  arc: 'a curved line: Tekla is sent straight grid lines only',
+  other: 'left out of the export',
+}
+
+const distance = (mm: number) => signedFeetInchesSixteenths(String(mm)) ?? ''
+
+function axisCaption(axis: ExportedAxis): string {
+  if (axis.direction !== 'A') return `${axis.direction} grids`
+  return axis.angleDeg === null ? 'Angled grids' : `Angled grids at ${Number(axis.angleDeg.toFixed(1))}°`
+}
+
+/** The page's grids and the spacing between them as the export sends them to Tekla, beside what
+ *  the drawing prints. Pressing a grid shows it on the drawing. */
+export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, exported, selected, canEdit, adding, onSelect, onEdit, onAdd }: GridsPanelProps) {
+  const axes = useMemo(() => (exported.data ? parseExportedGrids(exported.data.grids_csv) : []), [exported.data])
+  const fromTable = exported.data?.grid_spacing.from_table
+  // All spacings together, or one direction (several directions only): the key of its axis.
+  const [view, setView] = useState('all')
+  const keys = axes.map(axisKey)
+  const active = keys.includes(view) ? view : 'all'
+  const shownIndex = axes.length === 1 ? 0 : keys.indexOf(active)
+  const shownAxis = axes[shownIndex]
+  const drawnLabels = useMemo(() => [...new Set((runGrids ?? []).map((g) => g.label))], [runGrids])
+
+  return (
+    <div className="panel">
+      <div className="panel__header">
+        <h2>Grids</h2>
+        <p className="muted">The grids on this page and the spacing between them, as Export CSV and Push to Tekla send them.</p>
+      </div>
+      {!hasRun && <p className="muted">Run Plan on this page to read its grids.</p>}
+      {hasRun && runLoading && <LoadingState label="Loading the grids…" />}
+      {hasRun && !runLoading && (
+        <>
+          {canEdit && (
+            <div className="button-row button-row--tight">
+              <Button aria-pressed={adding} onClick={onAdd}>
+                {adding ? 'Stop adding grids' : 'Add grids'}
+              </Button>
+            </div>
+          )}
+          {!exportable ? (
+            <>
+              <p className="muted">Only plan pages are sent to Tekla, so there is no exported spacing for this page.</p>
+              <DrawnGrids labels={drawnLabels} printed={printed} selected={selected} onSelect={onSelect} />
+            </>
+          ) : exported.error ? (
+            <>
+              <ErrorState title="Could not work out the exported spacing" error={exported.error} onRetry={() => void exported.refetch()} />
+              <DrawnGrids labels={drawnLabels} printed={printed} selected={selected} onSelect={onSelect} />
+            </>
+          ) : exported.isPending && !exported.data ? (
+            <LoadingState label="Working out the exported spacing…" />
+          ) : axes.length === 0 && drawnLabels.length === 0 ? (
+            <EmptyState title="No grids on this page">
+              Add them by clicking on the drawing, or upload a grids file from the Grids menu above it.
+            </EmptyState>
+          ) : (
+            <>
+              {axes.length > 0 && (
+                <p className="muted grid-note">
+                  A printed dimension sets a grid's position when it agrees with the drawing at its scale. Where it disagrees, or none is
+                  found, the distance measured on the drawing at its scale is exported, to the nearest inch.
+                </p>
+              )}
+              {axes.length > 1 && (
+                <div className="family-tabs grid-views" role="group" aria-label="Show">
+                  <button type="button" aria-pressed={active === 'all'} onClick={() => setView('all')}>
+                    All
+                  </button>
+                  {axes.map((axis, i) => (
+                    <button key={keys[i]} type="button" aria-pressed={active === keys[i]} onClick={() => setView(keys[i] ?? 'all')}>
+                      {axisName(axis)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {shownAxis ? (
+                <AxisTable
+                  axis={shownAxis}
+                  printed={printed}
+                  fromTable={fromTable ?? []}
+                  selected={selected}
+                  canEdit={canEdit}
+                  onSelect={onSelect}
+                  onEdit={onEdit}
+                />
+              ) : (
+                <AllSpacings rows={spacingRows(axes, printed)} selected={selected} onSelect={onSelect} />
+              )}
+              {(axes.length <= 1 || !shownAxis) && (
+                <>
+                  <NotSent grids={runGrids} axes={axes} selected={selected} onSelect={onSelect} />
+                  <OtherPrinted axes={axes} printed={printed} />
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** What the drawing has when there is no export to show: its grids and the spacings it prints. */
+function DrawnGrids({
+  labels,
+  printed,
+  selected,
+  onSelect,
+}: {
+  labels: string[]
+  printed: GridSpacing[] | null | undefined
+  selected: string | null
+  onSelect: (label: string) => void
+}) {
+  return (
+    <>
+      {labels.length > 0 && (
+        <section className="grid-list" aria-label="Grids on the drawing">
+          <h3>On the drawing</h3>
+          <ul>
+            {labels.map((label) => (
+              <li key={label}>
+                <SelectButton label={label} selected={selected} onSelect={onSelect} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <OtherPrinted axes={[]} printed={printed} />
+    </>
+  )
+}
+
+function SelectButton({ label, selected, onSelect }: { label: string; selected: string | null; onSelect: (label: string) => void }) {
+  return (
+    <button
+      type="button"
+      className="link-button"
+      aria-pressed={selected === label}
+      title={`Show grid ${label} on the drawing`}
+      onClick={() => onSelect(label)}
+    >
+      {label}
+    </button>
+  )
+}
+
+function PrintedBadge({ printed }: { printed: PrintedMatch | null }) {
+  if (!printed) return <StatusBadge tone="neutral" label="No dimension found" />
+  if (printed.agrees) return <StatusBadge tone="success" label={`Matches ${printed.text}`} />
+  return printed.scaled ? (
+    <StatusBadge tone="warning" label={`Scaled (printed ${printed.text} disagrees)`} />
+  ) : (
+    <StatusBadge tone="warning" label={`Differs: printed ${printed.text}`} />
+  )
+}
+
+/** Every spacing of the export in one list, direction by direction. */
+function AllSpacings({ rows, selected, onSelect }: { rows: SpacingRow[]; selected: string | null; onSelect: (label: string) => void }) {
+  if (rows.length === 0) return <p className="muted">There is only one grid in each direction, so there is no spacing to show.</p>
+  return (
+    <div className="grid-axis">
+      <table className="table table--compact">
+        <caption>All spacings</caption>
+        <thead>
+          <tr>
+            <th scope="col">Direction</th>
+            <th scope="col">Between</th>
+            <th scope="col" className="num">
+              Spacing
+            </th>
+            <th scope="col">Printed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`${row.axis}-${row.from}-${row.to}-${i}`}>
+              <td>{row.axis}</td>
+              <td>
+                <SelectButton label={row.from} selected={selected} onSelect={onSelect} /> – <SelectButton label={row.to} selected={selected} onSelect={onSelect} />
+              </td>
+              <td className="num" title={`${row.spacingMm.toFixed(1)} mm`}>
+                {distance(row.spacingMm)}
+              </td>
+              <td>
+                <PrintedBadge printed={row.printed} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function AxisTable({
+  axis,
+  printed,
+  fromTable,
+  selected,
+  canEdit,
+  onSelect,
+  onEdit,
+}: {
+  axis: ExportedAxis
+  printed: GridSpacing[] | null | undefined
+  fromTable: string[]
+  selected: string | null
+  canEdit: boolean
+  onSelect: (label: string) => void
+  onEdit: (label: string) => void
+}) {
+  const rows = axisRows(axis, printed)
+  return (
+    <div className="grid-axis">
+      <table className="table table--compact">
+        <caption>{axisCaption(axis)}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grid</th>
+            <th scope="col" className="num">
+              From first
+            </th>
+            <th scope="col" className="num">
+              Spacing
+            </th>
+            <th scope="col">Printed</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`${row.label}-${i}`} className={selected === row.label ? 'grid-row grid-row--selected' : 'grid-row'}>
+              <th scope="row">
+                <SelectButton label={row.label} selected={selected} onSelect={onSelect} />
+                {canEdit && (
+                  <button type="button" className="link-button grid-row__edit" aria-label={`Edit grid ${row.label}`} onClick={() => onEdit(row.label)}>
+                    Edit
+                  </button>
+                )}
+                {fromTable.includes(row.label) && <span className="muted grid-row__note">From grid table</span>}
+              </th>
+              <td className="num" title={`${row.fromFirstMm.toFixed(1)} mm`}>
+                {row.spacingMm === null ? '—' : distance(row.fromFirstMm)}
+              </td>
+              <td className="num" title={row.spacingMm === null ? undefined : `${row.spacingMm.toFixed(1)} mm`}>
+                {row.spacingMm === null ? '—' : distance(row.spacingMm)}
+              </td>
+              <td>
+                {row.spacingMm === null ? '—' : <PrintedBadge printed={row.printed} />}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function NotSent({
+  grids,
+  axes,
+  selected,
+  onSelect,
+}: {
+  grids: GridLine[] | null | undefined
+  axes: ExportedAxis[]
+  selected: string | null
+  onSelect: (label: string) => void
+}) {
+  const left = notExported(grids, axes)
+  if (left.length === 0) return null
+  return (
+    <section className="grid-list" aria-label="Not sent to Tekla">
+      <h3>Not sent to Tekla</h3>
+      <ul>
+        {left.map(({ label, reason }) => (
+          <li key={label}>
+            <SelectButton label={label} selected={selected} onSelect={onSelect} />: {NOT_SENT[reason]}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The printed spacings that sit between grids the export does not place side by side. */
+function OtherPrinted({ axes, printed }: { axes: ExportedAxis[]; printed: GridSpacing[] | null | undefined }) {
+  const other = unmatchedPrinted(axes, printed)
+  if (other.length === 0) return null
+  return (
+    <div className="grid-axis">
+      <table className="table table--compact">
+        <caption>{axes.length > 0 ? 'Other printed spacings' : 'Printed spacings'}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grids</th>
+            <th scope="col">Printed</th>
+            <th scope="col">On the drawing</th>
+          </tr>
+        </thead>
+        <tbody>
+          {other.map((s) => (
+            <tr key={s.grids.join('|')}>
+              <td>{s.grids.join(' – ')}</td>
+              <td>{s.text}</td>
+              <td>{s.agrees === true ? 'Matches' : s.agrees === false ? `Measures ${feetInches(String(s.drawn_mm))}` : 'Not checked'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

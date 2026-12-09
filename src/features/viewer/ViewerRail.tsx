@@ -1,9 +1,10 @@
-export type ViewerTab = 'quantities' | 'flags' | 'scale' | 'level' | 'page' | 'model'
+export type ViewerTab = 'quantities' | 'flags' | 'scale' | 'grids' | 'level' | 'page' | 'model'
 
 const TABS: { id: ViewerTab; label: string; glyph: string }[] = [
   { id: 'quantities', label: 'Quantities', glyph: '▤' },
   { id: 'flags', label: 'Flags', glyph: '⚑' },
   { id: 'scale', label: 'Scale', glyph: '⇔' },
+  { id: 'grids', label: 'Grids', glyph: '#' },
   { id: 'level', label: 'Level', glyph: '⊥' },
   { id: 'page', label: 'Page', glyph: '▢' },
   { id: 'model', label: '3D', glyph: '◇' },

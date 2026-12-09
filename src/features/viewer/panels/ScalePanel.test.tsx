@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { ExtractionRun } from '../../../api/types'
 import { ScalePanel } from './ScalePanel'
@@ -33,9 +34,18 @@ describe('Scale panel', () => {
     expect(screen.getByText(/as if the plan were drawn at 1\/4" = 1'-0"\. Lengths were measured at 1\/8" = 1'-0"/)).toBeInTheDocument()
   })
 
-  it('shows what the drawing measures when a printed grid spacing disagrees', () => {
-    render(<ScalePanel run={run({}, { agrees: false, drawn_mm: 9144 })} />)
-    expect(screen.getByRole('row', { name: /3 – 4 32'-0" Measures 30'-0"/ })).toBeInTheDocument()
+  it('points to the Grids tab for the grid spacing instead of listing it', async () => {
+    const onShowGrids = vi.fn()
+    render(<ScalePanel run={run({}, { agrees: false, drawn_mm: 9144 })} onShowGrids={onShowGrids} />)
+    expect(screen.queryByRole('table', { name: 'Grid spacing, as printed' })).toBeNull()
+    expect(screen.queryByRole('row', { name: /3 – 4/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Grids tab' }))
+    expect(onShowGrids).toHaveBeenCalledOnce()
+  })
+
+  it('has no pointer to the Grids tab when no spacing is printed', () => {
+    render(<ScalePanel run={run({})} onShowGrids={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Grids tab' })).toBeNull()
   })
 
   it('says a sheet is marked not to scale instead of "not found"', () => {

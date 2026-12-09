@@ -1263,3 +1263,18 @@ a.button { text-decoration: none; justify-content: center; }
 @media (max-width: 1100px) { .col-page .col-grid__layout { grid-template-columns: minmax(0, 1fr); } }
 .col-grid__picked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 2px var(--space-2); border-radius: var(--radius); background: var(--color-info-bg); }
 .col-grid__plan[data-mode='select'] { cursor: crosshair; }
+/* Grids panel */
+/* flex-shrink: the panel is a fixed-height flex column: an item with overflow set would be squeezed to nothing once the content is taller than it */
+.grid-note { margin: 0; font-size: 0.8rem; }
+.grid-views { flex-shrink: 0; align-self: flex-start; max-width: 100%; }
+.grid-axis { margin-top: var(--space-4); overflow-x: auto; flex-shrink: 0; }
+.grid-axis caption { text-align: left; font-weight: 600; padding-bottom: var(--space-1); }
+.grid-row th { font-weight: 400; text-align: left; }
+.grid-row th .link-button[aria-pressed='true'] { text-decoration: underline; }
+.grid-row--selected { background: var(--color-info-bg); }
+.grid-row__edit { margin-left: var(--space-2); font-weight: 400; font-size: 0.8rem; }
+.grid-row__note { display: block; font-size: 0.75rem; }
+.grid-list { margin-top: var(--space-4); }
+.grid-list h3 { margin: 0 0 var(--space-1); font-size: 1rem; }
+.grid-list ul { margin: 0; padding-left: var(--space-4); font-size: 0.875rem; }
+.grid-list .link-button[aria-pressed='true'] { text-decoration: underline; }
