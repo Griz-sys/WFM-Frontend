@@ -41,6 +41,27 @@ export function positionInput(mm: number): string {
   return rounded === 0 ? '0' : `${rounded.toFixed(1)} mm`
 }
 
+/** The signed distance a grid is sent with when it is measured from a reference (``reference`` and
+ *  ``distance``): millimetres to 0.1, negative on the - side; null when the distance is blank or not a
+ *  length. Not a position worked out here, so the backend places the grid from its reference's position
+ *  as it holds it, and the grids measured from this one keep this distance. */
+export function distanceInput(distance: string, side: Side): string | null {
+  if (distance.trim() === '') return null
+  const length = parseFeetInches(distance)
+  if (length === null) return null
+  return positionInput((side === '+' ? 1 : -1) * Math.abs(length))
+}
+
+/** What a row measured from another grid says: that grid, and the distance and side of it, as the
+ *  dialog fills them in; null for a row placed from the origin (or whose reference is not in ``rows``). */
+export function storedMeasure(grid: ProjectGrid, rows: ProjectGrid[]): { reference: ProjectGrid; distance: string; side: Side } | null {
+  if (!grid.reference || grid.distance_mm === null) return null
+  const reference = rows.find((g) => g.id === grid.reference)
+  if (!reference) return null
+  const mm = Number(grid.distance_mm)
+  return { reference, distance: signedFeetInchesSixteenths(String(Math.abs(mm))) ?? '', side: mm < 0 ? '-' : '+' }
+}
+
 /** The distance from ``ref`` and the side of it that a position at ``positionMm`` lies on. */
 export function measureFromReference(ref: ProjectGrid, positionMm: number): { distance: string; side: Side } {
   const offset = positionMm - Number(ref.position_mm)
