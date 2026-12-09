@@ -90,8 +90,6 @@ export function ProjectDetailPage() {
         </p>
       )}
 
-      <ProjectAbmCard project={project} />
-
       <DrawingsSection project={project} />
 
       <details className="project-more">
@@ -99,6 +97,8 @@ export function ProjectDetailPage() {
         <ProjectReviewCard project={project} />
         <ProjectOutputsCard project={project} />
       </details>
+
+      <ProjectAbmCard project={project} />
 
       <details className="project-more">
         <summary>Section data</summary>

@@ -38,6 +38,19 @@ describe('Dialog', () => {
     expect(dialog.style.translate).toBe('60px 40px')
   })
 
+  it('blurs the page behind its overlay by default', () => {
+    expect(renderDialog().overlay).not.toHaveClass('dialog-overlay--plain')
+  })
+
+  it('only darkens the page behind it when asked not to blur', () => {
+    render(
+      <Dialog open onOpenChange={() => {}} title="Pen of this line" blur={false}>
+        <p>Body</p>
+      </Dialog>,
+    )
+    expect(document.querySelector('.dialog-overlay')).toHaveClass('dialog-overlay', 'dialog-overlay--plain')
+  })
+
   it('keeps its standard width unless asked to fit its content', () => {
     expect(renderDialog().dialog).not.toHaveClass('dialog--fit')
   })

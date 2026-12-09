@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ProjectGrid } from '../../api/types'
-import { measureFromReference, nearestReference, positionFromReference, positionInput, referenceCandidates } from './gridReference'
+import {
+  distanceInput,
+  measureFromReference,
+  nearestReference,
+  positionFromReference,
+  positionInput,
+  referenceCandidates,
+  storedMeasure,
+} from './gridReference'
 
 function grid(label: string, direction: ProjectGrid['direction'], mm: number, angle: number | null = null): ProjectGrid {
   return {
@@ -10,6 +18,9 @@ function grid(label: string, direction: ProjectGrid['direction'], mm: number, an
     direction,
     position_mm: mm.toFixed(1),
     position_display: '',
+    reference: null,
+    distance_mm: null,
+    distance_display: null,
     angle_deg: angle,
     start_mm: null,
     end_mm: null,
@@ -98,6 +109,41 @@ describe('positionInput', () => {
     expect(positionInput(9455.3)).toBe('9455.3 mm')
     expect(positionInput(-429794.94)).toBe('-429794.9 mm')
     expect(positionInput(0)).toBe('0')
+  })
+})
+
+describe('distanceInput', () => {
+  it('is the signed distance in millimetres, as the backend takes it: negative on the - side', () => {
+    expect(distanceInput(`25'-0"`, '+')).toBe('7620.0 mm')
+    expect(distanceInput(`25'-0"`, '-')).toBe('-7620.0 mm')
+  })
+
+  it('takes the size of a distance typed with a sign, the side being chosen apart', () => {
+    expect(distanceInput(`-25'-0"`, '+')).toBe('7620.0 mm')
+  })
+
+  it('is null for a blank or unreadable distance', () => {
+    expect(distanceInput('', '+')).toBeNull()
+    expect(distanceInput('far', '-')).toBeNull()
+  })
+})
+
+describe('storedMeasure', () => {
+  const one = grid('1', 'x', 0)
+  const measured = (distanceMm: string | null, reference: string | null = one.id): ProjectGrid => ({
+    ...grid('2', 'x', 9144),
+    reference,
+    distance_mm: distanceMm,
+  })
+
+  it('is the grid a row is measured from, with the distance and the side it lies on', () => {
+    expect(storedMeasure(measured('7620.0'), [one])).toEqual({ reference: one, distance: `25'-0"`, side: '+' })
+    expect(storedMeasure(measured('-7620.0'), [one])).toEqual({ reference: one, distance: `25'-0"`, side: '-' })
+  })
+
+  it('is null for a grid measured from none, or from one that is not in the table', () => {
+    expect(storedMeasure(measured(null, null), [one])).toBeNull()
+    expect(storedMeasure(measured('7620.0', 'x-gone'), [one])).toBeNull()
   })
 })
 

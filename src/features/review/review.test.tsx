@@ -332,6 +332,82 @@ describe('Pens', () => {
     expect(await screen.findByText(/Pens saved: 1 page running again/)).toBeInTheDocument()
     expect(mockProjects.all.find((p) => p.id === project.id)!.pens).toEqual({ member: [], grid: [], column: [{ width: 1.08, colour: '#000000' }] })
   })
+
+  describe('the line read', () => {
+    const highlight = () => document.querySelector<SVGLineElement>('.pen-line-overlay__core')
+
+    async function pickLine() {
+      await screen.findByRole('table', { name: /Detected members/ })
+      await userEvent.click(screen.getByRole('button', { name: 'Pens' }))
+      const drawing = screen.getByRole('img', { name: /Drawing/ })
+      await userEvent.click(drawing)
+      const dialog = await screen.findByRole('dialog', { name: 'Pen of this line' })
+      return { dialog, zoom: Number(drawing.dataset.zoom) }
+    }
+
+    it('is highlighted on the drawing (the mock line 150,95 → 450,95), with the dialog movable over a darkened, unblurred page', async () => {
+      await openProcessedPage()
+      const { dialog, zoom } = await pickLine()
+      await within(dialog).findByText(/42 lines drawn with it on this page/)
+      const line = highlight()!
+      const at = (v: number) => String(Math.round(v * 10) / 10)
+      expect(line.getAttribute('x1')).toBe(at(150 * zoom))
+      expect(line.getAttribute('y1')).toBe(at((1684 - 95) * zoom))
+      expect(line.getAttribute('x2')).toBe(at(450 * zoom))
+      expect(line.getAttribute('y2')).toBe(at((1684 - 95) * zoom))
+      expect(dialog.querySelector('.dialog__header--movable')).not.toBeNull()
+      expect(document.querySelector('.dialog-overlay')).toHaveClass('dialog-overlay--plain')
+    })
+
+    it('goes as soon as the pen is sent, before the save comes back', async () => {
+      await openProcessedPage()
+      let release: () => void = () => {}
+      server.use(
+        http.post('*/api/v1/projects/:id/pens/', async () => {
+          await new Promise<void>((resolve) => (release = resolve))
+          return HttpResponse.json({ pens: { member: [], grid: [], column: [] }, queued: [], skipped: [] })
+        }),
+      )
+      const { dialog } = await pickLine()
+      await within(dialog).findByText(/42 lines drawn/)
+      expect(highlight()).not.toBeNull()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Member lines are this pen' }))
+      expect(highlight()).toBeNull()
+      expect(screen.getByRole('dialog', { name: 'Pen of this line' })).toBeInTheDocument()
+      release()
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Pen of this line' })).not.toBeInTheDocument())
+      expect(highlight()).toBeNull()
+    })
+
+    it('goes when the dialog is cancelled', async () => {
+      await openProcessedPage()
+      const { dialog } = await pickLine()
+      await within(dialog).findByText(/42 lines drawn/)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      expect(highlight()).toBeNull()
+    })
+
+    it('goes when the dialog is closed with Escape', async () => {
+      await openProcessedPage()
+      const { dialog } = await pickLine()
+      await within(dialog).findByText(/42 lines drawn/)
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Pen of this line' })).not.toBeInTheDocument())
+      expect(highlight()).toBeNull()
+    })
+
+    it('is not drawn when there is no line where the drawing was clicked', async () => {
+      await openProcessedPage()
+      server.use(
+        http.get('*/api/v1/drawing-pages/:id/pen/', () =>
+          HttpResponse.json({ error: { code: 'no_line_here', message: 'No line there: click right on the line whose pen you want.' } }, { status: 404 }),
+        ),
+      )
+      const { dialog } = await pickLine()
+      await within(dialog).findByText(/No line there/)
+      expect(highlight()).toBeNull()
+    })
+  })
 })
 
 /** An item of the toolbar's Grids menu (Add grids, Upload grids). */
@@ -342,7 +418,14 @@ async function gridsMenu(item: string) {
 
 describe('Add grids (as the old Wireframer)', () => {
   it('adds a grid at the point clicked, with its reference and distance, and Undo takes it away', async () => {
-    const { page } = await openProcessedPage()
+    const { page, project, queryClient } = await openProcessedPage()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    // what a grid edit on the page reaches: the project's grid table and export, and the pages' exports
+    const refreshed = () => {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-grids', project.id] })
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', project.id] })
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
+    }
     await screen.findByRole('table', { name: /Detected members/ })
     await gridsMenu('Add grids (G)')
     expect(screen.getByText(/Click on the drawing where the grid line is/)).toBeInTheDocument()
@@ -367,10 +450,35 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(record).toMatchObject({ label: '2', orientation: 'vertical', reference: '1', distance: "10' 6\"", direction: '-' })
     expect(page.id).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
+    refreshed()
 
+    invalidate.mockClear()
     await userEvent.click(screen.getByRole('button', { name: 'Undo grid' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit grid 2' })).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Redo grid' })).toBeInTheDocument()
+    refreshed()
+  })
+
+  it('adds a grid from the Grids tab, which lists it with how its spacing compares with the printed one', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.click(screen.getByRole('tab', { name: /^Grids/ }))
+    const panel = screen.getByRole('tabpanel')
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Add grids' }))
+    expect(within(panel).getByRole('button', { name: 'Stop adding grids' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    // not while the form is open: another would swap it and lose what was typed
+    expect(within(panel).queryByRole('button', { name: /^Edit grid/ })).not.toBeInTheDocument()
+    await userEvent.type(within(dialog).getByLabelText('Grid Label'), '2')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
+    // the export is asked again: grid 2 joins grid 1, and the drawing prints 19'-0" between them
+    const all = await within(panel).findByRole('table', { name: 'All spacings' })
+    expect(within(all).getByText(/^Differs: printed 19'-0"/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Add grids' })).toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'X grids' }))
+    expect(within(panel).getByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
   })
 
   it('leaves the drawing usable while the form is open, and a click outside does not close it', async () => {

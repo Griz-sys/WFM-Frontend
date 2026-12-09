@@ -486,10 +486,6 @@ a.button { text-decoration: none; justify-content: center; }
 .file-row__name { font-weight: 600; word-break: break-word; }
 .file-row__menu { margin-left: auto; min-width: 40px; padding-inline: var(--space-2); }
 .file-row__error { flex-basis: 100%; margin: 0; }
-.projects__thumb { width: 96px; }
-.projects__thumb .thumbnail { width: 88px; height: 62px; border-radius: var(--radius); overflow: hidden; }
-.projects__thumb .thumbnail img { width: 100%; height: 100%; object-fit: cover; }
-.projects__thumb-empty { font-size: 0.8rem; }
 .settings-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-4) 0 0; font-size: 0.9rem; }
 .settings-facts dt { color: var(--color-text-muted); }
 .settings-facts dd { margin: 0; }
@@ -962,6 +958,11 @@ a.button { text-decoration: none; justify-content: center; }
 .point-marker circle { fill: none; stroke: #dc2626; stroke-width: 2.5; }
 .point-marker line { stroke: #dc2626; stroke-width: 2; }
 .point-marker text { fill: #dc2626; font: 700 14px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+/* Bright halo and red core so the line read still stands out through the dialog's darkening */
+.pen-line-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.pen-line-overlay line { stroke-linecap: round; }
+.pen-line-overlay__halo { stroke: #facc15; stroke-width: 12px; opacity: 0.75; }
+.pen-line-overlay__core { stroke: #dc2626; stroke-width: 3px; }
 .level-proposal p { margin: 0 0 var(--space-1); font-size: 0.9rem; }
 .level-form { display: flex; flex-direction: column; gap: var(--space-2); }
 .level-form__fields { border: none; margin: 0; padding: 0; min-width: 0; }
@@ -1017,6 +1018,11 @@ a.button { text-decoration: none; justify-content: center; }
 .grid-overlay__key { stroke: #0e7490; stroke-width: 1.5; stroke-dasharray: 6 2 1 2; }
 .grid-overlay [data-person="true"] line, .grid-overlay [data-person="true"] polyline { stroke: #7c3aed; stroke-width: 2; stroke-dasharray: 12 4; }
 .grid-overlay [data-person="true"] text { fill: #7c3aed; }
+.grid-overlay [data-highlighted="true"] { opacity: 1; }
+.grid-overlay [data-highlighted="true"] line:not(.grid-overlay__hit):not(.grid-overlay__halo), .grid-overlay [data-highlighted="true"] polyline { stroke: #dc2626; stroke-opacity: 1; stroke-width: 3; stroke-dasharray: none; }
+.grid-overlay [data-highlighted="true"] circle { stroke: #dc2626; }
+.grid-overlay [data-highlighted="true"] text { fill: #dc2626; }
+.grid-overlay line.grid-overlay__halo { stroke: #facc15; stroke-width: 12; stroke-opacity: 0.6; stroke-dasharray: none; stroke-linecap: round; }
 .grid-overlay--editable line.grid-overlay__hit { stroke: transparent; stroke-width: 12; stroke-dasharray: none; pointer-events: stroke; cursor: pointer; }
 .grid-overlay--editable line.grid-overlay__hit:hover, .grid-overlay--editable line.grid-overlay__hit:focus { stroke: rgba(124, 58, 237, 0.25); outline: none; }
 .grid-form .pill-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
@@ -1253,3 +1259,18 @@ a.button { text-decoration: none; justify-content: center; }
 @media (max-width: 1100px) { .col-page .col-grid__layout { grid-template-columns: minmax(0, 1fr); } }
 .col-grid__picked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 2px var(--space-2); border-radius: var(--radius); background: var(--color-info-bg); }
 .col-grid__plan[data-mode='select'] { cursor: crosshair; }
+/* Grids panel */
+/* flex-shrink: the panel is a fixed-height flex column: an item with overflow set would be squeezed to nothing once the content is taller than it */
+.grid-note { margin: 0; font-size: 0.8rem; }
+.grid-views { flex-shrink: 0; align-self: flex-start; max-width: 100%; }
+.grid-axis { margin-top: var(--space-4); overflow-x: auto; flex-shrink: 0; }
+.grid-axis caption { text-align: left; font-weight: 600; padding-bottom: var(--space-1); }
+.grid-row th { font-weight: 400; text-align: left; }
+.grid-row th .link-button[aria-pressed='true'] { text-decoration: underline; }
+.grid-row--selected { background: var(--color-info-bg); }
+.grid-row__edit { margin-left: var(--space-2); font-weight: 400; font-size: 0.8rem; }
+.grid-row__note { display: block; font-size: 0.75rem; }
+.grid-list { margin-top: var(--space-4); }
+.grid-list h3 { margin: 0 0 var(--space-1); font-size: 1rem; }
+.grid-list ul { margin: 0; padding-left: var(--space-4); font-size: 0.875rem; }
+.grid-list .link-button[aria-pressed='true'] { text-decoration: underline; }

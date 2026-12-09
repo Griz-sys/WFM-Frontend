@@ -12,6 +12,7 @@ import {
   importProjectGrids,
   listProjectGrids,
   type GridChanges,
+  type GridPlacement,
 } from '../../api/wireframe'
 import { LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
@@ -23,7 +24,17 @@ import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { gridConflicts, type GridConflictKind } from './gridConflicts'
 import { parseFeetInches } from './gridPosition'
-import { measureFromReference, nearestReference, positionFromReference, positionInput, referenceCandidates, type Side } from './gridReference'
+import { invalidateGridOutputs } from './gridQueries'
+import {
+  distanceInput,
+  measureFromReference,
+  nearestReference,
+  positionFromReference,
+  positionInput,
+  referenceCandidates,
+  storedMeasure,
+  type Side,
+} from './gridReference'
 import { GridSources } from './GridSources'
 
 const DIRECTIONS: Record<ProjectGrid['direction'], string> = { x: 'Along X', y: 'Along Y', angled: 'Angled' }
@@ -76,7 +87,8 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
   const [deleting, setDeleting] = useState<ProjectGrid | null>(null)
   // By id, looked up in the table below, so the dialog shows the line's value after it is changed.
   const [tracingId, setTracingId] = useState<string | null>(null)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
+  // The table, and the exports its grids reach (the project's and the drawing pages').
+  const refresh = () => invalidateGridOutputs(queryClient, projectId)
   const fileInput = useRef<HTMLInputElement>(null)
   // A grids file read and lined up with the project, waiting to be applied.
   const [loaded, setLoaded] = useState<{ file: File; result: GridImportResult } | null>(null)
@@ -135,6 +147,13 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
     line.forEach((g, i) => {
       if (i > 0) spacing.set(g.id, signedFeetInchesSixteenths(String(Number(g.position_mm) - Number(line[i - 1]!.position_mm))) ?? '')
     })
+  }
+
+  // The grid a row is measured from, with the distance: "25'-0" from 2".
+  const byId = new Map(rows.map((g) => [g.id, g]))
+  const measuredFrom = (g: ProjectGrid) => {
+    const reference = g.reference ? byId.get(g.reference) : undefined
+    return reference && g.distance_display ? `${g.distance_display} from ${reference.label}` : null
   }
 
   return (
@@ -254,6 +273,9 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                 <th scope="col" className="num" title="Gap to the grid in the row above (same direction)">
                   Spacing<span className="visually-hidden"> from the grid above</span>
                 </th>
+                <th scope="col" title="The grid it is measured from: it moves with that grid">
+                  Measured from
+                </th>
                 <th scope="col">From</th>
                 <th scope="col">On the plans</th>
                 <th scope="col">Locked</th>
@@ -275,6 +297,7 @@ export function ProjectGridsCard({ projectId, canEdit }: { projectId: string; ca
                   </td>
                   <td className="num nowrap">{g.position_display}</td>
                   <td className="num nowrap">{spacing.get(g.id) || <span className="muted">—</span>}</td>
+                  <td className="nowrap">{measuredFrom(g) ?? <span className="muted">—</span>}</td>
                   <td>{SOURCES[g.source]}</td>
                   <td>
                     {g.plans === 0 ? (
@@ -385,10 +408,12 @@ function GridDialog({
     angle: grid?.angle_deg != null ? String(Math.round(grid.angle_deg * 100) / 100) : '',
   })
   // The position is typed from the origin, or worked out from another grid (its label), a distance and a side.
-  const [measureFrom, setMeasureFrom] = useState<'origin' | 'grid'>('origin')
-  const [reference, setReference] = useState('')
-  const [distance, setDistance] = useState('')
-  const [side, setSide] = useState<Side>('+')
+  // A grid already measured from another opens as it was saved, so the grids measured from it keep following.
+  const [stored] = useState(() => (grid ? storedMeasure(grid, grids) : null))
+  const [measureFrom, setMeasureFrom] = useState<'origin' | 'grid'>(stored ? 'grid' : 'origin')
+  const [reference, setReference] = useState(stored?.reference.label ?? '')
+  const [distance, setDistance] = useState(stored?.distance ?? '')
+  const [side, setSide] = useState<Side>(stored?.side ?? '+')
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [field]: e.target.value }))
 
@@ -396,15 +421,19 @@ function GridDialog({
   const candidates = referenceCandidates(grids, { id: grid?.id ?? null, direction: form.direction, angle: typedAngle })
   const referenceGrid = candidates.find((g) => g.label === reference)
   const fromReference = referenceGrid ? positionFromReference(referenceGrid, distance, side) : null
-  // The position this form saves as the table would show it, and as it is sent: a position worked out
-  // from a grid goes in millimetres, since feet-inches text is rounded and would shift the spacing.
+  // A grid measured from another is sent with that grid and the distance, in millimetres since feet-inches
+  // text is rounded to 1/16" and would shift the spacing; the backend places it, and moves with it the
+  // grids measured from it. A position is for a grid measured from the origin.
   const fromGrid = measureFrom === 'grid' ? fromReference : null
-  const position = fromGrid ? fromGrid.text : form.position.trim()
-  const positionToSend = fromGrid ? positionInput(fromGrid.mm) : position
+  const position = form.position.trim()
+  const distanceToSend = referenceGrid ? distanceInput(distance, side) : null
 
-  // What moving to a reference grid filled in: the distance is rounded to 1/16", so while it is as
-  // filled in the grid stays where it is, however its position reads against the reference's.
-  const [filledIn, setFilledIn] = useState<{ reference: string; distance: string; side: Side } | null>(null)
+  // What the form was filled in with, for a grid measured from another (as saved, or as worked out when
+  // moving to a reference grid): the distance is rounded to 1/16", so while it is as filled in the grid
+  // stays where it is, however its position reads against the reference's.
+  const [filledIn, setFilledIn] = useState<{ reference: string; distance: string; side: Side } | null>(
+    stored ? { reference: stored.reference.label, distance: stored.distance, side: stored.side } : null,
+  )
   const asFilledIn = filledIn?.reference === reference && filledIn.distance === distance && filledIn.side === side
 
   /** Moving to a reference grid starts from where the grid is now: the nearest grid and the distance to it. */
@@ -412,6 +441,14 @@ function GridDialog({
     setMeasureFrom('grid')
     // the grid's stored position, unless the person has typed another since
     const untouched = grid !== null && form.position.trim() === grid.position_display
+    if (stored && untouched) {
+      // back to the grid it is measured from, not the nearest one
+      setReference(stored.reference.label)
+      setDistance(stored.distance)
+      setSide(stored.side)
+      setFilledIn({ reference: stored.reference.label, distance: stored.distance, side: stored.side })
+      return
+    }
     const now = untouched ? Number(grid.position_mm) : form.position.trim() === '' ? null : parseFeetInches(form.position)
     const nearest = now === null ? undefined : nearestReference(candidates, now)
     if (now === null || !nearest) return
@@ -429,13 +466,24 @@ function GridDialog({
   const save = useMutation({
     mutationFn: () => {
       const angle = form.direction === 'angled' && form.angle.trim() ? Number(form.angle) : null
-      if (!grid) return addProjectGrid(projectId, { label: form.label.trim(), direction: form.direction, position: positionToSend, angle_deg: angle })
+      const label = form.label.trim()
+      if (!grid) {
+        const placement: GridPlacement = fromGrid && referenceGrid && distanceToSend !== null ? { reference: referenceGrid.id, distance: distanceToSend } : { position }
+        return addProjectGrid(projectId, { label, direction: form.direction, ...placement, angle_deg: angle })
+      }
       const changes: GridChanges = {}
-      if (form.label.trim() !== grid.label) changes.label = form.label.trim()
+      if (label !== grid.label) changes.label = label
       // Sent unless it is as the table shows it (origin) or as filled in (grid). Whether it moved is for
       // the backend, which compares the stored millimetres; it locks the line when it did.
-      const untouched = fromGrid ? asFilledIn : position === grid.position_display
-      if (!untouched) changes.position = positionToSend
+      if (fromGrid && referenceGrid && distanceToSend !== null) {
+        if (!asFilledIn) Object.assign(changes, { reference: referenceGrid.id, distance: distanceToSend })
+      } else if (grid.reference) {
+        // From the origin now: a position is what takes the grid off the one it was measured from. As
+        // typed it reads the same, so the stored millimetres go, and the grid does not move by rounding.
+        changes.position = position === grid.position_display ? positionInput(Number(grid.position_mm)) : position
+      } else if (position !== grid.position_display) {
+        changes.position = position
+      }
       if (grid.direction === 'angled' && angle !== grid.angle_deg) changes.angle_deg = angle
       return changeProjectGrid(projectId, grid.id, changes)
     },

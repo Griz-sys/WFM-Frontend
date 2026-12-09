@@ -24,7 +24,7 @@ import { GridFileDialog } from './GridFileDialog'
 import { BLANK_GRID_FORM, initialForm, slopeBetween, type GridForm } from './gridForm'
 import { listPageIssues, listPageMembers } from '../../api/members'
 import { getProject } from '../../api/projects'
-import type { ColumnSymbol, DrawingPageListItem } from '../../api/types'
+import type { ColumnSymbol, DrawingPageListItem, GridLine } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
@@ -36,6 +36,7 @@ import { isActiveJob, PAGE_STATUS } from '../drawings/status'
 import { groupLabel, kindGroup, tabFromParam } from '../drawings/sheets'
 import { usePagePreview } from './usePagePreview'
 import { ProjectLockedNotice } from '../finalize/ProjectLockedNotice'
+import { lineOf, penAtQuery } from '../projects/penAt'
 import { PickedPenDialog } from '../projects/ProjectPens'
 import { projectCan } from '../projects/useProjectPermissions'
 import { AddMemberForm } from '../review/AddMemberForm'
@@ -43,9 +44,10 @@ import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
 import { ReviewBar } from '../review/ReviewBar'
 import { useMemberCache } from '../review/useMemberCache'
-import { DrawingStage, type FocusRequest } from './DrawingStage'
+import { invalidateGridOutputs } from '../wireframe/gridQueries'
+import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStage'
 import { columnBreakdown } from './columnSymbols'
-import { nearestGridPoint } from './grids'
+import { gridsBox, nearestGridPoint } from './grids'
 import { memberKind, MEMBER_KINDS, type MemberKind } from './memberAppearance'
 import { PageAreaControls, type AreaBox } from './PageAreaControls'
 import { ShowMenu, type ShowOption } from './ShowMenu'
@@ -55,6 +57,7 @@ import { colourCounts, nextId, teklaColour, type TeklaClasses, type TeklaColour 
 import { ColourFilter } from './ColourFilter'
 import { PageStrip } from './PageStrip'
 import { FlagsPanel } from './panels/FlagsPanel'
+import { GridsPanel } from './panels/GridsPanel'
 import { LevelPanel } from './panels/LevelPanel'
 import { PagePanel } from './panels/PagePanel'
 import { QuantitiesPanel } from './panels/QuantitiesPanel'
@@ -158,6 +161,9 @@ export function PageViewerPage() {
   // Upload grids: a grids file exported from Tekla gives the page's grids its distances.
   const [gridFileOpen, setGridFileOpen] = useState(false)
   const [gridDialog, setGridDialog] = useState<{ point: [number, number]; editing: string | null; line?: LineEnds; form: GridForm } | null>(null)
+  // The grid pressed in the Grids tab: marked on the drawing, which zooms to it. Tied to its page.
+  const [shownGrid, setShownGrid] = useState<{ pageId: string; label: string } | null>(null)
+  const [gridZoom, setGridZoom] = useState<ZoomRequest | null>(null)
   // The page's grids before each change (Undo) and after each undo (Redo): Ctrl+Z / Ctrl+Y.
   const [gridHistory, setGridHistory] = useState<{ pageId: string; undo: PageGridEdits[]; redo: PageGridEdits[] }>({
     pageId: '',
@@ -165,6 +171,11 @@ export function PageViewerPage() {
     redo: [],
   })
   const [penPoint, setPenPoint] = useState<[number, number] | null>(null)
+  // The pen picked was sent (saved): its line is no longer highlighted.
+  const [penSent, setPenSent] = useState(false)
+  // The pen dialog's own request (same key): the line read is highlighted while it is decided on.
+  const penAt = useQuery({ ...penAtQuery(pageId, penPoint ?? [0, 0]), enabled: penPoint !== null })
+  const penLine = penPoint && !penSent ? lineOf(penAt.data) : null
   // A column a person is removing (found wrongly), and the last one removed (for Undo).
   const [removingColumn, setRemovingColumn] = useState<ColumnSymbol | null>(null)
   const [lastRemoved, setLastRemoved] = useState<{ pageId: string; points: [number, number][] } | null>(null)
@@ -235,7 +246,8 @@ export function PageViewerPage() {
   const tekla = useQuery({
     queryKey: ['drawing-page', pageId, 'tekla', runId],
     queryFn: () => getPageTekla(pageId),
-    enabled: showTeklaColours && Boolean(runId) && isPlanPage,
+    // The Grids tab shows the spacing as exported: plan pages only, as the export is.
+    enabled: Boolean(runId) && isPlanPage && (showTeklaColours || (panelOpen && tab === 'grids')),
   })
   const teklaColours = useMemo(() => {
     if (!showTeklaColours || !tekla.data) return null
@@ -277,6 +289,7 @@ export function PageViewerPage() {
     setFindingSimilar(false)
     setDrawingArea(false)
     setPickingPen(false)
+    setPenPoint(null)
     setBoxRemoving(false)
     setGridPick(null)
   }, [])
@@ -371,6 +384,7 @@ export function PageViewerPage() {
       }
       if (pickingPen) {
         setPickingPen(false)
+        setPenSent(false)
         setPenPoint(location)
         return
       }
@@ -456,10 +470,48 @@ export function PageViewerPage() {
     () => (gridHistory.pageId === pageId ? gridHistory : { pageId, undo: [] as PageGridEdits[], redo: [] as PageGridEdits[] }),
     [gridHistory, pageId],
   )
+  // A page's typed distances and exported grids feed the project's grid table and every page's
+  // export (carry distances changes other pages), so those are refreshed as well.
   const refreshGrids = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId] })
     void queryClient.invalidateQueries({ queryKey: ['drawing-set', setId], predicate: (q) => q.queryKey[2] !== 'pdf' })
-  }, [queryClient, pageId, setId])
+    void invalidateGridOutputs(queryClient, projectId)
+  }, [queryClient, pageId, setId, projectId])
+  // A grid line's form, from the drawing (a click on the line) or from the Grids tab.
+  const editGrid = useCallback(
+    (label: string, point: [number, number], line: GridLine) => {
+      if (!detail) return
+      // a drawn copy of a label the person placed elsewhere is that copy, not their record
+      const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
+      setGridDialog({
+        point: record ? [record.x, record.y] : point,
+        editing: label,
+        line: [line.x1, line.y1, line.x2, line.y2],
+        form: initialForm(detail, detailRun?.grids ?? [], label),
+      })
+    },
+    [detail, detailRun],
+  )
+  const shownLabel = shownGrid?.pageId === pageId ? shownGrid.label : null
+  // The grid's primary line (the real one when its label is drawn more than once).
+  const lineOfGrid = (label: string, straight = false) => {
+    const lines = (detailRun?.grids ?? []).filter((g) => g.label === label && !(straight && g.arc))
+    return lines.find((g) => !g.secondary) ?? lines[0]
+  }
+  const showGridFromList = useCallback(
+    (label: string) => {
+      setShownGrid({ pageId, label })
+      setShowGrids(true)
+      const line = (detailRun?.grids ?? []).filter((g) => g.label === label).find((g) => !g.secondary) ?? detailRun?.grids?.find((g) => g.label === label)
+      const box = line ? gridsBox([{ ...line, secondary: false }]) : null
+      if (box) setGridZoom((z) => ({ box, nonce: (z?.nonce ?? 0) + 1 }))
+    },
+    [pageId, detailRun],
+  )
+  const editGridFromList = (label: string) => {
+    const line = lineOfGrid(label, true)
+    if (line) editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line)
+  }
   const gridRestore = useMutation({
     mutationFn: ({ to }: { to: PageGridEdits; from: PageGridEdits; redo: boolean }) => setPageGridEdits(pageId, to),
     onSuccess: (_, { from, redo }) => {
@@ -503,6 +555,7 @@ export function PageViewerPage() {
     setFindingSimilar(false)
     setDrawingArea(false)
     setPickingPen(false)
+    setPenPoint(null)
     setBoxRemoving(false)
     setGridPick('point')
     setPlacing(true)
@@ -574,6 +627,7 @@ export function PageViewerPage() {
     setPickingReference(false)
     setPickedReference(null)
     setPickedLabel(null)
+    setPenPoint(null) // the line read belongs to this page
     const filter = openedFrom ? `?batch=${openedFrom.id}` : sheets === 'all' ? '' : `?sheets=${sheets}`
     navigate(`/projects/${projectId}/pages/${id}${filter}`)
   }
@@ -665,7 +719,7 @@ export function PageViewerPage() {
                 <button
                   type="button"
                   className="status-badge status-badge--warning viewer__outdated"
-                  title="The grids show as changed. Columns at grid crossings, member ends and exact positions follow them when the page runs again: run it again once you have finished with the grids."
+                  title="The grids are exported where you set them. Columns at grid crossings and member ends follow them when the page runs again: run it again once you have finished with the grids."
                   onClick={() => {
                     setTab('page')
                     setPanelOpen(true)
@@ -796,7 +850,31 @@ export function PageViewerPage() {
             />
           )}
           {tab === 'scale' && (
-            <ScalePanel run={current.current_run ? detailRun : null} page={detail} project={project.data} canEdit={canRun} />
+            <ScalePanel
+              run={current.current_run ? detailRun : null}
+              page={detail}
+              project={project.data}
+              canEdit={canRun}
+              onShowGrids={() => setTab('grids')}
+            />
+          )}
+          {tab === 'grids' && (
+            <GridsPanel
+              key={current.id}
+              hasRun={Boolean(current.current_run)}
+              exportable={isPlanPage}
+              runLoading={runLoading}
+              runGrids={detailRun?.grids}
+              printed={detailRun?.grid_spacings}
+              exported={tekla}
+              selected={shownLabel}
+              // not while the grid form is open: a second form would swap it and lose the typing
+              canEdit={gridsEditable && !gridDialog}
+              adding={gridPick === 'point'}
+              onSelect={showGridFromList}
+              onEdit={editGridFromList}
+              onAdd={() => (gridPick === 'point' ? cancelPlace() : startGridPick())}
+            />
           )}
           {tab === 'level' && (
             <LevelPanel
@@ -901,23 +979,12 @@ export function PageViewerPage() {
           columns={detailRun?.columns ?? undefined}
           onColumnClick={canRun && !reviewLocked ? setRemovingColumn : undefined}
           // not while the grid form is open: a click would swap it for another grid's and lose the typing
-          onGridClick={
-            gridsEditable && detail && !gridDialog
-              ? (label, point, line) => {
-                  // a drawn copy of a label the person placed elsewhere is that copy, not their record
-                  const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
-                  setGridDialog({
-                    point: record ? [record.x, record.y] : point,
-                    editing: label,
-                    line: [line.x1, line.y1, line.x2, line.y2],
-                    form: initialForm(detail, detailRun?.grids ?? [], label),
-                  })
-                }
-              : undefined
-          }
+          onGridClick={gridsEditable && detail && !gridDialog ? editGrid : undefined}
           grids={detailRun?.grids ?? undefined}
           dimensionLines={detailRun?.dimension_lines}
           showGrids={showGrids}
+          highlightGrid={shownLabel}
+          zoomTo={shownGrid?.pageId === pageId ? gridZoom : null}
           showDimensionLines={showDimensionLines}
           onPlace={place}
           boxing={findingSimilar || drawingArea || boxRemoving}
@@ -962,6 +1029,7 @@ export function PageViewerPage() {
             findSimilar.mutate({ point: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], box })
           }}
           onCancelPlace={cancelPlace}
+          highlightLine={penLine}
           marker={
             pickedReference || current.reference_point
               ? {
@@ -1298,7 +1366,13 @@ export function PageViewerPage() {
       </ConfirmDialog>
 
       {penPoint && project.data && (
-        <PickedPenDialog project={project.data} pageId={pageId} point={penPoint} onClose={() => setPenPoint(null)} />
+        <PickedPenDialog
+          project={project.data}
+          pageId={pageId}
+          point={penPoint}
+          onSend={() => setPenSent(true)}
+          onClose={() => setPenPoint(null)}
+        />
       )}
       {gridFileOpen && detail && (
         <GridFileDialog

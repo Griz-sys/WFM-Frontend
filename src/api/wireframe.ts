@@ -163,10 +163,18 @@ export async function fillProjectGrids(projectId: string): Promise<GridFillResul
   return data
 }
 
-export interface GridChanges {
-  label?: string
+/** Where a grid lies: from the origin (``position``), or measured from another grid
+ *  (``reference``, its id, with a signed ``distance`` from it), which the grids measured from it follow. */
+export interface GridPlacement {
   /** From the origin, as typed: 30'-0", -12'-6", 0 or 9144 mm. */
   position?: string
+  reference?: string
+  /** From the reference, signed: negative is left of or below it. */
+  distance?: string
+}
+
+export interface GridChanges extends GridPlacement {
+  label?: string
   angle_deg?: number | null
   hidden?: boolean
   locked?: boolean
@@ -174,7 +182,7 @@ export interface GridChanges {
 
 export async function addProjectGrid(
   projectId: string,
-  grid: { label: string; direction: ProjectGrid['direction']; position: string; angle_deg?: number | null },
+  grid: GridPlacement & { label: string; direction: ProjectGrid['direction']; angle_deg?: number | null },
 ): Promise<ProjectGrid> {
   const { data } = await apiClient.post<ProjectGrid>(`/api/v1/projects/${projectId}/grids/`, grid)
   return data

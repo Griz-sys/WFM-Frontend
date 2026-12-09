@@ -468,9 +468,45 @@ describe('Project grids', () => {
   describe('measuring a grid from another grid', () => {
     async function openTable() {
       const { project } = await addedPage()
-      renderApp(`/projects/${project.id}/wireframe`)
+      const { queryClient } = renderApp(`/projects/${project.id}/wireframe`)
       await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
       await within(card()).findByRole('table')
+      return { project, queryClient }
+    }
+    /** The id of the table's grid ``label`` (along X). */
+    async function idOf(project: { id: string }, label: string): Promise<string> {
+      const rows = (await call('GET', `/projects/${project.id}/grids/`)) as { id: string; label: string; direction: string }[]
+      return rows.find((g) => g.label === label && g.direction === 'x')!.id
+    }
+    /** The bodies of the saves sent to the grid table from here on. */
+    function recordSaves() {
+      const bodies: Record<string, unknown>[] = []
+      server.use(
+        http.patch('*/api/v1/projects/:id/grids/:grid/', async ({ request }) => {
+          bodies.push((await request.clone().json()) as Record<string, unknown>)
+        }),
+        http.post('*/api/v1/projects/:id/grids/', async ({ request }) => {
+          bodies.push((await request.clone().json()) as Record<string, unknown>)
+        }),
+      )
+      return bodies
+    }
+    /** The row of grid ``label``: its direction, position from the origin, spacing and what it is measured from. */
+    const rowOf = (label: string) =>
+      within(within(card()).getByRole('row', { name: new RegExp(`^${label} `) }))
+        .getAllByRole('cell')
+        .slice(0, 4)
+        .map((c) => c.textContent)
+    /** Adds grid ``label`` (along X) lying ``distance`` past ``reference``. */
+    async function addMeasured(label: string, reference: string, distance: string) {
+      await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
+      const add = await screen.findByRole('dialog', { name: 'Add a grid' })
+      await userEvent.type(within(add).getByLabelText('Label'), label)
+      await userEvent.click(within(add).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(add).getByLabelText('Reference grid'), reference)
+      await userEvent.type(within(add).getByLabelText('Distance from the reference grid'), distance)
+      await userEvent.click(within(add).getByRole('button', { name: 'Add grid' }))
+      await within(card()).findByRole('row', { name: new RegExp(`^${label} Along X`) })
     }
     async function openEdit() {
       await openTable()
@@ -543,10 +579,10 @@ describe('Project grids', () => {
     }
     /** Edits grid ``label`` to lie ``distance`` past ``reference``; the body its save sent. */
     async function measureGrid(label: string, reference: string, distance: string) {
-      let sent: { position?: string; locked?: boolean } | null = null
+      let sent: { position?: string; reference?: string; distance?: string; locked?: boolean } | null = null
       server.use(
         http.patch('*/api/v1/projects/:id/grids/:grid/', async ({ request }) => {
-          sent = (await request.clone().json()) as { position?: string; locked?: boolean }
+          sent = (await request.clone().json()) as { position?: string; reference?: string; distance?: string; locked?: boolean }
         }),
       )
       await userEvent.click(within(card()).getByRole('button', { name: `Edit grid ${label}` }))
@@ -561,21 +597,21 @@ describe('Project grids', () => {
       return sent
     }
 
-    it('sends the exact position, not one rounded to 1/16", so the spacing to the reference is the distance given', async () => {
-      await openTable()
+    it('sends the grid it is measured from and the exact distance, not a position rounded to 1/16"', async () => {
+      const { project } = await openTable()
       // a grid the drawings placed off the 1/16" steps
       await addGrid('S', '9150.5 mm')
-      expect(await measureGrid('2', 'S', "1'-0\"")).toEqual({ position: '9455.3 mm' })
+      expect(await measureGrid('2', 'S', "1'-0\"")).toEqual({ reference: await idOf(project, 'S'), distance: '304.8 mm' })
       // locking it is the backend's, on a real change
       await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).toBeChecked())
     })
 
     it('moves a grid by less than the 1/16" the table shows, though both positions read the same', async () => {
-      await openTable()
+      const { project } = await openTable()
       await addGrid('S', '9150 mm')
       // T is 1'-2 1/16" past S (356.5 mm), and 1'-2" past S (9505.6 mm) reads as 31'-2 1/4", as T does
       await addGrid('T', '9506.5 mm')
-      expect(await measureGrid('T', 'S', `1'-2"`)).toEqual({ position: '9505.6 mm' })
+      expect(await measureGrid('T', 'S', `1'-2"`)).toEqual({ reference: await idOf(project, 'S'), distance: '355.6 mm' })
       await waitFor(() => expect(within(card()).getByRole('checkbox', { name: 'Lock grid T' })).toBeChecked())
     })
 
@@ -621,6 +657,110 @@ describe('Project grids', () => {
       await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
       expect(within(card()).getByRole('checkbox', { name: 'Lock grid 2' })).not.toBeChecked()
+    })
+
+    it('adds a grid measured from another, and says which grid it is measured from', async () => {
+      const { project } = await openTable()
+      const saves = recordSaves()
+      await addMeasured('C', '2', `10'-0"`)
+      expect(saves).toEqual([{ label: 'C', direction: 'x', reference: await idOf(project, '2'), distance: '3048.0 mm', angle_deg: null }])
+      // measured from a grid, so no position: the backend places it, and the grids measured from it follow
+      expect(saves[0]).not.toHaveProperty('position')
+      expect(rowOf('C')).toEqual(['Along X', `40'-0"`, `10'-0"`, `10'-0" from 2`])
+      // a grid placed from the origin is measured from none
+      expect(rowOf('2')[3]).toBe('—')
+    })
+
+    it('moves the grids measured from a grid along with it, each keeping its distance', async () => {
+      await openTable()
+      await addMeasured('C', '2', `10'-0"`)
+      await measureGrid('2', '1', `25'-0"`)
+      // 2 is 25'-0" from 1 now, so C (10'-0" past 2) is at 35'-0" and still 10'-0" from 2
+      await waitFor(() => expect(rowOf('2').slice(1, 3)).toEqual([`25'-0"`, `25'-0"`]))
+      expect(rowOf('C')).toEqual(['Along X', `35'-0"`, `10'-0"`, `10'-0" from 2`])
+      expect(within(card()).getByRole('checkbox', { name: 'Lock grid C' })).toBeChecked()
+    })
+
+    it('opens a grid measured from another with its reference, distance and side filled in', async () => {
+      await openTable()
+      await addMeasured('C', '2', `10'-0"`)
+      const saves = recordSaves()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid C' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Grid C' })
+      expect(within(dialog).getByRole('button', { name: 'Another grid' })).toHaveAttribute('aria-pressed', 'true')
+      expect(within(dialog).getByLabelText('Reference grid')).toHaveValue('2')
+      expect(within(dialog).getByLabelText('Distance from the reference grid')).toHaveValue(`10'-0"`)
+      expect(within(dialog).getByRole('button', { name: /^\+ / })).toHaveAttribute('aria-pressed', 'true')
+      // as it was filled in, the save has nothing to change, and the grid is not locked
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(saves).toEqual([{}])
+      expect(within(card()).getByRole('checkbox', { name: 'Lock grid C' })).not.toBeChecked()
+    })
+
+    it('opens a grid measured to the - side of its reference on that side', async () => {
+      await openTable()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Add grid' }))
+      const add = await screen.findByRole('dialog', { name: 'Add a grid' })
+      await userEvent.type(within(add).getByLabelText('Label'), 'C')
+      await userEvent.click(within(add).getByRole('button', { name: 'Another grid' }))
+      await userEvent.selectOptions(within(add).getByLabelText('Reference grid'), '2')
+      await userEvent.type(within(add).getByLabelText('Distance from the reference grid'), `5'-0"`)
+      await userEvent.click(within(add).getByRole('button', { name: /^- / }))
+      await userEvent.click(within(add).getByRole('button', { name: 'Add grid' }))
+      await within(card()).findByRole('row', { name: /^C Along X/ })
+      expect(rowOf('C')[3]).toBe(`-5'-0" from 2`)
+
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid C' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Grid C' })
+      expect(within(dialog).getByLabelText('Distance from the reference grid')).toHaveValue(`5'-0"`)
+      expect(within(dialog).getByRole('button', { name: /^- / })).toHaveAttribute('aria-pressed', 'true')
+    })
+
+    it('measures a grid from none when it is set from the origin, and it stays where it is', async () => {
+      await openTable()
+      await addMeasured('C', '2', `10'-0"`)
+      const saves = recordSaves()
+      await userEvent.click(within(card()).getByRole('button', { name: 'Edit grid C' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Grid C' })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'The origin' }))
+      expect(within(dialog).getByLabelText('From the origin')).toHaveValue(`40'-0"`)
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      // sent in millimetres, so it is not rounded to the 1/16" the text reads
+      expect(saves).toEqual([{ position: '12192.0 mm' }])
+      await waitFor(() => expect(rowOf('C')[3]).toBe('—'))
+      expect(rowOf('C').slice(0, 2)).toEqual(['Along X', `40'-0"`])
+      // it no longer follows grid 2
+      await measureGrid('2', '1', `25'-0"`)
+      await waitFor(() => expect(rowOf('2')[1]).toBe(`25'-0"`))
+      expect(rowOf('C')[1]).toBe(`40'-0"`)
+    })
+
+    it('re-links the grids measured from a deleted grid to its own reference, so they stay where they are', async () => {
+      await openTable()
+      await addMeasured('C', '2', `10'-0"`)
+      await userEvent.click(within(card()).getByRole('button', { name: 'Delete grid 2' }))
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete grid 2?' })).getByRole('button', { name: 'Delete grid' }))
+      await waitFor(() => expect(within(card()).queryByRole('row', { name: /^2 / })).toBeNull())
+      // 2 was measured from none, so C is now measured from none, at 40'-0" as before
+      expect(rowOf('C')).toEqual(['Along X', `40'-0"`, `40'-0"`, '—'])
+    })
+  })
+
+  describe('refreshing what a grid edit reaches', () => {
+    it('makes the exports of the drawing pages and of the project out of date, as well as the table', async () => {
+      const { project } = await addedPage()
+      const { queryClient } = renderApp(`/projects/${project.id}/wireframe`)
+      await userEvent.click(await within(await screen.findByRole('region', { name: 'Grids' })).findByRole('button', { name: 'Fill from the drawings' }))
+      const table = await within(card()).findByRole('table')
+      const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+      await userEvent.click(within(table).getByRole('checkbox', { name: 'Hide grid 2' }))
+      await waitFor(() => {
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-grids', project.id] })
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', project.id] })
+        expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
+      })
     })
   })
 

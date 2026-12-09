@@ -170,6 +170,26 @@ function pageById(id: string) {
   return sets.flatMap((s) => s.pages).find((p) => p.id === id) as Mutable<DrawingPage> | undefined
 }
 
+/** The page's grids as the export's grids CSV gives them: the straight, primary lines by
+ *  direction (x: vertical lines, y: horizontal), lowest first, a label once, at the run's scale in
+ *  whole inches (the first line of each direction at 0). Simplified from the server's export. */
+function mockGridsCsv(page: DrawingPage): string {
+  const run = page.current_run as unknown as { grids: Record<string, unknown>[]; scale_ratio: number | null } | null
+  const inches = (pt: number) => Math.round((pt / 72) * (run?.scale_ratio ?? 96))
+  const rows: string[] = []
+  for (const [direction, orientation, at] of [['X', 'vertical', 'x1'], ['Y', 'horizontal', 'y1']] as const) {
+    const lines = (run?.grids ?? [])
+      .filter((g) => !g.secondary && g.orientation === orientation)
+      .map((g) => ({ label: g.label as string, inches: inches(g[at] as number) }))
+      .sort((a, b) => a.inches - b.inches)
+      .filter((g, i, all) => all.findIndex((o) => o.label === g.label) === i)
+    if (!lines.length) continue
+    const first = lines[0]!.inches
+    rows.push(`${rows.length},${direction},${lines.map((g) => ((g.inches - first) * 25.4).toFixed(1)).join(' ')},${lines.map((g) => g.label).join(' ')},,,`)
+  }
+  return ['index,direction,values,labels,angle_deg,origin_x_mm,origin_y_mm', ...rows, ''].join('\n')
+}
+
 /** 1/4\" = 1'-0\" → 48, 1:100 → 100; null when not a scale. */
 function scaleRatio(text: string): number | null {
   const metric = /^(?:SCALE\s*)?1\s?:\s?(\d{1,4})$/i.exec(text)
@@ -270,6 +290,10 @@ interface MockGrid {
   direction: 'x' | 'y' | 'angled'
   position_mm: string
   position_display: string
+  /** The grid this one is measured from (its id), with the signed distance from it. */
+  reference: string | null
+  distance_mm: string | null
+  distance_display: string | null
   angle_deg: number | null
   start_mm: string | null
   end_mm: string | null
@@ -309,8 +333,8 @@ let removedColumns: Record<string, { x: number; y: number }[]> = {}
 /** What the mock plans' grids say (grid 1 and A cross at the reference point; 2 is 30'-0" on). */
 function drawnGrids(): MockGrid[] {
   const found = (label: string, direction: 'x' | 'y', mm: string, display: string): MockGrid => ({
-    id: crypto.randomUUID(), label, direction, position_mm: mm, position_display: display, angle_deg: null,
-    start_mm: '-1000.0', end_mm: '10000.0', source: 'found', plans: 2, plans_agreeing: 2, spread_mm: '0.0',
+    id: crypto.randomUUID(), label, direction, position_mm: mm, position_display: display, reference: null, distance_mm: null, distance_display: null,
+    angle_deg: null, start_mm: '-1000.0', end_mm: '10000.0', source: 'found', plans: 2, plans_agreeing: 2, spread_mm: '0.0',
     disagrees: false, locked: false, hidden: false,
   })
   return [
@@ -324,6 +348,44 @@ function drawnGrids(): MockGrid[] {
 function signedFtIn(mm: number): string {
   return signedFeetInchesSixteenths(String(mm)) ?? ''
 }
+
+/** A signed length as the backend reads one (-12'-6", 304.8 mm): null when blank. */
+function parseSignedLength(text: string): number | null | 'invalid' {
+  const mm = parseLength(text.trim().replace(/^-/, ''))
+  return mm === 'invalid' || mm === null ? mm : (text.trim().startsWith('-') ? -1 : 1) * mm
+}
+
+/** ``grid`` goes to ``mm``, and the grids measured from it (and from those) keep their distance
+ *  from it, as the backend moves them: they become the person's. */
+function placeGrid(table: MockGrid[], grid: MockGrid, mm: number) {
+  Object.assign(grid, { position_mm: mm.toFixed(1), position_display: signedFtIn(mm) })
+  for (const dependent of table.filter((g) => g.reference === grid.id)) {
+    const moved = mm + Number(dependent.distance_mm)
+    if (moved.toFixed(1) === dependent.position_mm) continue
+    dependent.source = 'person'
+    dependent.locked = true
+    placeGrid(table, dependent, moved)
+  }
+}
+
+/** ``grid`` measured from ``reference`` by a signed ``distance``. */
+function measureGrid(table: MockGrid[], grid: MockGrid, reference: MockGrid, distance: number) {
+  Object.assign(grid, { reference: reference.id, distance_mm: distance.toFixed(1), distance_display: signedFtIn(distance) })
+  placeGrid(table, grid, Number(reference.position_mm) + distance)
+}
+
+/** Why ``reference`` cannot be the grid ``row`` is measured from, as the backend says it; null when it can. */
+function referenceProblem(table: MockGrid[], row: Pick<MockGrid, 'id' | 'direction'>, referenceId: string): string | null {
+  const found = table.find((g) => g.id === referenceId)
+  if (!found) return "This grid is not one of the project's."
+  if (found.direction !== row.direction) return 'Measure a grid from one that runs the same way.'
+  for (let node: MockGrid | undefined = found; node; node = table.find((g) => g.id === node?.reference)) {
+    if (node.id === row.id) return 'That grid is measured from this one: the two would follow each other round.'
+  }
+  return null
+}
+
+const invalidPosition = () => err(400, 'validation_error', 'Some fields are invalid.', { position: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
 
 interface MockWireframe {
   project: string
@@ -1418,6 +1480,26 @@ export const drawingHandlers = [
     }
     return HttpResponse.json({ format: 'tekla', applied: apply, grids })
   }),
+  // What Export CSV / Push to Tekla send for a page (only the grids are filled in here).
+  http.get('*/api/v1/drawing-pages/:id/tekla/', ({ params }) => {
+    const page = pageById(params.id as string)
+    if (!page) return err(404, 'not_found', 'No such page.')
+    if (!page.current_run) return err(409, 'page_not_processed', 'Run the page first.')
+    const grids_csv = mockGridsCsv(page)
+    return HttpResponse.json({
+      file_stem: 'GA_p1',
+      beams_csv: '',
+      columns_csv: '',
+      grids_csv,
+      payload: {},
+      classes: {},
+      counts: { beams: 0, columns: 0, grids: Math.max(0, grids_csv.split('\n').length - 2), skipped: 0 },
+      skipped: [],
+      elevation_assumed: false,
+      reference_assumed: false,
+      grid_spacing: { from_table: [], order_differs: [] },
+    })
+  }),
   http.put('*/api/v1/drawing-pages/:id/grids/', async ({ params, request }) => {
     const page = pageById(params.id as string) as Mutable<DrawingPage>
     page.grid_edits = ((await request.json()) as { grid_edits: unknown }).grid_edits
@@ -1893,16 +1975,36 @@ export const drawingHandlers = [
     return HttpResponse.json(result)
   }),
   http.post('*/api/v1/projects/:id/grids/', async ({ params, request }) => {
-    const body = (await request.json()) as { label: string; direction: MockGrid['direction']; position: string; angle_deg?: number | null }
+    const body = (await request.json()) as {
+      label: string
+      direction: MockGrid['direction']
+      position?: string
+      reference?: string
+      distance?: string
+      angle_deg?: number | null
+    }
     const table = (gridTables[params.id as string] ??= [])
-    const mm = parseLength(body.position.replace(/^-/, ''))
-    if (mm === 'invalid' || (mm == null && !/^-?0$/.test(body.position.trim()))) return err(400, 'validation_error', 'Some fields are invalid.', { position: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
+    // one or the other, as the backend: a position from the origin, or a reference with a distance
+    if (body.reference !== undefined && body.position !== undefined) return err(400, 'validation_error', 'Some fields are invalid.', { position: ['Give the position or a grid to measure from, not both.'] })
+    if (body.reference !== undefined && body.distance === undefined) return err(400, 'validation_error', 'Some fields are invalid.', { distance: ['Give the distance from the grid.'] })
+    if (body.reference === undefined && body.distance !== undefined) return err(400, 'validation_error', 'Some fields are invalid.', { reference: ['Say which grid it is measured from.'] })
+    const position = body.position === undefined ? null : parseSignedLength(body.position)
+    if (body.reference === undefined && (position === 'invalid' || position === null)) return invalidPosition()
     if (table.some((g) => g.label === body.label && g.direction === body.direction)) return err(400, 'validation_error', 'Some fields are invalid.', { label: [`The project already has a grid ${body.label} in this direction.`] })
-    const value = (body.position.trim().startsWith('-') ? -1 : 1) * Number(mm ?? 0)
     const grid: MockGrid = {
-      id: crypto.randomUUID(), label: body.label, direction: body.direction, position_mm: value.toFixed(1), position_display: signedFtIn(value),
+      id: crypto.randomUUID(), label: body.label, direction: body.direction, position_mm: '0.0', position_display: signedFtIn(0),
+      reference: null, distance_mm: null, distance_display: null,
       angle_deg: body.angle_deg ?? null, start_mm: null, end_mm: null, source: 'person', plans: 0, plans_agreeing: 0, spread_mm: null,
       disagrees: false, locked: false, hidden: false,
+    }
+    if (body.reference !== undefined) {
+      const problem = referenceProblem(table, grid, body.reference)
+      if (problem) return err(400, 'validation_error', 'Some fields are invalid.', { reference: [problem] })
+      const distance = parseSignedLength(body.distance!)
+      if (distance === 'invalid' || distance === null) return err(400, 'validation_error', 'Some fields are invalid.', { distance: ['Give the distance from the grid.'] })
+      measureGrid(table, grid, table.find((g) => g.id === body.reference)!, distance)
+    } else {
+      placeGrid(table, grid, Number(position))
     }
     table.push(grid)
     return HttpResponse.json(grid, { status: 201 })
@@ -1933,7 +2035,8 @@ export const drawingHandlers = [
       for (const line of lines) {
         if (line.action === 'locked') continue
         const row = table.find((g) => g.label === line.label && g.direction === 'x')
-        const values = { position_mm: line.position_mm, position_display: line.position_display, source: 'csv' as const }
+        // the file places it from the origin, so it is measured from no other grid
+        const values = { position_mm: line.position_mm, position_display: line.position_display, source: 'csv' as const, reference: null, distance_mm: null, distance_display: null }
         if (row) Object.assign(row, values)
         else table.push({ ...drawnGrids()[0]!, id: crypto.randomUUID(), label: line.label, plans: 0, plans_agreeing: 0, ...values })
       }
@@ -1941,17 +2044,34 @@ export const drawingHandlers = [
     return HttpResponse.json({ format: 'tekla', applied: apply, origin: 'reference', shift_mm: { x: '-1000.0', y: '0.0' }, grids: lines, unplaced: [] })
   }),
   http.patch('*/api/v1/projects/:id/grids/:grid/', async ({ params, request }) => {
-    const grid = gridTables[params.id as string]!.find((g) => g.id === params.grid)!
-    const body = (await request.json()) as { label?: string; position?: string; hidden?: boolean; locked?: boolean }
-    if (body.position !== undefined) {
-      const mm = parseLength(body.position.replace(/^-/, ''))
-      if (mm === 'invalid') return err(400, 'validation_error', 'Some fields are invalid.', { position: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
-      const value = (body.position.trim().startsWith('-') ? -1 : 1) * Number(mm ?? 0)
-      // As the backend: a position or label that really changes makes the row the person's, and locks it unless they say otherwise
-      if (value.toFixed(1) !== grid.position_mm) {
-        Object.assign(grid, { position_mm: value.toFixed(1), position_display: signedFtIn(value), source: 'person' })
+    const table = gridTables[params.id as string]!
+    const grid = table.find((g) => g.id === params.grid)!
+    const body = (await request.json()) as { label?: string; position?: string; reference?: string; distance?: string; hidden?: boolean; locked?: boolean }
+    if (body.reference !== undefined && body.position !== undefined) return err(400, 'validation_error', 'Some fields are invalid.', { position: ['Give the position or a grid to measure from, not both.'] })
+    if (body.reference !== undefined && body.distance === undefined) return err(400, 'validation_error', 'Some fields are invalid.', { distance: ['Give the distance from the grid.'] })
+    if (body.reference === undefined && body.distance !== undefined) return err(400, 'validation_error', 'Some fields are invalid.', { reference: ['Say which grid it is measured from.'] })
+    // As the backend: a position or label that really changes makes the row the person's, and locks it unless they say otherwise
+    const place = (put: () => void) => {
+      const before = grid.position_mm
+      put()
+      if (grid.position_mm !== before) {
+        grid.source = 'person'
         if (body.locked === undefined) grid.locked = true
       }
+    }
+    if (body.reference !== undefined) {
+      const problem = referenceProblem(table, grid, body.reference)
+      if (problem) return err(400, 'validation_error', 'Some fields are invalid.', { reference: [problem] })
+      const distance = parseSignedLength(body.distance!)
+      if (distance === 'invalid' || distance === null) return err(400, 'validation_error', 'Some fields are invalid.', { distance: ['Give the distance from the grid.'] })
+      const reference = table.find((g) => g.id === body.reference)!
+      place(() => measureGrid(table, grid, reference, distance))
+    } else if (body.position !== undefined) {
+      const mm = parseSignedLength(body.position)
+      if (mm === 'invalid') return invalidPosition()
+      // a position puts the grid from the origin: it is measured from no other
+      Object.assign(grid, { reference: null, distance_mm: null, distance_display: null })
+      place(() => placeGrid(table, grid, Number(mm ?? 0)))
     }
     if (body.label !== undefined && body.label !== grid.label) {
       Object.assign(grid, { label: body.label, source: 'person' })
@@ -1962,7 +2082,19 @@ export const drawingHandlers = [
     return HttpResponse.json(grid)
   }),
   http.delete('*/api/v1/projects/:id/grids/:grid/', ({ params }) => {
-    gridTables[params.id as string] = gridTables[params.id as string]!.filter((g) => g.id !== params.grid)
+    const table = gridTables[params.id as string]!
+    const gone = table.find((g) => g.id === params.grid)
+    // the grids measured from it are measured from its own reference instead (the distances added), so they stay where they are
+    for (const dependent of table.filter((g) => gone && g.reference === gone.id)) {
+      const reference = gone!.reference
+      const distance = reference ? Number(dependent.distance_mm) + Number(gone!.distance_mm) : null
+      Object.assign(dependent, {
+        reference,
+        distance_mm: distance === null ? null : distance.toFixed(1),
+        distance_display: distance === null ? null : signedFtIn(distance),
+      })
+    }
+    gridTables[params.id as string] = table.filter((g) => g.id !== params.grid)
     return new HttpResponse(null, { status: 204 })
   }),
 

@@ -23,7 +23,7 @@ export async function getProject(id: string): Promise<Project> {
 
 type ProjectSettings = Pick<Project, 'name' | 'client_name' | 'team_name' | 'tekla_version' | 'target_completion_date'>
 
-export async function createProject(settings: ProjectSettings): Promise<Project> {
+export async function createProject(settings: Pick<ProjectSettings, 'name' | 'client_name' | 'tekla_version'>): Promise<Project> {
   const { data } = await apiClient.post<Project>(base, settings)
   return data
 }

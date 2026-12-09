@@ -3021,7 +3021,14 @@ export interface components {
             label: string;
             direction: components["schemas"]["DirectionEnum"];
             /** @description From the origin, e.g. 30'-0", -12'-6", 0 or 9144 mm */
-            position: string | null;
+            position?: string | null;
+            /**
+             * Format: uuid
+             * @description A grid to measure this one from (instead of the position); it moves with it
+             */
+            reference?: string;
+            /** @description From the reference, signed: negative is left of or below it */
+            distance?: string | null;
             /** Format: double */
             angle_deg?: number | null;
         };
@@ -3169,13 +3176,13 @@ export interface components {
             from_reference_mm: string;
             readonly from_reference_display: string;
             /**
-             * @description From the plan's printed grid dimensions, or its drawn length at the scale
+             * @description From the plan's printed grid dimensions (they place both the line and the crossing it is measured from), or its drawn length at the scale
              *
              *     * `printed_dimensions` - printed_dimensions
              *     * `drawn_at_scale` - drawn_at_scale
              */
             measured_by: components["schemas"]["MeasuredByEnum"];
-            /** @description Within 6" of the grid table */
+            /** @description Within 1/16" of the grid table */
             agrees: boolean;
         };
         GridSpacing: {
@@ -3719,6 +3726,8 @@ export interface components {
             elevation_assumed: boolean;
             /** @description A plan with no reference point and no grid was placed from the sheet's corner */
             reference_assumed: boolean;
+            /** @description What the project grid table's spacing placed on this export */
+            grid_spacing: components["schemas"]["TeklaGridSpacing"];
         };
         /**
          * @description * `plan` - plan
@@ -3844,9 +3853,17 @@ export interface components {
             label?: string;
             /** @description From the origin, e.g. 30'-0", -12'-6", 0 or 9144 mm */
             position?: string | null;
+            /**
+             * Format: uuid
+             * @description A grid to measure this one from (instead of the position); it moves with it
+             */
+            reference?: string;
+            /** @description From the reference, signed: negative is left of or below it */
+            distance?: string | null;
             /** Format: double */
             angle_deg?: number | null;
             hidden?: boolean;
+            /** @description A change to label, position or angle locks the grid unless this is sent; hiding a grid never locks it. */
             locked?: boolean;
         };
         PatchedMemberEditRequest: {
@@ -4016,6 +4033,12 @@ export interface components {
             readonly position_mm: string;
             /** @description Position in feet-inches */
             readonly position_display: string;
+            /** Format: uuid */
+            readonly reference: string | null;
+            /** Format: decimal */
+            readonly distance_mm: string | null;
+            /** @description Distance from its reference in feet-inches; null when measured from none */
+            readonly distance_display: string | null;
             /** Format: double */
             readonly angle_deg: number | null;
             /** Format: decimal */
@@ -4599,6 +4622,12 @@ export interface components {
             /** @description Straight grid lines sent */
             grids: number;
             skipped: number;
+        };
+        TeklaGridSpacing: {
+            /** @description Grids placed by the project grid table's spacing (a person corrected one of them there), as the sheet labels them */
+            from_table: string[];
+            /** @description Grids the table orders otherwise than the sheet draws them: the page keeps its own spacing */
+            order_differs: string[];
         };
         TeklaSkipped: {
             id: string;

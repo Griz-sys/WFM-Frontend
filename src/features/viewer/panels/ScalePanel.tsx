@@ -12,7 +12,6 @@ import { Dialog } from '../../../components/ui/Dialog'
 import { FormAlert, TextField } from '../../../components/ui/Field'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../../lib/formErrors'
-import { feetInches } from '../../abm/format'
 
 /** Scales people pick from (they can type any other). */
 const COMMON_SCALES = [
@@ -37,10 +36,12 @@ interface ScalePanelProps {
   page?: DrawingPage
   project?: Project
   canEdit?: boolean
+  /** Opens the Grids tab, where the printed grid spacing is listed. */
+  onShowGrids?: () => void
 }
 
 /** The page's scale and a way to change it; how it was read and checked is folded away. */
-export function ScalePanel({ run, page, project, canEdit = false }: ScalePanelProps) {
+export function ScalePanel({ run, page, project, canEdit = false, onShowGrids }: ScalePanelProps) {
   const [changing, setChanging] = useState(false)
   const setBy = run?.summary?.scale_set_by ?? ''
   return (
@@ -60,7 +61,7 @@ export function ScalePanel({ run, page, project, canEdit = false }: ScalePanelPr
           {page.scale && <ClearPageScale project={project} page={page} />}
         </div>
       )}
-      {run && <ScaleDetails run={run} />}
+      {run && <ScaleDetails run={run} onShowGrids={onShowGrids} />}
       {changing && page && project && <ChangeScaleDialog project={project} page={page} run={run} onClose={() => setChanging(false)} />}
     </div>
   )
@@ -94,11 +95,11 @@ function ScaleValue({ run, setBy }: { run: ExtractionRun; setBy: string }) {
   )
 }
 
-function ScaleDetails({ run }: { run: ExtractionRun }) {
+function ScaleDetails({ run, onShowGrids }: { run: ExtractionRun; onShowGrids?: () => void }) {
   // Summary keys are optional: older runs may lack some.
   const scales = run.summary?.scales_found ?? []
   const check = run.scale_check ?? null
-  const spacings = run.grid_spacings ?? []
+  const hasSpacings = (run.grid_spacings ?? []).length > 0
   const notToScale = !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
   return (
     <details className="project-more">
@@ -121,26 +122,14 @@ function ScaleDetails({ run }: { run: ExtractionRun }) {
           </ul>
         </>
       )}
-      {spacings.length > 0 && (
-        <table className="table table--compact">
-          <caption>Grid spacing, as printed</caption>
-          <thead>
-            <tr>
-              <th scope="col">Grids</th>
-              <th scope="col">Printed</th>
-              <th scope="col">On the drawing</th>
-            </tr>
-          </thead>
-          <tbody>
-            {spacings.map((s) => (
-              <tr key={s.grids.join('|')}>
-                <td>{s.grids.join(' – ')}</td>
-                <td>{s.text}</td>
-                <td>{s.agrees === true ? 'Matches' : s.agrees === false ? `Measures ${feetInches(String(s.drawn_mm))}` : 'Not checked'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {hasSpacings && onShowGrids && (
+        <p>
+          The grid spacing printed on the sheet is in the{' '}
+          <button type="button" className="link-button" onClick={onShowGrids}>
+            Grids tab
+          </button>
+          .
+        </p>
       )}
     </details>
   )

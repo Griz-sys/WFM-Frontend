@@ -42,16 +42,24 @@ async function openProject() {
 }
 
 describe('Project page layout', () => {
-  it('puts the ABM first, then the pages, and keeps the rest folded away', async () => {
+  it('puts the pages first, then review and finalise, then the ABM, and keeps the rest folded away', async () => {
     await openProject()
     const abm = await screen.findByRole('region', { name: 'ABM' })
     const pages = await screen.findByRole('region', { name: /^Pages/ })
-    expect(abm.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (const name of ['Review and finalise', 'Section data', 'Members']) {
+    const folded = (name: string) => {
       const group = screen.getByText(name, { selector: 'summary' }).closest('details')!
       expect(group).not.toHaveAttribute('open')
-      expect(pages.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      return group
     }
+    const review = folded('Review and finalise')
+    const sectionData = folded('Section data')
+    const members = folded('Members')
+    const follows = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(pages, review)).toBe(true)
+    expect(follows(review, abm)).toBe(true)
+    expect(follows(abm, sectionData)).toBe(true)
+    expect(follows(sectionData, members)).toBe(true)
     expect(screen.queryByText(/Your role:/)).not.toBeInTheDocument()
   })
 

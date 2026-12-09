@@ -27,6 +27,15 @@ function nextZoom(z: number, direction: 1 | -1) {
 
 type Fit = 'width' | 'page' | null
 
+/** [left, bottom, right, top] of part of the sheet, PDF points. */
+type Box = [number, number, number, number]
+
+/** Zoom to a box of the sheet; a new ``nonce`` asks again for the same box. */
+export interface ZoomRequest {
+  box: Box
+  nonce: number
+}
+
 export interface FocusRequest {
   memberId: string
   nonce: number // a new request for the same member still re-centres
@@ -70,6 +79,9 @@ interface DrawingStageProps {
   area?: [number, number, number, number] | null
   /** A labelled point to mark on the drawing (PDF points), e.g. the reference grid point. */
   marker?: { point: [number, number]; label: string } | null
+  /** The line a pen was just read from ([x1, y1, x2, y2], PDF points), highlighted while it is
+   *  being decided on. */
+  highlightLine?: [number, number, number, number] | null
   /** Text shown while placing (default: placing a member). */
   placingHint?: string
   /** Column symbols found on the plan (drawn with the outlines). */
@@ -84,6 +96,10 @@ interface DrawingStageProps {
   /** Reference lines at the ends of dimensions printed from a grid line, drawn with the grids. */
   dimensionLines?: DimensionLine[] | null
   showGrids?: boolean
+  /** The label of a grid to mark out on the drawing (every line drawn with it). */
+  highlightGrid?: string | null
+  /** Zoom to a part of the sheet and centre on it, e.g. the grid shown from the Grids tab. */
+  zoomTo?: ZoomRequest | null
   showDimensionLines?: boolean
 }
 
@@ -171,33 +187,47 @@ export function DrawingStage(props: DrawingStageProps) {
     })
   }, [focus, viewport, zoom, members])
 
-  // Fit plan: zoom to the plan's grids (not the title block and notes), then centre on them
-  // once the page has re-rendered at that zoom.
+  // Zoom to a box of the sheet (PDF points), then centre on it once the page has re-rendered at
+  // that zoom: Fit plan (the plan's grids, not the title block and notes) and a grid shown from
+  // the Grids tab (``zoomTo``).
   const planBox = useMemo(() => gridsBox(props.grids), [props.grids])
-  const [planRequest, setPlanRequest] = useState(0)
-  const handledPlan = useRef(0)
+  const [boxRequest, setBoxRequest] = useState<{ box: Box; nonce: number } | null>(null)
+  const handledBox = useRef(0)
+  const zoomToBox = useCallback(
+    (target: Box) => {
+      const scroller = scrollRef.current
+      if (!viewport || !scroller) return
+      const rect = toViewportRect(viewport, target)
+      const z = Math.min((scroller.clientWidth - 32) / (rect.width / viewport.scale), (scroller.clientHeight - 32) / (rect.height / viewport.scale))
+      setFit(null)
+      setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)))
+      setBoxRequest((r) => ({ box: target, nonce: (r?.nonce ?? 0) + 1 }))
+    },
+    [viewport],
+  )
   const fitPlan = () => {
-    const box = scrollRef.current
-    if (!planBox || !viewport || !box) return
-    const rect = toViewportRect(viewport, planBox)
-    const z = Math.min((box.clientWidth - 32) / (rect.width / viewport.scale), (box.clientHeight - 32) / (rect.height / viewport.scale))
-    setFit(null)
-    setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z)))
-    setPlanRequest((n) => n + 1)
+    if (planBox) zoomToBox(planBox)
   }
   useEffect(() => {
-    if (!planRequest || handledPlan.current === planRequest || !viewport || !planBox) return
+    if (!boxRequest || handledBox.current === boxRequest.nonce || !viewport) return
     if (Math.abs(viewport.scale - zoom) > 0.001) return // wait for the re-rendered viewport
-    handledPlan.current = planRequest
-    const box = scrollRef.current
+    handledBox.current = boxRequest.nonce
+    const scroller = scrollRef.current
     const layer = layerRef.current
-    if (!box || !layer) return
-    const rect = toViewportRect(viewport, planBox)
-    box.scrollTo({
-      left: layer.offsetLeft + rect.x + rect.width / 2 - box.clientWidth / 2,
-      top: layer.offsetTop + rect.y + rect.height / 2 - box.clientHeight / 2,
+    if (!scroller || !layer) return
+    const rect = toViewportRect(viewport, boxRequest.box)
+    scroller.scrollTo({
+      left: layer.offsetLeft + rect.x + rect.width / 2 - scroller.clientWidth / 2,
+      top: layer.offsetTop + rect.y + rect.height / 2 - scroller.clientHeight / 2,
     })
-  }, [planRequest, viewport, zoom, planBox])
+  }, [boxRequest, viewport, zoom])
+  const { zoomTo } = props
+  const seenZoomTo = useRef(0)
+  useEffect(() => {
+    if (!zoomTo || seenZoomTo.current === zoomTo.nonce || !viewport) return
+    seenZoomTo.current = zoomTo.nonce
+    zoomToBox(zoomTo.box)
+  }, [zoomTo, viewport, zoomToBox])
 
   // Esc leaves placement mode.
   const { placing, onCancelPlace, onPlace } = props
@@ -407,6 +437,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 viewport={viewport}
                 grids={gridsShown}
                 dimensionLines={dimensionLinesShown}
+                highlight={props.highlightGrid ?? null}
                 onGridClick={placing ? undefined : props.onGridClick}
               />
             )}
@@ -429,6 +460,9 @@ export function DrawingStage(props: DrawingStageProps) {
             )}
             {props.marker && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
               <PointMarker viewport={viewport} {...props.marker} />
+            )}
+            {props.highlightLine && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
+              <PenLineOverlay viewport={viewport} line={props.highlightLine} />
             )}
             {band && <div className="stage__band" style={band} aria-hidden="true" />}
           </div>
@@ -467,6 +501,22 @@ function PointMarker({ viewport, point, label }: { viewport: PageViewport; point
       <line x1={x - 20} y1={y} x2={x + 20} y2={y} />
       <line x1={x} y1={y - 20} x2={x} y2={y + 20} />
       <text x={x + 16} y={y - 14}>{label}</text>
+    </svg>
+  )
+}
+
+const tenth = (v: number) => Math.round(v * 10) / 10
+
+/** The line a pen was read from: a wide halo under a solid stroke. Decorative only, since the
+ *  pen dialog names the pen in text. */
+function PenLineOverlay({ viewport, line }: { viewport: PageViewport; line: [number, number, number, number] }) {
+  const [x1, y1] = viewport.convertToViewportPoint(line[0], line[1]) as [number, number]
+  const [x2, y2] = viewport.convertToViewportPoint(line[2], line[3]) as [number, number]
+  const ends = { x1: tenth(x1), y1: tenth(y1), x2: tenth(x2), y2: tenth(y2) }
+  return (
+    <svg className="pen-line-overlay" width={viewport.width} height={viewport.height} aria-hidden="true">
+      <line className="pen-line-overlay__halo" {...ends} />
+      <line className="pen-line-overlay__core" {...ends} />
     </svg>
   )
 }
@@ -538,11 +588,13 @@ function GridOverlay({
   viewport,
   grids,
   dimensionLines,
+  highlight,
   onGridClick,
 }: {
   viewport: PageViewport
   grids: GridLine[]
   dimensionLines: DimensionLine[]
+  highlight: string | null
   onGridClick?: (label: string, point: [number, number], line: GridLine) => void
 }) {
   return (
@@ -578,7 +630,9 @@ function GridOverlay({
             data-drawn={g.drawn}
             data-secondary={g.secondary ? 'true' : undefined}
             data-person={g.person ? 'true' : undefined}
+            data-highlighted={g.label === highlight ? 'true' : undefined}
           >
+            {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}
             {g.arc ? (
               <polyline points={arcPoints(viewport, g.arc)} fill="none">
                 {title}

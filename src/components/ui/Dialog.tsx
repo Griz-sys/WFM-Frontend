@@ -14,13 +14,15 @@ interface DialogProps {
   /** Grows the dialog to fit wide content such as a table, up to the width of the window, instead
    *  of the standard fixed width. */
   fitContent?: boolean
+  /** False only darkens the page behind a modal dialog, so a highlight on it stays sharp. */
+  blur?: boolean
   children: ReactNode
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 /** Accessible modal: focus trap, Escape to close, focus returns to the trigger. */
-export function Dialog({ open, onOpenChange, title, description, movable = false, modal = true, fitContent = false, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, movable = false, modal = true, fitContent = false, blur = true, children }: DialogProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   // Held here, not in the content, so a dialog hidden for a moment comes back where it was left.
   const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -56,7 +58,7 @@ export function Dialog({ open, onOpenChange, title, description, movable = false
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={modal}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="dialog-overlay" />
+        <DialogPrimitive.Overlay className={blur ? 'dialog-overlay' : 'dialog-overlay dialog-overlay--plain'} />
         <DialogPrimitive.Content
           ref={contentRef}
           className={fitContent ? 'dialog dialog--fit' : 'dialog'}
