@@ -82,6 +82,8 @@ export type GridLine = Schemas['GridLine']
 /** A reference line at the end of a dimension printed from a grid line: not a grid. */
 export type DimensionLine = Schemas['DimensionLine']
 export type GridPoint = Schemas['GridPoint']
+/** The spacing between two grid lines as the drawing prints it, checked against its scale. */
+export type GridSpacing = Schemas['GridSpacing']
 export type JobStatus = Schemas['JobStatusEnum']
 export type PageKind = Schemas['PageKindEnum']
 
