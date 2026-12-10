@@ -187,9 +187,31 @@ describe('Page review', () => {
     await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run again' }))
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Run page 1 again?' })).getByRole('button', { name: 'Run again' }))
     const warning = await screen.findByRole('dialog', { name: 'This page has review work' })
-    expect(within(warning).getByText(/replaces the extracted members and their review decisions/)).toBeInTheDocument()
-    await userEvent.click(within(warning).getByRole('button', { name: 'Run again and replace review' }))
+    expect(within(warning).getByText(/keeps their fixes and decisions on the same members/)).toBeInTheDocument()
+    await userEvent.click(within(warning).getByRole('button', { name: 'Run again, keeping fixes' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('shows what the re-run changed and the fixes it kept (team, 10 Dec 2026)', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
+    await within(panel).findByText('Marked accepted')
+    expect(screen.queryByRole('region', { name: 'Changes since the last run' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run again' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Run page 1 again?' })).getByRole('button', { name: 'Run again' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'This page has review work' })).getByRole('button', { name: 'Run again, keeping fixes' }))
+    await userEvent.click(screen.getByRole('tab', { name: /^Quantities/ }))
+
+    const changes = await screen.findByRole('region', { name: 'Changes since the last run' })
+    expect(within(changes).getByText('1 fix kept')).toBeInTheDocument()
+    expect(within(changes).queryByText(/not kept/)).not.toBeInTheDocument()
+    await userEvent.click(within(changes).getByRole('button', { name: /Changes since the last run/ }))
+    const kept = within(changes).getByRole('list', { name: 'Fixes kept' })
+    await userEvent.click(within(kept).getByRole('button', { name: /W12X26 · accepted/ }))
+    expect(memberButton(1)).toHaveAttribute('aria-pressed', 'true')
   })
 })
 
@@ -677,7 +699,7 @@ describe('Page area', () => {
     await dragBox([100, 200], [200, 50])
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Count only inside this area?' })).getByRole('button', { name: 'Save area and run again' }))
     const warning = await screen.findByRole('dialog', { name: 'This page has review work' })
-    await userEvent.click(within(warning).getByRole('button', { name: 'Run again and replace review' }))
+    await userEvent.click(within(warning).getByRole('button', { name: 'Run again, keeping fixes' }))
     await waitFor(() => expect(mockDrawings.sets[0]!.pages[0]!.area).toEqual([100, 50, 200, 200]))
   })
 

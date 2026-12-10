@@ -82,7 +82,7 @@ export function PageAreaControls({ page, canEdit, drawing, onDraw, proposed, onP
       <ConfirmDialog
         open={discardWarning !== null}
         title="This page has review work"
-        confirmLabel="Run again and replace review"
+        confirmLabel="Run again, keeping fixes"
         tone="danger"
         pending={save.isPending}
         onConfirm={() => proposed && save.mutate({ area: proposed.area, discardReview: true })}

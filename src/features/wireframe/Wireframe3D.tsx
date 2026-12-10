@@ -4,7 +4,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 import type { WireframeElement, WireframeGrid } from '../../api/types'
-import { signedFeetInches } from '../abm/format'
+import { signedFeetInches, signedFeetInchesSixteenths } from '../abm/format'
+import type { Snap } from '../viewer/snapEnd'
+import { canDragEnds, endsAfterMove, snapModelEnd } from './dragEnd'
 import { elementPoints } from './elementPoints'
 import { gridSegments } from './gridGeometry'
 
@@ -38,7 +40,12 @@ interface Wireframe3DProps {
   showGrids?: boolean
   /** Tekla checking colours: a colour (#hex) per element id, in place of the usual ones. */
   colours?: Map<string, string> | null
+  /** Given: the selected beam's ends can be dragged (3D and Top views), snapping to grid
+   *  crossings, beams at its level and grid lines (Alt: no snapping). Called on release. */
+  onMoveEnd?: (element: WireframeElement, ends: { start: [number, number, number]; end: [number, number, number] }) => void
 }
+
+const SNAP_PX = 12 // how near (screen px) a dragged end must come to snap to something
 
 const COLORS = { beam: '#2563eb', column: '#c2410c', selected: '#7c3aed', added: '#15803d', hover: '#db2777' }
 // Column ends are told apart: the bottom (where it stands) green, the top red.
@@ -470,6 +477,29 @@ function HeightTags({ items, reach, overlay }: { items: Placed[]; reach: number;
   return null
 }
 
+/** Keeps the end handles (HTML, over the view) on the selected beam's ends as the camera moves,
+ *  and hands the camera out for the drag's ray casting. */
+function EndHandles({ ends, handles, onCamera }: { ends: THREE.Vector3[]; handles: React.RefObject<HTMLDivElement | null>; onCamera: (camera: THREE.Camera) => void }) {
+  const { invalidate } = useThree()
+  const point = useMemo(() => new THREE.Vector3(), [])
+  useLayoutEffect(() => invalidate(), [ends, invalidate])
+  useFrame(({ camera, size }) => {
+    onCamera(camera)
+    const els = handles.current?.children
+    if (!els) return
+    camera.updateMatrixWorld()
+    ends.forEach((end, i) => {
+      const el = els[i] as HTMLElement | undefined
+      if (!el) return
+      point.copy(end).project(camera)
+      const [x, y] = [((point.x + 1) / 2) * size.width, ((1 - point.y) / 2) * size.height]
+      el.style.transform = `translate(${Math.round(x - 7)}px, ${Math.round(y - 7)}px)`
+      el.style.visibility = point.z > 1 || point.z < -1 ? 'hidden' : 'visible'
+    })
+  })
+  return null
+}
+
 /** Interactive 3D view of the wireframe: orbit (drag), zoom (wheel), pick (click; Ctrl+click
  *  to pick several), hover a column for its mark, section, height and levels. */
 export default function Wireframe3D({
@@ -485,6 +515,7 @@ export default function Wireframe3D({
   grids,
   showGrids = true,
   colours,
+  onMoveEnd,
 }: Wireframe3DProps) {
   const items = useMemo(() => placed(elements), [elements])
   // Only which element is hovered is state: the pointer moves the tooltip directly, so a move
@@ -516,7 +547,71 @@ export default function Wireframe3D({
   const size = box.getSize(new THREE.Vector3())
   const grid = Math.max(size.x, size.y, 10_000) * 1.2
   const centre = box.getCenter(new THREE.Vector3())
-  const picked = useMemo(() => items.filter((p) => p.e.id === selectedId || marked?.has(p.e.id)), [items, selectedId, marked])
+  // Team, 10 Dec 2026: drag an end of the selected beam, as on the drawing. On the 3D and Top
+  // views only: Front and Side look along the plan, where a drag can't say where in plan.
+  const selectedItem = items.find((p) => p.e.id === selectedId)
+  const movable = Boolean(onMoveEnd && selectedItem && canDragEnds(selectedItem.e) && (view === '3d' || view === 'top'))
+  const [drag, setDrag] = useState<{ which: 'start' | 'end'; snap: Snap; x: number; y: number } | null>(null)
+  const dragging = drag && movable ? drag : null
+  const shownSelected = useMemo(() => {
+    if (!selectedItem || !dragging) return selectedItem
+    const { start, end } = endsAfterMove(selectedItem.e, dragging.which, dragging.snap.point)
+    const [a, b] = [new THREE.Vector3(...start), new THREE.Vector3(...end)]
+    return { ...selectedItem, a, b, points: [a, b] }
+  }, [selectedItem, dragging])
+  const handleEnds = useMemo(() => (movable && shownSelected ? [shownSelected.a, shownSelected.b] : []), [movable, shownSelected])
+  const handles = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const cameraRef = useRef<THREE.Camera | null>(null)
+  const keepCamera = useCallback((camera: THREE.Camera) => {
+    cameraRef.current = camera
+  }, [])
+  // The point in plan under the pointer, on the level of the dragged end.
+  const planAt = (clientX: number, clientY: number, z: number): [number, number] | null => {
+    const camera = cameraRef.current
+    const box = viewportRef.current?.querySelector('canvas')?.getBoundingClientRect()
+    if (!camera || !box || !box.width) return null
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2(((clientX - box.left) / box.width) * 2 - 1, -((clientY - box.top) / box.height) * 2 + 1), camera)
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3())
+    return hit ? [hit.x, hit.y] : null
+  }
+  const handleProps = (which: 'start' | 'end') => ({
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 || !selectedItem) return
+      event.stopPropagation()
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      const p = which === 'start' ? selectedItem.a : selectedItem.b
+      const box = viewportRef.current!.getBoundingClientRect()
+      setDrag({ which, snap: { point: [p.x, p.y], label: null }, x: event.clientX - box.left, y: event.clientY - box.top })
+    },
+    onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (!dragging || dragging.which !== which || !selectedItem) return
+      const z = (which === 'start' ? selectedItem.a : selectedItem.b).z
+      const at = planAt(event.clientX, event.clientY, z)
+      const near = planAt(event.clientX + SNAP_PX, event.clientY, z)
+      if (!at) return
+      const tolerance = near ? Math.hypot(near[0] - at[0], near[1] - at[1]) : 0
+      const snap = event.altKey ? { point: at, label: null } : snapModelEnd(at, { grids: grids ?? [], elements, z, tolerance, exclude: selectedItem.e.id })
+      const box = viewportRef.current!.getBoundingClientRect()
+      setDrag({ ...dragging, snap, x: event.clientX - box.left, y: event.clientY - box.top })
+    },
+    onPointerUp: () => {
+      if (!dragging || !selectedItem) return
+      setDrag(null)
+      const p = which === 'start' ? selectedItem.a : selectedItem.b
+      const [x, y] = dragging.snap.point
+      if (Math.hypot(x - p.x, y - p.y) < 1) return // a click, not a move (mm)
+      onMoveEnd!(selectedItem.e, endsAfterMove(selectedItem.e, which, dragging.snap.point))
+    },
+  })
+  const dragText = dragging && shownSelected
+    ? [dragging.snap.label ?? 'Free', signedFeetInchesSixteenths(shownSelected.a.distanceTo(shownSelected.b).toFixed(1))].join(' · ')
+    : null
+  const picked = useMemo(
+    () => items.filter((p) => p.e.id === selectedId || marked?.has(p.e.id)).map((p) => (p.e.id === selectedId && shownSelected ? shownSelected : p)),
+    [items, selectedId, marked, shownSelected],
+  )
   const hovered = hoverId ? items.find((p) => p.e.id === hoverId) : undefined
   const dimensioned = useMemo(() => {
     const shown = items.filter(
@@ -535,7 +630,7 @@ export default function Wireframe3D({
   }
 
   return (
-    <div className="wf3d__viewport">
+    <div className="wf3d__viewport" ref={viewportRef}>
       <Canvas
         className="wf3d__canvas"
         // Drawn only when something changes (camera moves, scene objects added, removed or
@@ -564,7 +659,28 @@ export default function Wireframe3D({
         {hovered && !picked.includes(hovered) && <Selected3D p={hovered} tone="hover" />}
         {dimensioned.length > 0 && <ColumnDimensions items={dimensioned} reach={size.length()} />}
         <HeightTags items={dimensioned} reach={size.length()} overlay={overlay} />
+        {movable && <EndHandles ends={handleEnds} handles={handles} onCamera={keepCamera} />}
       </Canvas>
+      {movable && (
+        <div className="wf3d__handles" ref={handles}>
+          {(['start', 'end'] as const).map((which) => (
+            <button
+              key={which}
+              type="button"
+              className="wf3d__handle"
+              data-end={which}
+              aria-label={`Drag the ${which} of the beam`}
+              style={{ visibility: 'hidden' }}
+              {...handleProps(which)}
+            />
+          ))}
+        </div>
+      )}
+      {dragText && (
+        <div className="wf3d__snap" style={{ transform: `translate(${dragging!.x + 14}px, ${dragging!.y - 28}px)` }}>
+          {dragText}
+        </div>
+      )}
       <div className="wf3d__tags" ref={overlay}>
         {dimensioned.map((p) => (
           <button

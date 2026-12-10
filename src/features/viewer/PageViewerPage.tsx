@@ -22,9 +22,9 @@ import {
 import { GridDialog } from './GridDialog'
 import { GridFileDialog } from './GridFileDialog'
 import { BLANK_GRID_FORM, initialForm, slopeBetween, type GridForm } from './gridForm'
-import { listPageIssues, listPageMembers } from '../../api/members'
+import { editMember, listPageIssues, listPageMembers } from '../../api/members'
 import { getProject } from '../../api/projects'
-import type { ColumnSymbol, DrawingPageListItem, GridLine } from '../../api/types'
+import type { ColumnSymbol, DrawingPageListItem, ExtractedMember, GridLine, RunChangeMember } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
@@ -44,6 +44,7 @@ import { AddMemberForm } from '../review/AddMemberForm'
 import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
 import { ReviewBar } from '../review/ReviewBar'
+import { RunChanges } from '../review/RunChanges'
 import { useMemberCache } from '../review/useMemberCache'
 import { invalidateGridOutputs } from '../wireframe/gridQueries'
 import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStage'
@@ -165,6 +166,19 @@ export function PageViewerPage() {
   // The grid pressed in the Grids tab: marked on the drawing, which zooms to it. Tied to its page.
   const [shownGrid, setShownGrid] = useState<{ pageId: string; label: string } | null>(null)
   const [gridZoom, setGridZoom] = useState<ZoomRequest | null>(null)
+  // A member of the previous run pressed in "Changes since the last run": where it was.
+  const [oldShown, setOldShown] = useState<{ pageId: string; point: [number, number]; label: string; zoom: ZoomRequest } | null>(null)
+  const showOld = useCallback((m: RunChangeMember, label: string) => {
+    const points = [...(m.geometry ?? []), ...(m.label_bbox ? [m.label_bbox.slice(0, 2), m.label_bbox.slice(2, 4)] : [])] as number[][]
+    if (!points.length) return
+    const xs = points.map((p) => p[0]!)
+    const ys = points.map((p) => p[1]!)
+    const box: [number, number, number, number] = [Math.min(...xs) - 150, Math.min(...ys) - 150, Math.max(...xs) + 150, Math.max(...ys) + 150]
+    const point: [number, number] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+    setSelectedId(null)
+    setOldShown((o) => ({ pageId, point, label, zoom: { box, nonce: (o?.zoom.nonce ?? 0) + 1 } }))
+  }, [pageId])
+  const oldHere = oldShown && oldShown.pageId === pageId ? oldShown : null
   // The page's grids before each change (Undo) and after each undo (Redo): Ctrl+Z / Ctrl+Y.
   const [gridHistory, setGridHistory] = useState<{ pageId: string; undo: PageGridEdits[]; redo: PageGridEdits[] }>({
     pageId: '',
@@ -308,6 +322,16 @@ export function PageViewerPage() {
     void queryClient.invalidateQueries({ queryKey: ['drawing-page'] })
     void refetchMembers()
   }
+  // Team, 10 Dec 2026: a member end dragged on the drawing; the length follows at the page's scale.
+  const moveEnd = useMutation({
+    mutationFn: ({ member, geometry }: { member: ExtractedMember; geometry: number[][] }) =>
+      editMember(member.id, member.version, { geometry }, 'End moved on the drawing'),
+    onSuccess: (member) => {
+      cache.replace(member)
+      notify.success('End moved', member.length_display ? `Length now ${member.length_display}` : undefined)
+    },
+    onError: () => void refetchMembers(),
+  })
   const columnRemoval = useMutation({
     mutationFn: async ({ points, undo }: { points: [number, number][]; undo: boolean }) => {
       for (const point of points) await removeColumn(pageId, point, undo)
@@ -808,6 +832,17 @@ export function PageViewerPage() {
                 <ColourFilter counts={colourCountsShown} active={activeColour} onPick={setColourFilter} onNext={showNextOfColour} />
               )}
               {current.current_run && (
+                <RunChanges
+                  pageId={pageId}
+                  runId={current.current_run.id}
+                  onShow={(id) => {
+                    setOldShown(null)
+                    selectFromList(id)
+                  }}
+                  onShowOld={showOld}
+                />
+              )}
+              {current.current_run && (
                 <ReviewBar projectId={projectId} page={current} members={allMembers} canEdit={canRun} onChanged={() => void cache.refetch()} />
               )}
               {adding && (
@@ -959,6 +994,8 @@ export function PageViewerPage() {
           }
           selectedId={selectedId}
           hoveredId={hoveredId}
+          onMoveEnd={canRun && !reviewLocked ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
+          scaleRatio={detailRun?.scale_ratio}
           focus={focus}
           onSelect={selectFromDrawing}
           onHover={setHoveredId}
@@ -991,7 +1028,7 @@ export function PageViewerPage() {
           dimensionLines={detailRun?.dimension_lines}
           showGrids={showGrids}
           highlightGrid={shownLabel}
-          zoomTo={shownGrid?.pageId === pageId ? gridZoom : null}
+          zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
           showDimensionLines={showDimensionLines}
           onPlace={place}
           boxing={findingSimilar || drawingArea || boxRemoving}
@@ -1038,7 +1075,9 @@ export function PageViewerPage() {
           onCancelPlace={cancelPlace}
           highlightLine={penLine}
           marker={
-            pickedReference || current.reference_point
+            oldHere
+              ? { point: oldHere.point, label: oldHere.label }
+              : pickedReference || current.reference_point
               ? {
                   point: (pickedReference ?? current.reference_point) as [number, number],
                   label: (pickedReference ? pickedLabel : null) || current.reference_label || 'Reference',

@@ -92,6 +92,9 @@ export type ExtractionIssue = Schemas['ExtractionIssue']
 
 export type ReviewStatus = Schemas['ReviewStatusEnum']
 export type MemberRevision = Schemas['MemberRevision']
+/** What running a page again changed, and the fixes it kept (team, 10 Dec 2026). */
+export type RunChanges = Schemas['RunChanges']
+export type RunChangeMember = Schemas['RunChangeMember']
 
 export type MatchStatus = Schemas['MatchStatusEnum']
 export type SectionDataset = Schemas['SectionDataset']

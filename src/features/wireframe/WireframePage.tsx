@@ -7,6 +7,7 @@ import { getProject } from '../../api/projects'
 import type { Wireframe, WireframeElement } from '../../api/types'
 import {
   copyWireframe,
+  editElement,
   generateWireframe,
   getProjectTekla,
   getSchedulerColumns,
@@ -16,6 +17,7 @@ import {
   markWireframeReviewed,
 } from '../../api/wireframe'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
+import { notify } from '../../components/feedback/toastStore'
 import { BackLink } from '../../components/ui/BackLink'
 import { Button } from '../../components/ui/Button'
 import { Pager } from '../../components/ui/Pager'
@@ -27,6 +29,7 @@ import type { StatusTone } from '../../components/ui/StatusIcon'
 import { useScrollToHash } from '../../lib/useScrollToHash'
 import { signedFeetInches } from '../abm/format'
 import { projectCan } from '../projects/useProjectPermissions'
+import { canDragEnds } from './dragEnd'
 import { AddElementForm, ElementPanel } from './ElementPanel'
 import { EMPTY_HISTORY, record, step, valuesOf, type History } from './elementHistory'
 import { describeColumn } from '../viewer/columnSymbols'
@@ -375,6 +378,19 @@ function RevisionSection({
       refresh()
     },
   })
+  // Team, 10 Dec 2026: a beam end dragged in the 3D view; Undo takes it back.
+  const moveEnd = useMutation({
+    mutationFn: ({ element, ends }: { element: WireframeElement; ends: { start: [number, number, number]; end: [number, number, number] } }) =>
+      editElement(element.id, element.version, { ...ends, reason: 'End moved in the 3D view' }),
+    onSuccess: (updated, { element }) => {
+      setHistory((h) => record(h, { kind: 'edit', id: updated.id, before: valuesOf(element), after: valuesOf(updated) }, updated.version))
+      queryClient.setQueryData<WireframeElement[]>(['wireframe', current.id, 'elements'], (list) => list?.map((e) => (e.id === updated.id ? updated : e)))
+      setPanelNonce((n) => n + 1) // the panel shows the new ends
+      refresh()
+      notify.success('End moved', updated.length_display ? `Length now ${updated.length_display}` : undefined)
+    },
+    onError: () => refresh(),
+  })
   const undo = () => history.past.length && !undoRedo.isPending && undoRedo.mutate(true)
   const redo = () => history.future.length && !undoRedo.isPending && undoRedo.mutate(false)
   const copy = useMutation({
@@ -581,6 +597,7 @@ function RevisionSection({
                       grids={current.grids}
                       showGrids={showGrids}
                       colours={teklaColours}
+                      onMoveEnd={editable ? (element, ends) => moveEnd.mutate({ element, ends }) : undefined}
                     />
                   </Suspense>
                 ) : (
@@ -634,6 +651,14 @@ function RevisionSection({
               </ul>
               <p className="muted wf3d__help">
                 Drag to rotate or move (the switch above) · right-drag does the other · wheel to zoom · click an element to select it (Ctrl+click to pick several).
+                {webgl && editable && selected && canDragEnds(selected) && (
+                  <strong className="wf3d__drag-hint">
+                    {' '}
+                    {view.id === '3d' || view.id === 'top'
+                      ? 'Drag a purple end of the beam to move it: it snaps to grid crossings, beams at its level and grid lines. Hold Alt to place it freely.'
+                      : 'To drag the beam’s ends, switch to the 3D or Top view.'}
+                  </strong>
+                )}
                 {!webgl && (
                   <>
                     {' '}

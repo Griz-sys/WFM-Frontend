@@ -72,7 +72,7 @@ export function usePageRun(page: DrawingPageListItem, canRun: boolean) {
     <ConfirmDialog
       open={discardWarning !== null}
       title="This page has review work"
-      confirmLabel="Run again and replace review"
+      confirmLabel="Run again, keeping fixes"
       tone="danger"
       pending={mutation.isPending}
       onConfirm={() => mutation.mutate(true)}

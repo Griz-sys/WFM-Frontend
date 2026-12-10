@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { DrawingPage, ExtractedMember, ExtractionIssue, MemberRevision, ReviewStatus } from './types'
+import type { DrawingPage, ExtractedMember, ExtractionIssue, MemberRevision, ReviewStatus, RunChanges } from './types'
 
 export async function listPageMembers(pageId: string): Promise<ExtractedMember[]> {
   const { data } = await apiClient.get<ExtractedMember[]>(`/api/v1/drawing-pages/${pageId}/members/`)
@@ -27,6 +27,8 @@ export interface MemberChanges {
   studs?: string
   /** Camber in inches: 3/4", 1 1/2", 0.75. Blank clears it. */
   camber?: string
+  /** The member's line moved on the drawing, [[x, y], [x, y]] in PDF points: the length follows. */
+  geometry?: number[][]
 }
 
 export async function editMember(id: string, version: number, changes: MemberChanges, reason = '') {
@@ -54,6 +56,11 @@ export async function reviewMembers(
 
 export async function restoreMember(id: string, version: number) {
   const { data } = await apiClient.post<ExtractedMember>(`/api/v1/members/${id}/restore/`, { version })
+  return data
+}
+
+export async function getRunChanges(pageId: string): Promise<RunChanges> {
+  const { data } = await apiClient.get<RunChanges>(`/api/v1/drawing-pages/${pageId}/run-changes/`)
   return data
 }
 

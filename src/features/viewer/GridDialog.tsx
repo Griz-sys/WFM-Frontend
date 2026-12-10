@@ -254,7 +254,7 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
       <ConfirmDialog
         open={reviewWarning !== null}
         title="This page has review work"
-        confirmLabel="Run again and replace review"
+        confirmLabel="Run again, keeping fixes"
         tone="danger"
         pending={save.isPending}
         onConfirm={() => save.mutate({ action: save.variables?.action ?? action, discardReview: true })}

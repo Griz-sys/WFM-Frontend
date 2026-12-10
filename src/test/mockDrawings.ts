@@ -35,6 +35,8 @@ let runOutcomes: Record<number, RunOutcome> = {}
 let sheetsRead: Record<number, { kind: string; number?: string; title?: string }> = {}
 let jobCounter = 0
 const runMembers: Record<string, unknown[]> = {}
+// What the last re-run of a page changed (GET run-changes), by page id.
+const runChangeLog: Record<string, unknown> = {}
 const runIssues: Record<string, unknown[]> = {}
 
 function member(pageId: string, runId: string, designation: string, profile: string, sequence: number, extra: string[] = []) {
@@ -791,6 +793,7 @@ export const mockDrawings = {
     batches.find((b) => b.id === batchId)!.assignees = emails.map((e) => mockBackend.userByEmail(e).id)
   },
   reset() {
+    for (const k of Object.keys(runChangeLog)) delete runChangeLog[k]
     sets = []
     outdatedPages = []
     batches = []
@@ -1171,7 +1174,7 @@ export const drawingHandlers = [
       const page = pages.find((p) => p.id === body.page)
       if (!page) return err(404, 'not_found', 'Page not found.')
       if (reviewed(page) && !body.discard_review) {
-        return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again replaces the extracted members and their review decisions.')
+        return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again keeps their fixes and decisions on the same members, and shows what changed afterwards.')
       }
       page.scale = scale
       rerun(page, 'page', scale || project.scale || '')
@@ -1555,7 +1558,7 @@ export const drawingHandlers = [
     const body = (await request.json()) as { area: [number, number, number, number] | null; discard_review?: boolean }
     const list = (runMembers[page.id] ?? []) as MockMember[]
     if (list.some((m) => m.review_status !== 'unreviewed' && !m.warnings.includes('outside_area')) && !body.discard_review) {
-      return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again replaces the extracted members and their review decisions.')
+      return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again keeps their fixes and decisions on the same members, and shows what changed afterwards.')
     }
     page.area = body.area
     for (const m of list) {
@@ -1576,7 +1579,7 @@ export const drawingHandlers = [
     const body = (await request.json().catch(() => ({}))) as { discard_review?: boolean }
     const reviewed = ((runMembers[page.id] ?? []) as MockMember[]).some((m) => m.review_status !== 'unreviewed' || m.is_corrected)
     if (reviewed && !body.discard_review) {
-      return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again replaces the extracted members and their review decisions.')
+      return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again keeps their fixes and decisions on the same members, and shows what changed afterwards.')
     }
     const outcome = runOutcomes[page.page_number] ?? 'completed'
     const attempt = ++jobCounter
@@ -1666,6 +1669,8 @@ export const drawingHandlers = [
           : [{ label: 'DIM-X1', x1: 123, y1: 40, x2: 123, y2: 620, from_line: '1', text: "3'-0\"", offset_mm: -914.4, exact_mm: null }],
       created_at: new Date().toISOString(),
     }
+    const previous = ((runMembers[page.id] ?? []) as MockMember[]).filter((m) => m.origin === 'automated')
+    const previousRun = page.current_run as { id: string; engine_version: string; created_at: string } | null
     runMembers[page.id] =
       outcome === 'needs_review'
         ? []
@@ -1688,6 +1693,33 @@ export const drawingHandlers = [
             member(page.id, run.id, 'HSS6X6X1/4', 'HSS', 2, ['unsupported_profile']),
           ]
     for (const m of runMembers[page.id] as MockMember[]) weigh(m)
+    // People's fixes carried to the member at the same label (team, 10 Dec 2026).
+    if (previousRun) {
+      const now = runMembers[page.id] as MockMember[]
+      const at = (m: MockMember) => JSON.stringify(m.label_bbox)
+      const brief = (m: MockMember) => ({ id: m.id, designation: m.designation, member_type: m.member_type, length_display: m.length_display, label_bbox: m.label_bbox, geometry: m.geometry, review_status: m.review_status })
+      const carried: unknown[] = []
+      const notCarried: unknown[] = []
+      for (const old of previous.filter((m) => m.review_status !== 'unreviewed' || m.is_corrected)) {
+        const target = now.find((m) => at(m) === at(old))
+        if (!target) {
+          notCarried.push(brief(old))
+          continue
+        }
+        const fields = old.designation !== target.designation ? ['designation'] : []
+        Object.assign(target, { designation: old.designation, review_status: old.review_status, is_corrected: old.is_corrected })
+        carried.push({ member: brief(target), fields: old.review_status !== 'unreviewed' ? [...fields, 'review_status'] : fields })
+      }
+      const matched = new Set(previous.map(at))
+      runChangeLog[page.id] = {
+        previous_run: { id: previousRun.id, engine_version: previousRun.engine_version, created_at: previousRun.created_at },
+        new: now.filter((m) => m.origin === 'automated' && !matched.has(at(m))).map(brief),
+        gone: previous.filter((m) => !now.some((n) => at(n) === at(m))).map(brief),
+        changed: [],
+        carried,
+        not_carried: notCarried,
+      }
+    }
     runIssues[page.id] =
       outcome === 'needs_review'
         ? [{ id: crypto.randomUUID(), code: 'scanned_page', severity: 'warning', message: 'This page appears to be a scanned image rather than a CAD drawing.', bbox: null, member: null, run: run.id }]
@@ -1703,6 +1735,9 @@ export const drawingHandlers = [
   }),
 
   http.get('*/api/v1/drawing-pages/:id/members/', ({ params }) => HttpResponse.json(runMembers[params.id as string] ?? [])),
+  http.get('*/api/v1/drawing-pages/:id/run-changes/', ({ params }) =>
+    HttpResponse.json(runChangeLog[params.id as string] ?? { previous_run: null, new: [], gone: [], changed: [], carried: [], not_carried: [] }),
+  ),
 
   http.post('*/api/v1/drawing-pages/:id/members/', async ({ params, request }) => {
     const page = pageById(params.id as string)!
@@ -1735,7 +1770,7 @@ export const drawingHandlers = [
     const found = findMember(params.id as string)!
     const m = found.member
     if (!['processed', 'added'].includes(pageById(found.pageId)!.status)) return err(409, 'page_review_complete', 'This page’s review is complete. Reopen the review to make changes.')
-    const body = (await request.json()) as { version: number; designation?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
+    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
     if (body.version !== m.version) return err(409, 'stale_version', 'This member was changed by someone else. Reload to see the latest values.')
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
@@ -1769,6 +1804,17 @@ export const drawingHandlers = [
       m.camber_display = typed ? `${typed}"` : ''
       m.camber_mm = typed ? 'set' : null
       after.camber_mm = m.camber_mm
+    }
+    if (body.geometry !== undefined) {
+      // A moved end: the length follows at the mock pages' 1/8" = 1'-0".
+      before.geometry = m.geometry
+      m.geometry = body.geometry as never
+      const [[ax, ay], [bx, by]] = body.geometry as [[number, number], [number, number]]
+      const length = Math.round((Math.hypot(bx - ax, by - ay) / 72) * 96 * 254) / 10
+      ;(m as { length_mm: unknown }).length_mm = length.toFixed(1)
+      m.length_display = display(length)
+      m.warnings = m.warnings.filter((w) => w !== 'length_not_determined')
+      after.geometry = m.geometry
     }
     if (body.member_type !== undefined) {
       before.member_type = m.member_type

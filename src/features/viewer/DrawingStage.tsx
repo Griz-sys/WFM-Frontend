@@ -58,6 +58,10 @@ interface DrawingStageProps {
   /** Tekla checking colours by member id (the "Tekla colours" switch), or none. */
   teklaColours?: Map<string, TeklaColour> | null
   selectedId: string | null
+  /** Given: the selected member's ends can be dragged on the drawing (snapping to grids). */
+  onMoveEnd?: (member: ExtractedMember, geometry: number[][]) => void
+  /** The page's scale (real ÷ drawing), for the length shown while an end is dragged. */
+  scaleRatio?: number | null
   hoveredId: string | null
   focus: FocusRequest | null
   onSelect: (id: string | null) => void
@@ -133,6 +137,9 @@ export function DrawingStage(props: DrawingStageProps) {
 
   const [displayW, displayH] = rotation === 90 || rotation === 270 ? [heightPt, widthPt] : [widthPt, heightPt]
   const gridsShown = (props.showGrids && props.grids) || []
+  // The selected member's ends can be dragged (as MemberOverlay offers them): say so.
+  const selectedMember = members.find((m) => m.id === props.selectedId)
+  const movableSelected = Boolean(selectedMember && selectedMember.geometry.length === 2 && selectedMember.member_type !== 'column')
   const dimensionLinesShown = (props.showDimensionLines && props.dimensionLines) || []
 
   const fitZoom = useCallback(
@@ -401,6 +408,11 @@ export function DrawingStage(props: DrawingStageProps) {
         onClick={() => props.onSelect(null)}
         data-placing={placing || undefined}
       >
+        {!placing && showLabels && props.onMoveEnd && movableSelected && (
+          <p className="stage__hint" role="status">
+            Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Alt to place it freely.
+          </p>
+        )}
         {placing && (
           <p className="stage__placing" role="status">
             {props.placingHint ?? 'Click the drawing where the member is'} · Esc to cancel
@@ -456,6 +468,9 @@ export function DrawingStage(props: DrawingStageProps) {
                 onSelect={props.onSelect}
                 onHover={props.onHover}
                 colours={props.teklaColours}
+                onMoveEnd={placing ? undefined : props.onMoveEnd}
+                grids={props.grids ?? undefined}
+                scaleRatio={props.scaleRatio}
               />
             )}
             {showLabels && props.columns && props.columns.length > 0 && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (

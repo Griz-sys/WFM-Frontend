@@ -112,7 +112,7 @@ export function GridFileDialog({ page, onSaved, onClose }: GridFileDialogProps) 
       <ConfirmDialog
         open={reviewWarning !== null}
         title="This page has review work"
-        confirmLabel="Run again and replace review"
+        confirmLabel="Run again, keeping fixes"
         tone="danger"
         pending={apply.isPending}
         error={reviewWarning && apply.error && toApiError(apply.error).code !== 'review_in_progress' ? toApiError(apply.error).message : null}

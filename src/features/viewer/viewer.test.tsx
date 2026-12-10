@@ -39,6 +39,7 @@ vi.mock('./PdfPageCanvas', async () => {
           height: 1684 * zoom,
           convertToViewportRectangle: ([l, b, r, t]: number[]) => [l! * zoom, (1684 - b!) * zoom, r! * zoom, (1684 - t!) * zoom],
           convertToViewportPoint: (x: number, y: number) => [x * zoom, (1684 - y) * zoom],
+          convertToPdfPoint: (x: number, y: number) => [x / zoom, 1684 - y / zoom],
         })
       }, [zoom, onViewport])
       return (
@@ -363,6 +364,24 @@ describe('Page workspace', () => {
     expect(screen.getByRole('button', { name: 'W12X26, member 2. Show on drawing' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it("moves a member's end by dragging it, snapping to the grid (team, 10 Dec 2026)", async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
+    expect(screen.getByText(/Drag a purple end to move it/)).toBeInTheDocument()
+    const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
+    const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+    // From (450, 95) to near (305, 99): it lands on grid A, at (305, 95).
+    fireEvent.pointerDown(end, { button: 0, clientX: 450 * zoom, clientY: (1684 - 95) * zoom })
+    fireEvent.pointerMove(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    // Where it lands, and the length there: 155 pt at 1/8" = 1'-0" (the mock run's scale).
+    expect(container.querySelector('.member-span__snap')).toHaveTextContent(`On grid A · 17'-2 11/16"`)
+    fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
+    await waitFor(() => expect(container.querySelector('.member-span line')!.getAttribute('x2')).toBe(String(305 * zoom)))
+  })
+
   it('filters by section type and can hide the outlines', async () => {
     const { container } = await openViewer()
     const table = await runPlan()
@@ -510,7 +529,7 @@ describe('Page workspace', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and run again' }))
     const confirm = await screen.findByRole('dialog', { name: 'This page has review work' })
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Run again and replace review' }))
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Run again, keeping fixes' }))
     await waitFor(() => expect(mockDrawings.sets[0]!.pages.find((p) => p.id === page.id)!.scale).toBe('1/8" = 1\'-0"'))
   })
 

@@ -241,7 +241,7 @@ function ChangeScaleDialog({
       <ConfirmDialog
         open={discardWarning !== null}
         title="This page has review work"
-        confirmLabel="Run again and replace review"
+        confirmLabel="Run again, keeping fixes"
         tone="danger"
         pending={save.isPending}
         onConfirm={() => save.mutate({ scale: scale.trim(), scope, discardReview: true })}
@@ -268,7 +268,7 @@ function ClearPageScale({ project, page }: { project: Project; page: DrawingPage
       <ConfirmDialog
         open={discardWarning !== null}
         title="This page has review work"
-        confirmLabel="Run again and replace review"
+        confirmLabel="Run again, keeping fixes"
         tone="danger"
         pending={save.isPending}
         onConfirm={() => save.mutate({ scale: '', scope: 'page', discardReview: true })}

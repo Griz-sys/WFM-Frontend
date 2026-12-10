@@ -54,7 +54,9 @@ const ACTION_LABELS: Record<string, string> = {
 }
 
 function describe(values: Record<string, unknown>): string {
+  // A moved line (its ends dragged on the drawing) is said, not listed as page points.
   return Object.entries(values)
+    .filter(([k]) => k !== 'geometry')
     .map(([k, v]) => `${k.replace('_mm', '').replace('_', ' ')}: ${v ?? '—'}`)
     .join(', ')
 }
@@ -299,8 +301,9 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
               <time dateTime={rev.created_at}>{new Date(rev.created_at).toLocaleString()}</time>
               {Object.keys(rev.after).length > 0 && (
                 <div className="muted">
-                  {Object.keys(rev.before).length > 0 && <>{describe(rev.before)} → </>}
+                  {describe(rev.before) && <>{describe(rev.before)} → </>}
                   {describe(rev.after)}
+                  {'geometry' in rev.after && rev.action === 'edited' && <> · ends moved on the drawing</>}
                 </div>
               )}
               {rev.reason && <div>“{rev.reason}”</div>}

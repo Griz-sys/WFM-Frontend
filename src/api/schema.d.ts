@@ -559,6 +559,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drawing-pages/{id}/run-changes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What running the page again changed, and which of people's fixes were kept. */
+        get: operations["drawing_pages_run_changes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drawing-pages/{id}/run-plan/": {
         parameters: {
             query?: never;
@@ -3522,9 +3539,10 @@ export interface components {
          *     * `edited` - Corrected
          *     * `reviewed` - Review status changed
          *     * `restored` - Original values restored
+         *     * `carried` - Carried from the previous run
          * @enum {string}
          */
-        MemberRevisionActionEnum: "created" | "edited" | "reviewed" | "restored";
+        MemberRevisionActionEnum: "created" | "edited" | "reviewed" | "restored" | "carried";
         Membership: {
             /** Format: uuid */
             readonly id: string;
@@ -3993,6 +4011,8 @@ export interface components {
             studs?: string;
             /** @description Camber in inches: 3/4", 1 1/2", 0.75 */
             camber?: string | null;
+            /** @description The member's line moved on the drawing: [[x, y], [x, y]] in PDF points. Its length follows at the page's scale unless a length is given too. */
+            geometry?: number[][];
             /** @default  */
             reason: string;
         };
@@ -4051,6 +4071,13 @@ export interface components {
             width?: number | null;
             /** @description #rrggbb */
             colour?: string;
+        };
+        PreviousRun: {
+            /** Format: uuid */
+            id: string;
+            engine_version: string;
+            /** Format: date-time */
+            created_at: string;
         };
         ProcessingJob: {
             /** Format: uuid */
@@ -4426,6 +4453,42 @@ export interface components {
          * @enum {string}
          */
         RotationEnum: "F" | "T" | "B" | "BL";
+        RunCarried: {
+            member: components["schemas"]["RunChangeMember"];
+            /** @description The person's values written onto it */
+            fields: string[];
+        };
+        RunChangeMember: {
+            /** Format: uuid */
+            id: string;
+            designation: string;
+            member_type: string;
+            length_display: string;
+            label_bbox: number[] | null;
+            geometry: number[][];
+            review_status: string;
+        };
+        RunChanged: {
+            member: components["schemas"]["RunChangeMember"];
+            /** @description What the previous run read there */
+            before: components["schemas"]["RunReading"];
+            /** @description What this run reads there */
+            after: components["schemas"]["RunReading"];
+        };
+        /** @description The page's latest run against the one before it (team, 10 Dec 2026). */
+        RunChanges: {
+            previous_run: components["schemas"]["PreviousRun"] | null;
+            /** @description Found now, not before */
+            new: components["schemas"]["RunChangeMember"][];
+            /** @description Found before, not now */
+            gone: components["schemas"]["RunChangeMember"][];
+            /** @description The same member read differently */
+            changed: components["schemas"]["RunChanged"][];
+            /** @description People's fixes kept on this run */
+            carried: components["schemas"]["RunCarried"][];
+            /** @description Fixes on the previous run with no member here: check them */
+            not_carried: components["schemas"]["RunChangeMember"][];
+        };
         /**
          * @description A run as a drawing set's page list gives it (Step B, 27 Oct 2026): no overlay data and
          *     no summary, which the viewer takes from the page detail only
@@ -4461,6 +4524,12 @@ export interface components {
              * @default false
              */
             discard_review: boolean;
+        };
+        RunReading: {
+            designation: string;
+            length_display: string;
+            member_type: string;
+            quantity: number;
         };
         /**
          * @description * `active` - Current result
@@ -6312,6 +6381,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DrawingPage"];
+                };
+            };
+        };
+    };
+    drawing_pages_run_changes_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunChanges"];
                 };
             };
         };
