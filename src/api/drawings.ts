@@ -115,6 +115,12 @@ export async function nameSheet(pageId: string, name: string): Promise<DrawingPa
 }
 
 /** Hide pages of the project (or show them again with ``hidden: false``). */
+/** Remove pages from the project, softly, as a drawing set is removed (a lead). */
+export async function removePages(projectId: string, pageIds: string[]): Promise<{ removed: number }> {
+  const { data } = await apiClient.post<{ removed: number }>(`/api/v1/projects/${projectId}/pages/remove/`, { pages: pageIds })
+  return data
+}
+
 export async function hidePages(projectId: string, pageIds: string[], hidden: boolean): Promise<{ updated: number }> {
   const { data } = await apiClient.post<{ updated: number }>(`/api/v1/projects/${projectId}/pages/hide/`, {
     pages: pageIds,

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { addPageToProject, removePageFromProject } from '../../api/abm'
+import { addPageToProject, removePageFromProject, type MemberKinds } from '../../api/abm'
 
 import { toApiError } from '../../api/errors'
 import { acceptAllOpen, markPageReviewed, reopenPageReview } from '../../api/members'
@@ -10,6 +10,7 @@ import type { DrawingPageListItem, ExtractedMember } from '../../api/types'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { KindsMenu } from '../abm/AbmTekla'
 import { OPEN_STATUSES } from './reviewStatus'
 
 interface ReviewBarProps {
@@ -61,10 +62,20 @@ export function ReviewBar({ projectId, page, members, canEdit, onChanged }: Revi
   })
 
   const addToProject = useMutation({
-    mutationFn: () => addPageToProject(page.id),
-    meta: { successMessage: `Page ${page.page_number} added to the project` },
+    mutationFn: (kinds: MemberKinds) => addPageToProject(page.id, kinds),
+    meta: { successMessage: `Page ${page.page_number} added to the ABM` },
     onSuccess: refreshPage,
   })
+  // No review needed first (team, 10 Dec 2026); an added page can take the kind it lacks.
+  const addMenu = (
+    <KindsMenu
+      label="Add to ABM"
+      busyLabel="Adding…"
+      busy={addToProject.isPending}
+      variant={reviewed ? 'primary' : 'secondary'}
+      onPick={(kinds) => addToProject.mutate(kinds)}
+    />
+  )
   const remove = useMutation({
     mutationFn: () => removePageFromProject(page.id),
     meta: { successMessage: `Page ${page.page_number} removed from the project` },
@@ -111,6 +122,7 @@ export function ReviewBar({ projectId, page, members, canEdit, onChanged }: Revi
           >
             Mark reviewed
           </Button>
+          {addMenu}
         </div>
       )}
       {reviewed && (
@@ -118,9 +130,7 @@ export function ReviewBar({ projectId, page, members, canEdit, onChanged }: Revi
           <p className="review-bar__done">✓ Page review complete.</p>
           {canEdit && (
             <div className="button-row button-row--tight">
-              <Button variant="primary" loading={addToProject.isPending} onClick={() => addToProject.mutate()}>
-                Add to project
-              </Button>
+              {addMenu}
               <Button onClick={() => reopen.mutate()} loading={reopen.isPending}>
                 Reopen review
               </Button>
@@ -140,6 +150,7 @@ export function ReviewBar({ projectId, page, members, canEdit, onChanged }: Revi
           </p>
           {canEdit && (
             <div className="button-row button-row--tight">
+              {!(page.abm_beams && page.abm_columns) && addMenu}
               <Button onClick={() => setConfirmRemove(true)}>Remove from project</Button>
             </div>
           )}

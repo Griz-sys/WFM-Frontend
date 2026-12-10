@@ -26,7 +26,7 @@ const KEEP = '__keep__'
 
 /** Accept, reject or edit the chosen members together (all of them, or none). */
 export function BulkReviewBar({ pageId, chosen, onSaved, onStale, onClear }: BulkReviewBarProps) {
-  const [dialog, setDialog] = useState<'reject' | 'edit' | null>(null)
+  const [dialog, setDialog] = useState<'edit' | null>(null)
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const count = chosen.length
   const noun = `${count} ${count === 1 ? 'member' : 'members'}`
@@ -58,63 +58,21 @@ export function BulkReviewBar({ pageId, chosen, onSaved, onStale, onClear }: Bul
     <div className="bulk-bar" role="group" aria-label="Chosen members">
       <strong>{noun} chosen</strong>
       <div className="button-row button-row--tight">
-        <Button loading={save.isPending && !dialog} onClick={() => save.mutate({ status: 'accepted' })}>
+        <Button loading={save.isPending && !dialog && save.variables?.status === 'accepted'} onClick={() => save.mutate({ status: 'accepted' })}>
           Accept
         </Button>
-        <Button onClick={() => setDialog('reject')}>Reject…</Button>
+        {/* No reason asked: typing one for every rejection took too long (team, 10 Dec 2026). */}
+        <Button loading={save.isPending && !dialog && save.variables?.status === 'rejected'} onClick={() => save.mutate({ status: 'rejected' })}>
+          Reject
+        </Button>
         <Button onClick={() => setDialog('edit')}>Edit…</Button>
         <Button onClick={onClear}>Clear</Button>
       </div>
       {!dialog && <FormAlert message={errors.form ?? errors.fields.members?.join(' ')} />}
-      {dialog === 'reject' && (
-        <RejectDialog noun={noun} pending={save.isPending} errors={errors} onReject={(reason) => save.mutate({ status: 'rejected', reason })} onClose={close} />
-      )}
       {dialog === 'edit' && (
         <EditDialog noun={noun} chosen={chosen} pending={save.isPending} errors={errors} onSave={(action) => save.mutate(action)} onClose={close} />
       )}
     </div>
-  )
-}
-
-function RejectDialog({
-  noun,
-  pending,
-  errors,
-  onReject,
-  onClose,
-}: {
-  noun: string
-  pending: boolean
-  errors: FormErrors
-  onReject: (reason: string) => void
-  onClose: () => void
-}) {
-  const [reason, setReason] = useState('')
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    onReject(reason.trim())
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={`Reject ${noun}?`}>
-      <FormAlert message={errors.form} />
-      <form onSubmit={submit} noValidate>
-        <TextField
-          label="Reason"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          error={errors.fields.reason}
-          maxLength={500}
-          hint="Kept on each member's history, e.g. duplicate tags or not steel."
-          autoFocus
-        />
-        <div className="button-row">
-          <Button type="submit" variant="danger" loading={pending}>
-            Reject {noun}
-          </Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </Dialog>
   )
 }
 

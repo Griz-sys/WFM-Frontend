@@ -641,3 +641,45 @@ describe('Slim page list (Step B)', () => {
     expect(within(screen.getByRole('tabpanel')).getByText('1,234')).toBeInTheDocument() // page 2's vector lines
   })
 })
+
+describe('Team feedback, 10 Dec 2026', () => {
+  it('pans the drawing without dragging away the picture of the page', async () => {
+    const { container } = await openViewer()
+    await waitFor(() => expect(container.querySelector('img.page-preview')).not.toBeNull())
+    for (const img of container.querySelectorAll('img.page-preview')) expect(img).toHaveAttribute('draggable', 'false')
+    // a drag started anywhere on the drawing is a pan, never the browser dragging an image
+    const scroll = container.querySelector('.stage__scroll')!
+    expect(fireEvent.dragStart(scroll)).toBe(false)
+  })
+
+  it('draws grids not yet confirmed boldly, and confirmed ones as before', async () => {
+    const { container } = await openViewer()
+    await runPlan()
+    await waitFor(() => expect(container.querySelector('.grid-overlay g[data-confirmed]')).not.toBeNull())
+    const of = (label: string) => [...container.querySelectorAll<SVGGElement>('.grid-overlay > g')].find((g) => g.textContent?.includes(label))!
+    // grid 1's spacing is printed on the sheet (19'-0" to grid 2); nothing confirms grid A
+    expect(of('1')).toHaveAttribute('data-confirmed', 'true')
+    expect(of('A')).toHaveAttribute('data-confirmed', 'false')
+  })
+
+  it('edits a grid by clicking its label as well as its line', async () => {
+    const { container } = await openViewer()
+    await runPlan()
+    await screen.findByRole('button', { name: 'Edit grid 1' })
+    const label = container.querySelector<SVGElement>('.grid-overlay [data-grid-label="1"]')!
+    await userEvent.click(label)
+    expect(await screen.findByRole('dialog', { name: 'Edit Grid Line' })).toBeInTheDocument()
+  })
+
+  it('runs the page from the drawing, also in the full drawing view', async () => {
+    await openViewer()
+    await userEvent.click(screen.getByRole('button', { name: 'Full drawing' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run Plan — this page' }))
+    expect(await screen.findByRole('button', { name: 'Run again — this page' })).toBeInTheDocument()
+  })
+
+  it('offers no run from the drawing to viewers', async () => {
+    await openViewer(1, 'viewer')
+    expect(screen.queryByRole('button', { name: /— this page$/ })).not.toBeInTheDocument()
+  })
+})

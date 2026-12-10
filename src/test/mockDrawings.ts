@@ -14,6 +14,8 @@ interface StoredSet {
   set: Mutable<DrawingSet>
   pages: DrawingPage[]
   sha: string
+  /** Pages a lead removed: gone from the list, still counted in the set's page_count. */
+  removed?: number
 }
 
 let sets: StoredSet[] = []
@@ -164,6 +166,16 @@ function applyGridEdits(page: Mutable<DrawingPage>) {
       return { label: rec.label, ...ends, angle: vertical ? 90 : 0, orientation: rec.orientation, drawn: true, bubbles: [], person: true }
     }),
   ]
+}
+
+/** As the server adds a page to the ABM: a run page, each kind on its own (10 Dec 2026). */
+function addToAbm(page: Mutable<DrawingPage>, kinds: string[]): boolean {
+  if (!['processed', 'reviewed', 'added'].includes(page.status)) return false
+  const added = page.status === 'added'
+  page.abm_beams = kinds.includes('beams') || (added && page.abm_beams)
+  page.abm_columns = kinds.includes('columns') || (added && page.abm_columns)
+  page.status = 'added'
+  return true
 }
 
 function pageById(id: string) {
@@ -733,7 +745,7 @@ function counts(s: StoredSet): DrawingSet {
   const failed = s.pages.filter((p) => p.thumbnail_status === 'failed').length
   const inAbm = s.pages.filter((p) => p.status === 'added').length
   const hidden = s.pages.filter((p) => p.hidden).length
-  return { ...s.set, pages_ready: ready, pages_failed: failed, pages_in_abm: inAbm, pages_hidden: hidden, can_retry: failed > 0 || s.set.status === 'failed' }
+  return { ...s.set, pages_ready: ready, pages_failed: failed, pages_in_abm: inAbm, pages_hidden: hidden, pages_removed: s.removed ?? 0, can_retry: failed > 0 || s.set.status === 'failed' }
 }
 
 function ingest(s: StoredSet) {
@@ -876,6 +888,7 @@ export async function acceptUpload(
       pages_failed: 0,
       pages_in_abm: 0,
       pages_hidden: 0,
+      pages_removed: 0,
       can_retry: false,
     } as DrawingSet,
     pages: Array.from({ length: pageCount }, (_, i) => ({
@@ -903,6 +916,10 @@ export async function acceptUpload(
       elevation_display: '',
       reference_point: null,
       reference_label: '',
+      abm_beams: true,
+      abm_columns: true,
+      tekla_beams_pushed_at: null,
+      tekla_columns_pushed_at: null,
     })) as DrawingPage[],
   }
   sets.push(stored)
@@ -1221,6 +1238,32 @@ export const drawingHandlers = [
     return HttpResponse.json({ updated: changed.length })
   }),
 
+  http.post('*/api/v1/projects/:id/pages/remove/', async ({ request }) => {
+    const { pages } = (await request.json()) as { pages: string[] }
+    let removed = 0
+    for (const s of sets) {
+      const before = s.pages.length
+      s.pages = s.pages.filter((p) => !pages.includes(p.id))
+      s.removed = (s.removed ?? 0) + before - s.pages.length
+      removed += before - s.pages.length
+    }
+    return HttpResponse.json({ removed })
+  }),
+  http.post('*/api/v1/projects/:id/pages/run-plan/', async ({ request }) => {
+    const { pages, run_again: again } = (await request.json()) as { pages: string[]; run_again?: boolean }
+    const states = again ? ['pending', 'failed', 'processed'] : ['pending', 'failed']
+    const result = { queued: [] as number[], running: [] as number[], skipped: [] as { page: number; reason: string }[] }
+    for (const page of sets.flatMap((s) => s.pages).filter((p) => pages.includes(p.id))) {
+      if (!states.includes(page.status)) continue
+      await fetch(new URL(`/api/v1/drawing-pages/${page.id}/run-plan/`, request.url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: request.headers.get('Authorization') ?? '' },
+        body: '{}',
+      })
+      result.queued.push(page.page_number)
+    }
+    return HttpResponse.json(result, { status: 202 })
+  }),
   http.post('*/api/v1/projects/:id/pages/kind/', async ({ request }) => {
     const { pages, kind } = (await request.json()) as { pages: string[]; kind: string }
     const changed = sets.flatMap((s) => s.pages).filter((p) => pages.includes(p.id) && p.sheet_kind !== kind)
@@ -1487,13 +1530,14 @@ export const drawingHandlers = [
     if (!page.current_run) return err(409, 'page_not_processed', 'Run the page first.')
     const grids_csv = mockGridsCsv(page)
     return HttpResponse.json({
+      pages: [page.id],
       file_stem: 'GA_p1',
       beams_csv: '',
       columns_csv: '',
       grids_csv,
-      payload: {},
+      payload: { grids: {}, beams: [{ profile: 'W12X26' }], columns: [{ profile: 'W10X33' }] },
       classes: {},
-      counts: { beams: 0, columns: 0, grids: Math.max(0, grids_csv.split('\n').length - 2), skipped: 0 },
+      counts: { beams: 1, columns: 1, grids: Math.max(0, grids_csv.split('\n').length - 2), skipped: 0 },
       skipped: [],
       elevation_assumed: false,
       reference_assumed: false,
@@ -1748,7 +1792,6 @@ export const drawingHandlers = [
     if (!['processed', 'added'].includes(pageById(found.pageId)!.status)) return err(409, 'page_review_complete', 'This page’s review is complete. Reopen the review to make changes.')
     const body = (await request.json()) as { version: number; status: string; reason?: string }
     if (body.version !== m.version) return err(409, 'stale_version', 'This member was changed by someone else.')
-    if (body.status === 'rejected' && !body.reason?.trim()) return err(400, 'validation_error', 'Some fields are invalid.', { reason: ['Say why this member is rejected.'] })
     const before = m.review_status
     ;(m as { review_status: string }).review_status = body.status
     revise(m, 'reviewed', { review_status: before }, { review_status: body.status }, body.reason)
@@ -1763,7 +1806,6 @@ export const drawingHandlers = [
     const chosen = body.members.map((ref) => list.find((m) => m.id === ref.id))
     if (chosen.some((m) => !m)) return err(400, 'validation_error', 'Some fields are invalid.', { members: ['Choose members of this page only.'] })
     if (body.members.some((ref, i) => chosen[i]!.version !== ref.version)) return err(409, 'stale_version', 'This member was changed by someone else. Reload to see the latest values.')
-    if (body.status === 'rejected' && !body.reason?.trim()) return err(400, 'validation_error', 'Some fields are invalid.', { reason: ['Say why this member is rejected.'] })
     const call = (method: string, path: string, payload: object) =>
       fetch(new URL(`/api/v1/members/${path}`, request.url), {
         method,
@@ -1820,11 +1862,44 @@ export const drawingHandlers = [
     page.status = 'processed'
     return HttpResponse.json(page)
   }),
-  http.post('*/api/v1/drawing-pages/:id/add-to-project/', ({ params }) => {
-    const page = pageById(params.id as string)!
-    if (page.status !== 'reviewed' && page.status !== 'added') return err(409, 'page_not_reviewed', 'Mark the page reviewed before adding it to the project.')
-    page.status = 'added'
+  http.post('*/api/v1/drawing-pages/:id/add-to-project/', async ({ params, request }) => {
+    const page = pageById(params.id as string)! as Mutable<DrawingPage>
+    const { kinds = ['beams', 'columns'] } = ((await request.json().catch(() => ({}))) ?? {}) as { kinds?: string[] }
+    if (!addToAbm(page, kinds)) return err(409, 'page_not_processed', 'Run the page before adding it to the ABM.')
     return HttpResponse.json(page)
+  }),
+  http.post('*/api/v1/projects/:id/add-to-abm/', async ({ params, request }) => {
+    const { kinds = ['beams', 'columns'] } = ((await request.json().catch(() => ({}))) ?? {}) as { kinds?: string[] }
+    const pages = sets.filter((s) => s.set.project === params.id).flatMap((s) => s.pages) as Mutable<DrawingPage>[]
+    return HttpResponse.json({ added: pages.filter((p) => addToAbm(p, kinds)).length, skipped: 0 })
+  }),
+  http.get('*/api/v1/projects/:id/tekla/', ({ params }) => {
+    const pages = sets.filter((s) => s.set.project === params.id).flatMap((s) => s.pages).filter((p) => p.current_run)
+    return HttpResponse.json({
+      pages: pages.map((p) => p.id),
+      file_stem: 'Warehouse',
+      beams_csv: '',
+      columns_csv: '',
+      grids_csv: '',
+      payload: { grids: {}, beams: [{ profile: 'W12X26' }], columns: [{ profile: 'W10X33' }] },
+      classes: {},
+      counts: { beams: pages.length, columns: pages.length, grids: 0, skipped: 0 },
+      skipped: [],
+      elevation_assumed: false,
+      reference_assumed: false,
+      grid_spacing: { from_table: [], order_differs: [] },
+    })
+  }),
+  http.post('*/api/v1/projects/:id/tekla-pushed/', async ({ request }) => {
+    const { pages, kinds } = (await request.json()) as { pages: string[]; kinds: string[] }
+    const now = new Date().toISOString()
+    for (const id of pages) {
+      const page = pageById(id) as Mutable<DrawingPage> | undefined
+      if (!page) continue
+      if (kinds.includes('beams')) page.tekla_beams_pushed_at = now
+      if (kinds.includes('columns')) page.tekla_columns_pushed_at = now
+    }
+    return new HttpResponse(null, { status: 204 })
   }),
   http.post('*/api/v1/drawing-pages/:id/remove-from-project/', ({ params }) => {
     const page = pageById(params.id as string)!

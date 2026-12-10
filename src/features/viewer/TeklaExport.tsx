@@ -2,12 +2,13 @@ import * as Menu from '@radix-ui/react-dropdown-menu'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
+import { ALL_KINDS, recordTeklaPush, type MemberKinds } from '../../api/abm'
 import { toApiError } from '../../api/errors'
 import type { PageTekla } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
 import { notify } from '../../components/feedback/toastStore'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { downloadText, pushToTekla, skippedSummary, type TeklaSkipped } from './tekla'
+import { downloadText, onlyKinds, pushToTekla, skippedSummary, type TeklaSkipped } from './tekla'
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
@@ -17,8 +18,9 @@ function plural(n: number, word: string): string {
  *  wireframe places them (project mm from the reference point, Z from the level). */
 export function TeklaExport({ projectId, pageId }: { projectId: string; pageId: string }) {
   const [busy, setBusy] = useState<'csv' | 'push' | null>(null)
-  // A push sends the page's grids as they are, so people are asked to check them first.
-  const [confirmPush, setConfirmPush] = useState(false)
+  // A push sends the page's grids as they are, so people are asked to check them first; it
+  // sends all the page's members, or its beams or its columns only (10 Dec 2026).
+  const [confirmPush, setConfirmPush] = useState<MemberKinds | null>(null)
 
   async function load(): Promise<{ data: PageTekla; left: string } | null> {
     const data = await getPageTekla(pageId)
@@ -61,11 +63,12 @@ export function TeklaExport({ projectId, pageId }: { projectId: string; pageId: 
       )
     })
 
-  const push = () =>
+  const push = (kinds: MemberKinds) =>
     run('push', async () => {
       const loaded = await load()
       if (!loaded) return
-      const result = await pushToTekla(loaded.data.payload)
+      const result = await pushToTekla(kinds.length === 2 ? loaded.data.payload : onlyKinds(loaded.data.payload, kinds))
+      await recordTeklaPush(projectId, [pageId], kinds)
       const counts = `grids ${result.grids}, ${plural(result.beams, 'beam')}, ${plural(result.columns, 'column')}`
       if (result.ok) notify.success(`Pushed to Tekla: ${counts}`, loaded.left || undefined)
       else notify.error(`Tekla reported ${plural(result.errors.length, 'error')} (${counts} inserted)`, 'See the error window in Tekla.')
@@ -85,24 +88,31 @@ export function TeklaExport({ projectId, pageId }: { projectId: string; pageId: 
             </Menu.Item>
             <Menu.Item
               className="menu__item"
-              onSelect={() => setConfirmPush(true)}
+              onSelect={() => setConfirmPush(ALL_KINDS)}
               title="Send this page's grids, beams and columns to Tekla on this PC (the Tekla macro's HTTP server must be running)"
             >
               Push to Tekla
+            </Menu.Item>
+            <Menu.Item className="menu__item" onSelect={() => setConfirmPush(['beams'])} title="Send this page's grids and beams (braces with them) to Tekla">
+              Push beams only
+            </Menu.Item>
+            <Menu.Item className="menu__item" onSelect={() => setConfirmPush(['columns'])} title="Send this page's grids and columns to Tekla">
+              Push columns only
             </Menu.Item>
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
       <ConfirmDialog
-        open={confirmPush}
+        open={confirmPush !== null}
         title="Check the grids first"
         confirmLabel="Push to Tekla"
         tone="primary"
         onConfirm={() => {
-          setConfirmPush(false)
-          void push()
+          const kinds = confirmPush ?? ALL_KINDS
+          setConfirmPush(null)
+          void push(kinds)
         }}
-        onCancel={() => setConfirmPush(false)}
+        onCancel={() => setConfirmPush(null)}
       >
         <p>
           This page’s grid lines go to Tekla as they are, and its beams and columns are placed on them. Check them in the{' '}

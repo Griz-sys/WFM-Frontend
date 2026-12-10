@@ -1018,6 +1018,12 @@ a.button { text-decoration: none; justify-content: center; }
 .grid-overlay__key { stroke: #0e7490; stroke-width: 1.5; stroke-dasharray: 6 2 1 2; }
 .grid-overlay [data-person="true"] line, .grid-overlay [data-person="true"] polyline { stroke: #7c3aed; stroke-width: 2; stroke-dasharray: 12 4; }
 .grid-overlay [data-person="true"] text { fill: #7c3aed; }
+/* Not yet confirmed (no printed spacing, not set by a person): bold, so it can be checked. */
+.grid-overlay [data-confirmed="false"] line:not(.grid-overlay__hit):not(.grid-overlay__halo), .grid-overlay [data-confirmed="false"] polyline { stroke: #0891b2; stroke-width: 3; }
+.grid-overlay [data-confirmed="false"] circle { stroke: #0891b2; stroke-width: 3; }
+.grid-overlay [data-confirmed="false"] text { fill: #0891b2; font-size: 14px; }
+.grid-overlay--editable .grid-overlay__bubble { pointer-events: all; cursor: pointer; }
+.grid-overlay--editable .grid-overlay__bubble:hover circle { stroke: #7c3aed; }
 .grid-overlay [data-highlighted="true"] { opacity: 1; }
 .grid-overlay [data-highlighted="true"] line:not(.grid-overlay__hit):not(.grid-overlay__halo), .grid-overlay [data-highlighted="true"] polyline { stroke: #dc2626; stroke-opacity: 1; stroke-width: 3; stroke-dasharray: none; }
 .grid-overlay [data-highlighted="true"] circle { stroke: #dc2626; }

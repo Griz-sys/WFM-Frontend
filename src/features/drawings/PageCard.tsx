@@ -10,6 +10,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, TextField } from '../../components/ui/Field'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
+import { PageAbmTekla } from '../abm/AbmTekla'
 import type { PageSelection } from './DrawingsSection'
 import { MoveToMenu } from './MoveToMenu'
 import { kindGroup, readGroup, SHEET_KIND_LABELS, type KindGroup } from './sheets'
@@ -131,6 +132,7 @@ export function PageCard({ page, projectId, setName, canRun, selection, move, ta
       <div className="page-card__body">
         {page.error_message && <p className="page-card__error">{page.error_message}</p>}
         <PageSummary page={page} />
+        <PageAbmTekla page={page} projectId={projectId} canEdit={canRun} />
         {mutation.error && <p className="page-card__error">{toApiError(mutation.error).message}</p>}
         {action && (
           <Button

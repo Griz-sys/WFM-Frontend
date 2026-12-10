@@ -32,6 +32,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { batchesQuery } from '../drawings/queries'
+import { usePageRun } from '../drawings/usePageRun'
 import { isActiveJob, PAGE_STATUS } from '../drawings/status'
 import { groupLabel, kindGroup, tabFromParam } from '../drawings/sheets'
 import { usePagePreview } from './usePagePreview'
@@ -635,6 +636,10 @@ export function PageViewerPage() {
   // A page in a batch assigned to other engineers is theirs to work on (16 Nov 2026).
   const batch = batches.data?.find((b) => b.id === current.batch)
   const canRun = projectCan(project.data, 'project.edit') && (batch?.can_work ?? true)
+  // Grids whose spacing a printed dimension gives: confirmed, drawn as before (team, 10 Dec 2026).
+  const printedGrids = new Set(
+    (detailRun?.grid_spacings ?? []).filter((s) => s.agrees === true).flatMap((s) => s.grids),
+  )
   const finalised = project.data?.status === 'finalized'
   // Pages added to the project stay editable: their members are ABM entries (OD-31).
   const reviewLocked = current.status === 'reviewed'
@@ -755,6 +760,7 @@ export function PageViewerPage() {
           >
             {full ? 'Exit full drawing' : 'Full drawing'}
           </Button>
+          <PageRunButton page={current} canRun={canRun} />
           <Link className="button button--secondary" to={`/projects/${projectId}/abm`}>
             ABM
           </Link>
@@ -981,6 +987,7 @@ export function PageViewerPage() {
           // not while the grid form is open: a click would swap it for another grid's and lose the typing
           onGridClick={gridsEditable && detail && !gridDialog ? editGrid : undefined}
           grids={detailRun?.grids ?? undefined}
+          printedGrids={printedGrids}
           dimensionLines={detailRun?.dimension_lines}
           showGrids={showGrids}
           highlightGrid={shownLabel}
@@ -1421,5 +1428,19 @@ export function PageViewerPage() {
         </aside>
       )}
     </div>
+  )
+}
+
+/** Run Plan / Run again for this page from the header, so it is there in the full drawing view too. */
+function PageRunButton({ page, canRun }: { page: DrawingPageListItem; canRun: boolean }) {
+  const { action, mutation, confirmDialog } = usePageRun(page, canRun)
+  if (!action) return null
+  return (
+    <>
+      <Button aria-label={`${action.label} — this page`} loading={mutation.isPending} onClick={action.onClick}>
+        {action.label}
+      </Button>
+      {confirmDialog}
+    </>
   )
 }

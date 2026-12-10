@@ -3,9 +3,9 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { downloadOriginal, hidePages, removeDrawingSet, retryDrawingSet } from '../../api/drawings'
+import { downloadOriginal, hidePages, removeDrawingSet, removePages, retryDrawingSet } from '../../api/drawings'
 import { toApiError } from '../../api/errors'
-import { runAllPages, type SetRunResult } from '../../api/processing'
+import { runAllPages, runSelectedPages, type SetRunResult } from '../../api/processing'
 import { setRevises } from '../../api/revisions'
 import type { DrawingSet, PageBatch, Project } from '../../api/types'
 import { EmptyState, ErrorState, LoadingState } from '../../components/feedback/States'
@@ -41,7 +41,8 @@ export function DrawingsSection({ project }: { project: Project }) {
     if (empty) setUploadOpen(true)
   }
   const hiddenCount = sets?.reduce((n, s) => n + s.pages_hidden, 0) ?? 0
-  const pageCount = (sets?.reduce((n, s) => n + s.page_count, 0) ?? 0) - hiddenCount
+  const removedCount = sets?.reduce((n, s) => n + s.pages_removed, 0) ?? 0
+  const pageCount = (sets?.reduce((n, s) => n + s.page_count, 0) ?? 0) - hiddenCount - removedCount
   const [showHidden, setShowHidden] = useState(false)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -92,6 +93,33 @@ export function DrawingsSection({ project }: { project: Project }) {
     },
   })
   const runnable = sets?.filter((s) => s.status === 'ready') ?? []
+  // Team, 10 Dec 2026: run or remove just the ticked pages.
+  const [confirmSelected, setConfirmSelected] = useState<'run' | 'remove' | null>(null)
+  const selectedRun = visiblePages.filter((p) => selected.has(p.id) && p.status === 'processed').length
+  const runSelected = useMutation({
+    mutationFn: (runAgain: boolean) => runSelectedPages(project.id, [...selected], runAgain),
+    onSuccess: (result) => {
+      setConfirmSelected(null)
+      const { title, description } = runAllMessage(result)
+      notify.info(title, description)
+      stopSelecting()
+      return queryClient.invalidateQueries({ queryKey: ['drawing-set'] })
+    },
+  })
+  const removeSelected = useMutation({
+    mutationFn: () => removePages(project.id, [...selected]),
+    meta: { suppressErrorToast: true },
+    onSuccess: ({ removed }) => {
+      setConfirmSelected(null)
+      notify.success(`${removed} ${removed === 1 ? 'page' : 'pages'} removed`)
+      stopSelecting()
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['project', project.id, 'drawing-sets'] }),
+        queryClient.invalidateQueries({ queryKey: ['drawing-set'] }),
+        queryClient.invalidateQueries({ queryKey: ['abm', project.id] }),
+      ])
+    },
+  })
 
   const [confirmRunAgain, setConfirmRunAgain] = useState(false)
   // Pages read by an older engine (shown on each page): after an engine change, only these.
@@ -210,6 +238,14 @@ export function DrawingsSection({ project }: { project: Project }) {
           <span>
             {selected.size} {selected.size === 1 ? 'page' : 'pages'} selected
           </span>
+          <Button
+            variant="primary"
+            disabled={!selected.size}
+            loading={runSelected.isPending}
+            onClick={() => (selectedRun ? setConfirmSelected('run') : runSelected.mutate(false))}
+          >
+            Run selected ({selected.size})
+          </Button>
           <Button disabled={!selected.size} loading={hide.isPending && hide.variables} onClick={() => hide.mutate(true)}>
             Hide selected ({selected.size})
           </Button>
@@ -232,9 +268,43 @@ export function DrawingsSection({ project }: { project: Project }) {
             trigger={`Move to… (${selected.size})`}
             onDone={stopSelecting}
           />
+          {canManage && (
+            <Button variant="danger" disabled={!selected.size} onClick={() => setConfirmSelected('remove')}>
+              Remove selected ({selected.size})
+            </Button>
+          )}
           <Button onClick={stopSelecting}>Cancel</Button>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmSelected === 'run'}
+        title={`Run ${selectedRun} ${selectedRun === 1 ? 'page' : 'pages'} again?`}
+        confirmLabel="Run selected"
+        tone="primary"
+        pending={runSelected.isPending}
+        error={runSelected.error ? toApiError(runSelected.error).message : null}
+        onConfirm={() => runSelected.mutate(true)}
+        onCancel={() => setConfirmSelected(null)}
+      >
+        <p>
+          Pages already run are read again with the latest Steelo rules; each one’s previous result is kept in its
+          history. Pages people have already reviewed are left as they are: run those again page by page.
+        </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirmSelected === 'remove'}
+        title={`Remove ${selected.size} ${selected.size === 1 ? 'page' : 'pages'} from the project?`}
+        confirmLabel="Remove pages"
+        pending={removeSelected.isPending}
+        error={removeSelected.error ? toApiError(removeSelected.error).message : null}
+        onConfirm={() => removeSelected.mutate()}
+        onCancel={() => setConfirmSelected(null)}
+      >
+        <p>
+          They leave the project page, the ABM and the 3D model. What was read from them and its history are kept for
+          the audit trail.
+        </p>
+      </ConfirmDialog>
       {batching && (
         <AddToBatchDialog
           projectId={project.id}

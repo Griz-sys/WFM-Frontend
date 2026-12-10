@@ -1074,6 +1074,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/add-to-abm/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Every processed page of the project into the ABM: all members, or beams or columns. */
+        post: operations["projects_add_to_abm_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/archive/": {
         parameters: {
             query?: never;
@@ -1459,6 +1476,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/tekla-pushed/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Note the pages a project-wide push sent to Tekla. */
+        post: operations["projects_tekla_pushed_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/wireframe-setup/": {
         parameters: {
             query?: never;
@@ -1627,6 +1661,43 @@ export interface paths {
         put?: never;
         /** @description Move selected pages to one of the project page's tabs (``kind: ""`` puts them back). */
         post: operations["projects_pages_kind_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_pk}/pages/remove/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Remove selected pages from the project (a lead; softly, as a drawing set is removed). */
+        post: operations["projects_pages_remove_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_pk}/pages/run-plan/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Run Plan on the pages a person ticked (pages not run yet; with ``run_again`` processed
+         *     ones too; pages people reviewed are skipped).
+         */
+        post: operations["projects_pages_run_plan_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2171,6 +2242,11 @@ export interface components {
          * @enum {string}
          */
         AddConnectionMaterialScopeEnum: "entry" | "page" | "project";
+        AddedToAbm: {
+            added: number;
+            /** @description Pages in another engineer's batch */
+            skipped: number;
+        };
         ApplyProposalsRequest: {
             pages: string[];
             /**
@@ -2730,6 +2806,12 @@ export interface components {
             /** @description Reference grid point [x, y] in PDF points (OD-10) */
             readonly reference_point: number[] | null;
             readonly reference_label: string;
+            readonly abm_beams: boolean;
+            readonly abm_columns: boolean;
+            /** Format: date-time */
+            readonly tekla_beams_pushed_at: string | null;
+            /** Format: date-time */
+            readonly tekla_columns_pushed_at: string | null;
         };
         /**
          * @description A page as a drawing set's page list gives it: its run without overlay data or summary
@@ -2770,6 +2852,12 @@ export interface components {
             /** @description Reference grid point [x, y] in PDF points (OD-10) */
             readonly reference_point: number[] | null;
             readonly reference_label: string;
+            readonly abm_beams: boolean;
+            readonly abm_columns: boolean;
+            /** Format: date-time */
+            readonly tekla_beams_pushed_at: string | null;
+            /** Format: date-time */
+            readonly tekla_columns_pushed_at: string | null;
         };
         DrawingSet: {
             /** Format: uuid */
@@ -2793,6 +2881,7 @@ export interface components {
             /** @description Pages whose members are in the ABM */
             readonly pages_in_abm: number;
             readonly pages_hidden: number;
+            readonly pages_removed: number;
             readonly can_retry: boolean;
             /** Format: uuid */
             readonly revises: string | null;
@@ -3283,6 +3372,22 @@ export interface components {
             why: string;
         };
         /**
+         * @description * `beams` - beams
+         *     * `columns` - columns
+         * @enum {string}
+         */
+        KindsEnum: "beams" | "columns";
+        /** @description Which members: beams (braces and joists with them), columns, or both (the default). */
+        KindsRequest: {
+            /**
+             * @default [
+             *       "beams",
+             *       "columns"
+             *     ]
+             */
+            kinds: components["schemas"]["KindsEnum"][];
+        };
+        /**
          * @description * `leader` - leader
          *     * `tag` - tag
          * @enum {string}
@@ -3706,6 +3811,8 @@ export interface components {
          */
         PageStatusEnum: "pending" | "processing" | "processed" | "reviewed" | "added" | "failed";
         PageTekla: {
+            /** @description The pages whose members are sent */
+            pages: string[];
             /** @description For the file names: <set>_p<page> */
             file_stem: string;
             /** @description The old Wireframer's beams CSV (mm) */
@@ -3756,6 +3863,14 @@ export interface components {
              *     * `` -
              */
             kind: components["schemas"]["PagesKindKindEnum"] | components["schemas"]["BlankEnum"];
+        };
+        PagesRunRequestRequest: {
+            pages: string[];
+            /**
+             * @description Also run processed pages again. Pages people reviewed are skipped.
+             * @default false
+             */
+            run_again: boolean;
         };
         PaginatedAbmEntryList: {
             /** @example 123 */
@@ -4258,6 +4373,12 @@ export interface components {
             /** @description Columns the page has removed (after apply) */
             removed: number;
         };
+        RemovePagesRequest: {
+            pages: string[];
+        };
+        RemovePagesResult: {
+            removed: number;
+        };
         ReopenProjectRequest: {
             reason: string;
         };
@@ -4628,6 +4749,17 @@ export interface components {
             from_table: string[];
             /** @description Grids the table orders otherwise than the sheet draws them: the page keeps its own spacing */
             order_differs: string[];
+        };
+        /** @description Which members: beams (braces and joists with them), columns, or both (the default). */
+        TeklaPushedRequest: {
+            /**
+             * @default [
+             *       "beams",
+             *       "columns"
+             *     ]
+             */
+            kinds: components["schemas"]["KindsEnum"][];
+            pages: string[];
         };
         TeklaSkipped: {
             id: string;
@@ -5666,7 +5798,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KindsRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -7034,6 +7170,31 @@ export interface operations {
             };
         };
     };
+    projects_add_to_abm_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["KindsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedToAbm"];
+                };
+            };
+        };
+    };
     projects_archive_create: {
         parameters: {
             query?: never;
@@ -7687,6 +7848,30 @@ export interface operations {
             };
         };
     };
+    projects_tekla_pushed_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeklaPushedRequest"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     projects_wireframe_setup_retrieve: {
         parameters: {
             query?: never;
@@ -8031,6 +8216,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HidePagesResult"];
+                };
+            };
+        };
+    };
+    projects_pages_remove_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovePagesRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovePagesResult"];
+                };
+            };
+        };
+    };
+    projects_pages_run_plan_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_pk: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PagesRunRequestRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetRun"];
                 };
             };
         };

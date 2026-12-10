@@ -13,7 +13,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, TextField } from '../../components/ui/Field'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { ProjectAbmCard } from '../abm/ProjectAbmCard'
+import { ProjectAbmButtons } from '../abm/ProjectAbmCard'
 import { ProjectOutputsCard } from '../finalize/ProjectOutputsCard'
 import { ProjectReviewCard } from '../review-summary/ProjectReviewCard'
 import { DrawingsSection } from '../drawings/DrawingsSection'
@@ -98,8 +98,6 @@ export function ProjectDetailPage() {
         <ProjectOutputsCard project={project} />
       </details>
 
-      <ProjectAbmCard project={project} />
-
       <details className="project-more">
         <summary>Section data</summary>
         <ProjectSectionData project={project} />
@@ -132,6 +130,7 @@ function ProjectActions({ project }: { project: Project }) {
 
   return (
     <div className="button-row button-row--tight">
+      <ProjectAbmButtons project={project} />
       {projectCan(project, 'project.edit') && <Button onClick={() => setRenaming(true)}>Project settings</Button>}
       {projectCan(project, 'project.archive') &&
         (archived ? (

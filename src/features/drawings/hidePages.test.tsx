@@ -48,3 +48,53 @@ describe('Hiding selected pages', () => {
   })
 
 })
+
+describe('Removing and running selected pages (team, 10 Dec 2026)', () => {
+  async function select(...numbers: number[]) {
+    await screen.findByRole('list', { name: 'Pages of GA.pdf' })
+    await userEvent.click(screen.getByRole('button', { name: 'Select pages' }))
+    for (const n of numbers) await userEvent.click(screen.getByRole('checkbox', { name: `Select page ${n} of GA.pdf` }))
+  }
+
+  it('removes the ticked pages from the project once confirmed', async () => {
+    const project = await projectWithPages()
+    renderApp(`/projects/${project.id}`)
+    await select(1, 3)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove selected (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove 2 pages from the project?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove pages' }))
+    expect(await screen.findByText('2 pages removed')).toBeInTheDocument()
+    await waitFor(() => expect(pageCards()).toEqual(['Page 2']))
+    expect(screen.getByRole('heading', { name: 'Pages (1)' })).toBeInTheDocument()
+  })
+
+  it('runs only the ticked pages, and asks before reading run pages again', async () => {
+    const project = await projectWithPages()
+    renderApp(`/projects/${project.id}`)
+    await select(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Run selected (1)' }))
+    expect(await screen.findByText('Running 1 page')).toBeInTheDocument()
+    await waitFor(() => expect(mockDrawings.sets[0]!.pages.map((p) => p.status)).toEqual(['pending', 'processed', 'pending']))
+
+    await select(1, 2)
+    await userEvent.click(screen.getByRole('button', { name: 'Run selected (2)' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Run 1 page again?' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Run selected' }))
+    expect(await screen.findByText('Running 2 pages')).toBeInTheDocument()
+  })
+
+  it('offers no removal to an editor once batches are assigned to engineers', async () => {
+    mockBackend.addUser('ed@steelo.test', 'member', 'Ed', 'Editor')
+    const project = mockProjects.create('Warehouse', OWNER, { 'ed@steelo.test': 'editor' })
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    const pages = mockDrawings.sets[0]!.pages.map((p) => p.id)
+    mockDrawings.assign(mockDrawings.addBatch(project.id, 'Level 1', pages), ['ed@steelo.test'])
+    mockBackend.startSession('ed@steelo.test')
+    renderApp(`/projects/${project.id}`)
+    await select(1)
+    expect(screen.getByRole('button', { name: 'Run selected (1)' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Remove selected/ })).not.toBeInTheDocument()
+  })
+})
+

@@ -253,7 +253,7 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
             value={form.reason}
             onChange={set('reason')}
             error={errors.fields.reason}
-            hint="Required when rejecting. Saved in the history."
+            hint="Optional. Saved in the history."
           />
         </fieldset>
         {editable && (

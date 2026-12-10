@@ -29,6 +29,15 @@ export async function runAllPages(drawingSetId: string, runAgain = false, outdat
   return data
 }
 
+/** Run Plan on the ticked pages: those not run yet, and with ``runAgain`` processed ones too. */
+export async function runSelectedPages(projectId: string, pageIds: string[], runAgain = false): Promise<SetRunResult> {
+  const { data } = await apiClient.post<SetRunResult>(`/api/v1/projects/${projectId}/pages/run-plan/`, {
+    pages: pageIds,
+    run_again: runAgain,
+  })
+  return data
+}
+
 export type SetScaleResult = Schemas['SetScaleResult']
 
 /** Set the scale of one page (``page``), or the project's: used on pages whose own scale

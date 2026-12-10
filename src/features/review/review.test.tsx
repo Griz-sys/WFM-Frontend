@@ -139,13 +139,9 @@ describe('Correcting members', () => {
     expect(within(panel).getByLabelText('Length')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('requires a reason to reject, then shows the decision on the list and drawing', async () => {
+  it('rejects without a reason, then shows the decision on the list and drawing', async () => {
     const { container } = await openProcessedPage()
     const panel = await select(2)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }))
-    expect(await within(panel).findByText('Say why this member is rejected.')).toBeInTheDocument()
-
-    await userEvent.type(within(panel).getByLabelText('Reason / note'), 'Duplicate label')
     await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }))
     expect(await within(panel).findByText('Marked rejected')).toBeInTheDocument()
     expect(within(memberButton(2).closest('tr')!).getByText('Rejected')).toBeInTheDocument()
@@ -214,19 +210,15 @@ describe('Choosing several members', () => {
     expect(screen.queryByRole('group', { name: 'Chosen members' })).not.toBeInTheDocument() // cleared
   })
 
-  it('rejects the chosen members with one reason', async () => {
+  it('rejects the chosen members at once, with no reason to type', async () => {
     await openProcessedPage()
     await screen.findByRole('table', { name: /Detected members/ })
     await userEvent.click(screen.getByRole('checkbox', { name: 'Choose every member listed' }))
     const bar = screen.getByRole('group', { name: 'Chosen members' })
     expect(within(bar).getByText('3 members chosen')).toBeInTheDocument()
-    await userEvent.click(within(bar).getByRole('button', { name: 'Reject…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Reject 3 members?' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject 3 members' }))
-    expect(await within(dialog).findByText(/Say why/)).toBeInTheDocument()
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Not steel')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject 3 members' }))
+    await userEvent.click(within(bar).getByRole('button', { name: 'Reject' }))
     expect(await screen.findByText('Rejected 3 members')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('fills in the values the chosen members share, and Mixed where they differ', async () => {

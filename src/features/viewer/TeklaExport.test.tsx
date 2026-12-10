@@ -37,6 +37,7 @@ beforeEach(() => {
   mocks.downloads = []
   mocks.pushed = []
   mocks.data = {
+    pages: ['p1'],
     file_stem: '02=Stru_p15',
     beams_csv: 'COMPONENT_ID…',
     columns_csv: 'COMPONENT_ID…',
@@ -87,6 +88,16 @@ describe('TeklaExport', () => {
     await pushAndConfirm()
     await waitFor(() => expect(mocks.pushed).toEqual([mocks.data.payload]))
     expect(success).toHaveBeenCalledWith('Pushed to Tekla: grids 1, 1 beam, 0 columns', `1 left out: ${LEVEL} (1)`)
+  })
+
+  it('pushes the columns only, with the grids, when asked', async () => {
+    mocks.data = { ...mocks.data, payload: { grids: {}, beams: [{ profile: 'W12X26' }], columns: [{ profile: 'W10X33' }] } }
+    render(<TeklaExport projectId="x" pageId="p1" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Push columns only' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Check the grids first' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Push to Tekla' }))
+    await waitFor(() => expect(mocks.pushed).toEqual([{ grids: {}, columns: [{ profile: 'W10X33' }] }]))
   })
 
   it('says why when nothing can be placed', async () => {

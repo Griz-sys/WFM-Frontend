@@ -28,6 +28,14 @@ export function skippedSummary(skipped: TeklaSkipped[]): string {
   return `${skipped.length} left out: ${reasons.join(' · ')}`
 }
 
+/** The macro's insert body with only the kinds asked for: grids always go; braces travel with
+ *  the beams. Key order is kept (the macro looks for "grids" by searching the text). */
+export function onlyKinds(payload: unknown, kinds: readonly ('beams' | 'columns')[]): Record<string, unknown> {
+  const out = { ...(payload as Record<string, unknown>) }
+  for (const kind of ['beams', 'columns'] as const) if (!kinds.includes(kind)) delete out[kind]
+  return out
+}
+
 export function downloadText(text: string, filename: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
   const link = document.createElement('a')

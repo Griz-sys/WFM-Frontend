@@ -407,12 +407,10 @@ describe('Project grids', () => {
       scroll.mockRestore()
     })
 
-    it('is offered from the project page and from a page’s Level tab', async () => {
+    it('is offered from a page’s Level tab (no longer from the project page: team, 10 Dec 2026)', async () => {
       const { project, page } = await addedPage()
       const grids = `/projects/${project.id}/wireframe#grids`
-      const { router } = renderApp(`/projects/${project.id}`)
-      expect(await screen.findByRole('link', { name: 'Grids' })).toHaveAttribute('href', grids)
-      await router.navigate(`/projects/${project.id}/pages/${page.id}?tab=level`)
+      renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
       expect(await screen.findByRole('link', { name: 'Grid table' })).toHaveAttribute('href', grids)
     })
   })

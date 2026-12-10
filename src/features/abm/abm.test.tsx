@@ -85,10 +85,7 @@ describe('ABM', () => {
   it('is reached from the project page', async () => {
     const { project } = await projectWithReviewedPage()
     renderApp(`/projects/${project.id}`)
-    const card = await screen.findByRole('region', { name: 'ABM' })
-    expect(await within(card).findByText('3')).toBeInTheDocument()
-    expect(within(card).getByText(/1 unsupported/)).toBeInTheDocument()
-    await userEvent.click(within(card).getByRole('link', { name: 'Open ABM' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Open ABM' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'ABM' })).toBeInTheDocument()
   })
 
@@ -213,13 +210,14 @@ describe('ABM', () => {
 })
 
 describe('Adding pages to the project', () => {
-  it('adds a reviewed page from the page workspace and can remove it again', async () => {
+  it('adds a page from the page workspace and can remove it again', async () => {
     const { project, page } = await projectWithReviewedPage({ add: false })
     renderApp(`/projects/${project.id}/pages/${page.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
     expect(await screen.findByText(/Adding puts the 3 non-rejected members/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add to project' }))
-    expect(await screen.findByText('Page 1 added to the project')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add to ABM' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'All' }))
+    expect(await screen.findByText('Page 1 added to the ABM')).toBeInTheDocument()
     const link = await screen.findByRole('link', { name: 'Open ABM' })
     expect(link).toHaveAttribute('href', `/projects/${project.id}/abm`)
 
@@ -232,7 +230,7 @@ describe('Adding pages to the project', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove from project' }))
     const dialog = await screen.findByRole('dialog', { name: 'Remove page 1 from the project?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove from project' }))
-    expect(await screen.findByRole('button', { name: 'Add to project' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add to ABM' })).toBeInTheDocument()
   })
 
   it('opens the page workspace at a member linked from the ABM', async () => {
@@ -372,13 +370,6 @@ describe('Tonnage', () => {
     expect(await within(editor).findByText('260 lb')).toBeInTheDocument() // 26 lb/ft × 10 ft
     const summary = screen.getByLabelText('ABM summary')
     expect(await within(summary).findByText(/0\.56 US tons/)).toBeInTheDocument() // 866.7 + 260 lb
-  })
-
-  it('shows the reviewed tonnage on the project page', async () => {
-    const { project } = await projectWithReviewedPage()
-    renderApp(`/projects/${project.id}`)
-    const card = await screen.findByRole('region', { name: 'ABM' })
-    expect(await within(card).findByText('0.43 US tons')).toBeInTheDocument()
   })
 })
 

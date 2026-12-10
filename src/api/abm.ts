@@ -54,9 +54,24 @@ export async function downloadDraftAbm(projectId: string, filename: string): Pro
   URL.revokeObjectURL(url)
 }
 
-export async function addPageToProject(pageId: string): Promise<DrawingPage> {
-  const { data } = await apiClient.post<DrawingPage>(`/api/v1/drawing-pages/${pageId}/add-to-project/`)
+/** What goes: beams (braces and joists with them), columns, or both. */
+export type MemberKinds = ('beams' | 'columns')[]
+export const ALL_KINDS: MemberKinds = ['beams', 'columns']
+
+export async function addPageToProject(pageId: string, kinds: MemberKinds = ALL_KINDS): Promise<DrawingPage> {
+  const { data } = await apiClient.post<DrawingPage>(`/api/v1/drawing-pages/${pageId}/add-to-project/`, { kinds })
   return data
+}
+
+/** Every processed page of the project into the ABM; pages in another engineer's batch are skipped. */
+export async function addProjectToAbm(projectId: string, kinds: MemberKinds): Promise<{ added: number; skipped: number }> {
+  const { data } = await apiClient.post<{ added: number; skipped: number }>(`/api/v1/projects/${projectId}/add-to-abm/`, { kinds })
+  return data
+}
+
+/** Note on the pages that their beams and/or columns went to Tekla. */
+export async function recordTeklaPush(projectId: string, pages: string[], kinds: MemberKinds): Promise<void> {
+  await apiClient.post(`/api/v1/projects/${projectId}/tekla-pushed/`, { pages, kinds })
 }
 
 export async function removePageFromProject(pageId: string, reason = ''): Promise<DrawingPage> {

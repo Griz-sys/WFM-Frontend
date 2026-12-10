@@ -96,6 +96,8 @@ interface DrawingStageProps {
   /** Reference lines at the ends of dimensions printed from a grid line, drawn with the grids. */
   dimensionLines?: DimensionLine[] | null
   showGrids?: boolean
+  /** Grids whose spacing a printed dimension gives (drawn as confirmed, with those a person set). */
+  printedGrids?: ReadonlySet<string>
   /** The label of a grid to mark out on the drawing (every line drawn with it). */
   highlightGrid?: string | null
   /** Zoom to a part of the sheet and centre on it, e.g. the grid shown from the Grids tab. */
@@ -387,6 +389,8 @@ export function DrawingStage(props: DrawingStageProps) {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        // A drag is a pan: never the browser dragging the page's picture away (team, 10 Dec 2026).
+        onDragStart={(event) => event.preventDefault()}
         onClickCapture={(event) => {
           onClickCapture(event)
           if (placing && !event.defaultPrevented) {
@@ -408,7 +412,7 @@ export function DrawingStage(props: DrawingStageProps) {
         )}
         {pdfState.isPending && props.previewUrl && (
           <div className="page-layer" style={{ width: Math.floor(displayW * zoom), height: Math.floor(displayH * zoom) }}>
-            <img className="page-preview" src={props.previewUrl} alt="" />
+            <img className="page-preview" src={props.previewUrl} alt="" draggable={false} />
             <p className="page-preview__status" role="status">
               {downloadLabel(download)}
             </p>
@@ -421,6 +425,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 className="page-preview"
                 src={props.previewUrl}
                 alt=""
+                draggable={false}
                 style={{ width: Math.floor(displayW * zoom), height: Math.floor(displayH * zoom) }}
               />
             )}
@@ -437,6 +442,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 viewport={viewport}
                 grids={gridsShown}
                 dimensionLines={dimensionLinesShown}
+                printed={props.printedGrids}
                 highlight={props.highlightGrid ?? null}
                 onGridClick={placing ? undefined : props.onGridClick}
               />
@@ -583,17 +589,21 @@ function ColumnOverlay({
 
 /** Grid lines found on the plan, with their labels at each bubble. A line whose extent was
  *  inferred from a short stub is drawn fainter. Reference lines from printed dimensions are
- *  drawn apart, named on hover only (a plan can have twenty: STRU S201). */
+ *  drawn apart, named on hover only (a plan can have twenty: STRU S201). A grid not yet
+ *  confirmed (no printed spacing, not set by a person) is drawn boldly until it is (team, 10 Dec
+ *  2026: too faint to check). A label opens the grid's form as its line does. */
 function GridOverlay({
   viewport,
   grids,
   dimensionLines,
+  printed,
   highlight,
   onGridClick,
 }: {
   viewport: PageViewport
   grids: GridLine[]
   dimensionLines: DimensionLine[]
+  printed?: ReadonlySet<string>
   highlight: string | null
   onGridClick?: (label: string, point: [number, number], line: GridLine) => void
 }) {
@@ -630,6 +640,7 @@ function GridOverlay({
             data-drawn={g.drawn}
             data-secondary={g.secondary ? 'true' : undefined}
             data-person={g.person ? 'true' : undefined}
+            data-confirmed={g.person || g.from_page != null || printed?.has(g.label) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
           >
             {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}
@@ -673,7 +684,19 @@ function GridOverlay({
               const [cx, cy] = viewport.convertToViewportPoint(bx, by) as [number, number]
               const radius = Math.max(r * viewport.scale, 6) + 3
               return (
-                <g key={`${bx},${by}`}>
+                <g
+                  key={`${bx},${by}`}
+                  className={edit ? 'grid-overlay__bubble' : undefined}
+                  data-grid-label={g.label}
+                  onClick={
+                    edit
+                      ? (event) => {
+                          event.stopPropagation()
+                          edit()
+                        }
+                      : undefined
+                  }
+                >
                   <circle cx={cx} cy={cy} r={radius} />
                   <text x={cx} y={cy - radius - 4}>
                     {g.label}
