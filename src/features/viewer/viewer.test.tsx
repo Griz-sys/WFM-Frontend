@@ -8,6 +8,7 @@ import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
 import { preloadRoutes, renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
+import globalCss from '../../styles/global.css?raw'
 
 /** A "Show" option of the drawing toolbar: opens the menu when it is closed. */
 async function showOption(name: string | RegExp) {
@@ -380,6 +381,24 @@ describe('Page workspace', () => {
     fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
     expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
     await waitFor(() => expect(container.querySelector('.member-span line')!.getAttribute('x2')).toBe(String(305 * zoom)))
+  })
+
+  it('styles the member hint and the "not processed" notice apart, so neither is shifted off the drawing', async () => {
+    const style = document.createElement('style')
+    style.textContent = globalCss
+    document.head.append(style)
+    onTestFinished(() => style.remove())
+    await openViewer()
+
+    const notice = getComputedStyle(await screen.findByText(/^This page has not been processed yet\. Open Page/))
+    expect(notice.position).toBe('absolute')
+    expect(notice.transform).toBe('translateX(-50%)')
+
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    const hint = getComputedStyle(await screen.findByText(/^Drag a purple end to move it/))
+    expect(hint.position).toBe('sticky')
+    expect(hint.transform).not.toContain('translate')
   })
 
   it('filters by section type and can hide the outlines', async () => {

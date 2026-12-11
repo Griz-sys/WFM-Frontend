@@ -20,7 +20,8 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./src/test/setup.ts'],
-      css: false,
+      // Stylesheets are blank in tests, except those a test reads as text (`?raw`).
+      css: { include: /\.css\?raw$/ },
       restoreMocks: true,
       // About one worker per physical core. The default (all logical cores but one) runs as many
       // jsdom workers as hardware threads; they compete for cores and memory, and single tests

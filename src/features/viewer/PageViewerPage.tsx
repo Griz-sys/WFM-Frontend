@@ -1315,7 +1315,7 @@ export function PageViewerPage() {
           }
         />
         {!current.current_run && (
-          <p className="stage__hint" role="status">
+          <p className="stage__notice" role="status">
             This page has not been processed yet.{' '}
             {canRun
               ? 'Open Page in the left rail and choose Run Plan.'
