@@ -9,15 +9,12 @@ import {
   carryGridDistances,
   findSimilarColumns,
   gridEditsOf,
-  setPageGridEdits,
   removeColumn,
   removeInBox,
   removeLike,
-  undoRemoveInBox,
   type FindSimilarResult,
   type LineEnds,
   type PageGridEdits,
-  type RemovedInBox,
 } from '../../api/processing'
 import { GridDialog } from './GridDialog'
 import { GridFileDialog } from './GridFileDialog'
@@ -45,7 +42,7 @@ import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
 import { ReviewBar } from '../review/ReviewBar'
 import { RunChanges } from '../review/RunChanges'
-import { useMemberCache } from '../review/useMemberCache'
+import { MEMBER_CHANGE, useMemberCache } from '../review/useMemberCache'
 import { invalidateGridOutputs } from '../wireframe/gridQueries'
 import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStage'
 import { columnBreakdown } from './columnSymbols'
@@ -57,6 +54,7 @@ import { TeklaExport } from './TeklaExport'
 import { TeklaLegend } from './TeklaLegend'
 import { colourCounts, nextId, teklaColour, type TeklaClasses, type TeklaColour } from './teklaColours'
 import { ColourFilter } from './ColourFilter'
+import { addedStep, memberStep, type BoxTake } from './pageHistory'
 import { PageStrip } from './PageStrip'
 import { FlagsPanel } from './panels/FlagsPanel'
 import { GridsPanel } from './panels/GridsPanel'
@@ -66,6 +64,7 @@ import { QuantitiesPanel } from './panels/QuantitiesPanel'
 import { ScalePanel } from './panels/ScalePanel'
 import { SetSimilarSearchStatus } from './SetSimilarSearchStatus'
 import { useSetSimilarSearch } from './useSetSimilarSearch'
+import { usePageHistory } from './usePageHistory'
 import { usePagePdf } from './usePagePdf'
 import { ModelPanel } from './panels/ModelPanel'
 import { ViewerRail, type ViewerTab } from './ViewerRail'
@@ -130,6 +129,9 @@ export function PageViewerPage() {
   const [showDimensionLines, setShowDimensionLines] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(linkedMember)
   const [editingId, setEditingId] = useState<string | null>(linkedMember)
+  // Goes up when a member changes outside the edit form, which is then remade: saving the old form
+  // would put its old values back
+  const [formNonce, setFormNonce] = useState(0)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(() => (linkedMember ? { memberId: linkedMember, nonce: 1 } : null))
   // Adding a missed member: null = not adding; location null = not picked yet.
@@ -145,16 +147,15 @@ export function PageViewerPage() {
   // Drawing the box of the part of the sheet to count (the page's area).
   const [drawingArea, setDrawingArea] = useState(false)
   const [proposedArea, setProposedArea] = useState<{ area: AreaBox | null } | null>(null)
-  // Remove in box: a box dragged round false finds; what is in it, to confirm; the last removed.
+  // Remove in box: a box dragged round false finds; what is in it, to confirm.
   const [boxRemoving, setBoxRemoving] = useState(false)
   const [boxFound, setBoxFound] = useState<{
     box: [number, number, number, number]
     columns: number
     members: number
     grids: string[]
-    take: { columns: boolean; members: boolean; grids: boolean }
+    take: BoxTake
   } | null>(null)
-  const [lastBoxRemoved, setLastBoxRemoved] = useState<{ pageId: string; removed: RemovedInBox } | null>(null)
   // Picking a pen: the next click on the drawing reads the pen of the line there.
   const [pickingPen, setPickingPen] = useState(false)
   // Add grids (the old Wireframer's): 'point' = the next click opens the grid dialog there;
@@ -179,21 +180,15 @@ export function PageViewerPage() {
     setOldShown((o) => ({ pageId, point, label, zoom: { box, nonce: (o?.zoom.nonce ?? 0) + 1 } }))
   }, [pageId])
   const oldHere = oldShown && oldShown.pageId === pageId ? oldShown : null
-  // The page's grids before each change (Undo) and after each undo (Redo): Ctrl+Z / Ctrl+Y.
-  const [gridHistory, setGridHistory] = useState<{ pageId: string; undo: PageGridEdits[]; redo: PageGridEdits[] }>({
-    pageId: '',
-    undo: [],
-    redo: [],
-  })
   const [penPoint, setPenPoint] = useState<[number, number] | null>(null)
   // The pen picked was sent (saved): its line is no longer highlighted.
   const [penSent, setPenSent] = useState(false)
   // The pen dialog's own request (same key): the line read is highlighted while it is decided on.
   const penAt = useQuery({ ...penAtQuery(pageId, penPoint ?? [0, 0]), enabled: penPoint !== null })
   const penLine = penPoint && !penSent ? lineOf(penAt.data) : null
-  // A column a person is removing (found wrongly), and the last one removed (for Undo).
+  // A column a person is removing (found wrongly), and the last one removed (for Remove all like this).
   const [removingColumn, setRemovingColumn] = useState<ColumnSymbol | null>(null)
-  const [lastRemoved, setLastRemoved] = useState<{ pageId: string; points: [number, number][] } | null>(null)
+  const [lastRemoved, setLastRemoved] = useState<{ pageId: string; point: [number, number] } | null>(null)
   // "Remove all like this": the columns found drawn like the last one removed, to confirm.
   const [likeFound, setLikeFound] = useState<[number, number][] | null>(null)
   const [similarFound, setSimilar] = useState<{ pageId: string; point: [number, number]; result: FindSimilarResult } | null>(null)
@@ -322,46 +317,74 @@ export function PageViewerPage() {
     void queryClient.invalidateQueries({ queryKey: ['drawing-page'] })
     void refetchMembers()
   }
+  // Who may change the page: its grids, and everything else Undo takes back.
+  const gridsEditable =
+    projectCan(project.data, 'project.edit') &&
+    (batches.data?.find((b) => b.id === current?.batch)?.can_work ?? true) &&
+    current?.status !== 'reviewed' &&
+    Boolean(detail?.current_run)
+  // A page's typed distances and exported grids feed the project's grid table and every page's
+  // export (carry distances changes other pages), so those are refreshed as well.
+  const refreshGrids = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId] })
+    void queryClient.invalidateQueries({ queryKey: ['drawing-set', setId], predicate: (q) => q.queryKey[2] !== 'pdf' })
+    void invalidateGridOutputs(queryClient, projectId)
+  }, [queryClient, pageId, setId, projectId])
+  const history = usePageHistory({
+    pageId,
+    enabled: gridsEditable,
+    members: allMembers,
+    cache,
+    onStep: (step, redo) => {
+      if (step.kind === 'members') {
+        setFormNonce((n) => n + 1)
+        if (step.members.length === 1) setSelectedId(step.members[0]!.id)
+        return
+      }
+      if (step.kind === 'columns' && !redo) setLastRemoved(null)
+      if (step.kind !== 'grids') refreshColumns()
+      if (step.kind !== 'columns') refreshGrids()
+    },
+  })
+  const saveMembers = (saved: ExtractedMember[]) => {
+    const step = memberStep(cache.list(), saved)
+    if (step) history.record(step)
+    saved.forEach(cache.replace)
+  }
   // Team, 10 Dec 2026: a member end dragged on the drawing; the length follows at the page's scale.
   const moveEnd = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: ({ member, geometry }: { member: ExtractedMember; geometry: number[][] }) =>
       editMember(member.id, member.version, { geometry }, 'End moved on the drawing'),
     onSuccess: (member) => {
-      cache.replace(member)
+      saveMembers([member])
+      setFormNonce((n) => n + 1)
       notify.success('End moved', member.length_display ? `Length now ${member.length_display}` : undefined)
     },
     onError: () => void refetchMembers(),
   })
   const columnRemoval = useMutation({
-    mutationFn: async ({ points, undo }: { points: [number, number][]; undo: boolean }) => {
-      for (const point of points) await removeColumn(pageId, point, undo)
-    },
+    mutationFn: (point: [number, number]) => removeColumn(pageId, point),
     meta: { successMessage: 'Column list updated' },
-    onSuccess: (_, { points, undo }) => {
+    onSuccess: (_, point) => {
       setRemovingColumn(null)
-      setLastRemoved(undo ? null : { pageId, points })
+      setLastRemoved({ pageId, point })
+      history.record({ kind: 'columns', label: 'Column removed', points: [point], removed: true })
       refreshColumns()
     },
   })
   const boxRemoval = useMutation({
-    mutationFn: ({ box, take }: { box: [number, number, number, number]; take: { columns: boolean; members: boolean; grids: boolean } }) =>
+    mutationFn: ({ box, take }: { box: [number, number, number, number]; take: BoxTake }) =>
       removeInBox(pageId, box, take),
     meta: { suppressErrorToast: true },
-    onSuccess: (removed) => {
+    onSuccess: (removed, { box, take }) => {
       setBoxFound(null)
       const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
       const kept = removed.kept.length ? `; ${n(removed.kept.length, 'member')} you reviewed or added kept` : ''
       const grids = removed.grids.length ? `, ${n(removed.grids.length, 'grid')}` : ''
       notify.success(`Removed ${n(removed.columns.length, 'column')}${grids} and ${n(removed.members.length, 'member')}${kept}.`)
-      setLastBoxRemoved(removed.columns.length || removed.members.length || removed.grids.length ? { pageId, removed } : null)
-      refreshColumns()
-    },
-  })
-  const undoBoxRemoval = useMutation({
-    mutationFn: (removed: RemovedInBox) => undoRemoveInBox(pageId, removed),
-    meta: { successMessage: 'Brought back what the box removed' },
-    onSuccess: () => {
-      setLastBoxRemoved(null)
+      if (removed.columns.length || removed.members.length || removed.grids.length)
+        history.record({ kind: 'box', label: 'Box removal', box, take, removed })
       refreshColumns()
     },
   })
@@ -373,7 +396,8 @@ export function PageViewerPage() {
     mutationFn: (point: [number, number]) => removeLike(pageId, point, true),
     onSuccess: () => {
       notify.success(`Removed ${likeFound?.length ?? 0} columns drawn like it`)
-      setLastRemoved((last) => (last ? { pageId, points: [...last.points, ...(likeFound ?? [])] } : last))
+      if (likeFound?.length)
+        history.record({ kind: 'columns', label: `${likeFound.length} columns drawn alike removed`, points: likeFound, removed: true })
       setLikeFound(null)
       refreshColumns()
     },
@@ -485,23 +509,6 @@ export function PageViewerPage() {
     [selectFromList],
   )
 
-  // Add grids: who may (as for the page's other changes), and its undo / redo.
-  const gridsEditable =
-    projectCan(project.data, 'project.edit') &&
-    (batches.data?.find((b) => b.id === current?.batch)?.can_work ?? true) &&
-    current?.status !== 'reviewed' &&
-    Boolean(detail?.current_run)
-  const pageHistory = useMemo(
-    () => (gridHistory.pageId === pageId ? gridHistory : { pageId, undo: [] as PageGridEdits[], redo: [] as PageGridEdits[] }),
-    [gridHistory, pageId],
-  )
-  // A page's typed distances and exported grids feed the project's grid table and every page's
-  // export (carry distances changes other pages), so those are refreshed as well.
-  const refreshGrids = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId] })
-    void queryClient.invalidateQueries({ queryKey: ['drawing-set', setId], predicate: (q) => q.queryKey[2] !== 'pdf' })
-    void invalidateGridOutputs(queryClient, projectId)
-  }, [queryClient, pageId, setId, projectId])
   // A grid line's form, from the drawing (a click on the line) or from the Grids tab.
   const editGrid = useCallback(
     (label: string, point: [number, number], line: GridLine) => {
@@ -537,28 +544,6 @@ export function PageViewerPage() {
     const line = lineOfGrid(label, true)
     if (line) editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line)
   }
-  const gridRestore = useMutation({
-    mutationFn: ({ to }: { to: PageGridEdits; from: PageGridEdits; redo: boolean }) => setPageGridEdits(pageId, to),
-    onSuccess: (_, { from, redo }) => {
-      setGridHistory((h) => {
-        const mine = h.pageId === pageId ? h : { pageId, undo: [], redo: [] }
-        return redo
-          ? { pageId, undo: [...mine.undo, from], redo: mine.redo.slice(0, -1) }
-          : { pageId, undo: mine.undo.slice(0, -1), redo: [...mine.redo, from] }
-      })
-      notify.success(redo ? 'Grid change redone' : 'Grid change undone')
-      refreshGrids()
-    },
-  })
-  const undoGrids = useCallback(
-    (redo: boolean) => {
-      const stack = redo ? pageHistory.redo : pageHistory.undo
-      const to = stack.at(-1)
-      if (!to || !detail || gridRestore.isPending) return
-      gridRestore.mutate({ to, from: gridEditsOf(detail.grid_edits), redo })
-    },
-    [pageHistory, detail, gridRestore],
-  )
   const carryDistances = useMutation({
     mutationFn: () => carryGridDistances(projectId),
     onSuccess: (result) => {
@@ -585,33 +570,22 @@ export function PageViewerPage() {
     setGridPick('point')
     setPlacing(true)
   }, [])
-  // G: Add grids by click; Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z): undo / redo a grid change.
+  // G: Add grids by click.
   useEffect(() => {
     if (!gridsEditable) return
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
       if (document.querySelector('[role="dialog"]')) return
-      if (event.ctrlKey || event.metaKey) {
-        const key = event.key.toLowerCase()
-        if (key === 'z' && !event.shiftKey) {
-          if (!pageHistory.undo.length) return
-          event.preventDefault()
-          undoGrids(false)
-        } else if ((key === 'z' && event.shiftKey) || key === 'y') {
-          if (!pageHistory.redo.length) return
-          event.preventDefault()
-          undoGrids(true)
-        }
-        return
-      }
+      if (event.ctrlKey || event.metaKey) return
       if (event.key === 'g' || event.key === 'G') startGridPick()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [gridsEditable, pageHistory, undoGrids, startGridPick])
+  }, [gridsEditable, startGridPick])
   const afterGridSaved = (before: PageGridEdits, message: string) => {
-    setGridHistory((h) => ({ pageId, undo: [...(h.pageId === pageId ? h.undo : []), before], redo: [] }))
+    // what follows the colon is what to do next, not what was done
+    history.record({ kind: 'grids', label: message.split(':')[0]!, edits: before })
     setGridDialog(null)
     notify.success(message)
     refreshGrids()
@@ -811,7 +785,7 @@ export function PageViewerPage() {
                       <BulkReviewBar
                         pageId={pageId}
                         chosen={chosen}
-                        onSaved={(saved) => saved.forEach(cache.replace)}
+                        onSaved={saveMembers}
                         onStale={() => void cache.refetch()}
                         onClear={clear}
                       />
@@ -843,7 +817,20 @@ export function PageViewerPage() {
                 />
               )}
               {current.current_run && (
-                <ReviewBar projectId={projectId} page={current} members={allMembers} canEdit={canRun} onChanged={() => void cache.refetch()} />
+                <ReviewBar
+                  projectId={projectId}
+                  page={current}
+                  members={allMembers}
+                  canEdit={canRun}
+                  onAccepted={(open) => {
+                    const step = memberStep(
+                      open,
+                      open.map((m) => ({ ...m, review_status: 'accepted' as const })),
+                    )
+                    if (step) history.record(step)
+                    void cache.refetch()
+                  }}
+                />
               )}
               {adding && (
                 <AddMemberForm
@@ -852,6 +839,7 @@ export function PageViewerPage() {
                   onPickLocation={() => setPlacing(true)}
                   onAdded={(member) => {
                     cache.append(member)
+                    history.record(addedStep(member))
                     setAdding(null)
                     setFamily(ALL)
                     editFromList(member.id)
@@ -864,12 +852,12 @@ export function PageViewerPage() {
               )}
               {selected && editingId === selected.id && !adding && (
                 <MemberEditor
-                  key={selected.id}
+                  key={`${selected.id}:${formNonce}`}
                   member={selected}
                   index={allMembers.indexOf(selected) + 1}
                   canEdit={canRun}
                   locked={reviewLocked}
-                  onSaved={cache.replace}
+                  onSaved={(saved) => saveMembers([saved])}
                   onStale={() => void cache.refetch()}
                   onClose={() => setEditingId(null)}
                 />
@@ -1101,6 +1089,26 @@ export function PageViewerPage() {
                 )}
                 <ShowMenu options={showOptions} />
               </div>
+              {gridsEditable && (
+                <div className="tool-group" role="group" aria-label="History">
+                  <Button
+                    disabled={!history.undoLabel}
+                    loading={history.undoing}
+                    onClick={history.undo}
+                    title={history.undoLabel ? `Undo: ${history.undoLabel} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)'}
+                  >
+                    Undo
+                  </Button>
+                  <Button
+                    disabled={!history.redoLabel}
+                    loading={history.redoing}
+                    onClick={history.redo}
+                    title={history.redoLabel ? `Redo: ${history.redoLabel} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)'}
+                  >
+                    Redo
+                  </Button>
+                </div>
+              )}
               {((canRun && current.current_run) || gridsEditable) && (
                 <div className="tool-group" role="group" aria-label="Edit">
                   <span className="tool-group__label" aria-hidden="true">
@@ -1227,36 +1235,13 @@ export function PageViewerPage() {
           }
           status={
             <>
-              {gridsEditable && pageHistory.undo.length > 0 && (
-                <Button loading={gridRestore.isPending && !gridRestore.variables?.redo} onClick={() => undoGrids(false)} title="Ctrl+Z">
-                  Undo grid
-                </Button>
-              )}
-              {gridsEditable && pageHistory.redo.length > 0 && (
-                <Button loading={gridRestore.isPending && gridRestore.variables?.redo} onClick={() => undoGrids(true)} title="Ctrl+Y">
-                  Redo grid
-                </Button>
-              )}
               {lastRemoved?.pageId === pageId && canRun && (
-                <>
-                  <Button
-                    loading={findLike.isPending}
-                    title="Find the columns on this page drawn like the one you removed"
-                    onClick={() => findLike.mutate(lastRemoved.points[0]!)}
-                  >
-                    Remove all like this
-                  </Button>
-                  <Button
-                    loading={columnRemoval.isPending}
-                    onClick={() => columnRemoval.mutate({ points: lastRemoved.points, undo: true })}
-                  >
-                    Undo remove
-                  </Button>
-                </>
-              )}
-              {lastBoxRemoved?.pageId === pageId && canRun && (
-                <Button loading={undoBoxRemoval.isPending} onClick={() => undoBoxRemoval.mutate(lastBoxRemoved.removed)}>
-                  Undo box remove
+                <Button
+                  loading={findLike.isPending}
+                  title="Find the columns on this page drawn like the one you removed"
+                  onClick={() => findLike.mutate(lastRemoved.point)}
+                >
+                  Remove all like this
                 </Button>
               )}
               {showTeklaColours && tekla.isFetching && !tekla.data && (
@@ -1332,7 +1317,7 @@ export function PageViewerPage() {
         confirmLabel="Remove column"
         pending={columnRemoval.isPending}
         error={columnRemoval.error ? toApiError(columnRemoval.error).message : null}
-        onConfirm={() => removingColumn && columnRemoval.mutate({ points: [[removingColumn.x, removingColumn.y]], undo: false })}
+        onConfirm={() => removingColumn && columnRemoval.mutate([removingColumn.x, removingColumn.y])}
         onCancel={() => {
           setRemovingColumn(null)
           columnRemoval.reset()
@@ -1389,7 +1374,7 @@ export function PageViewerPage() {
             <p className="muted">
               Columns are taken off this page and stay off when it runs again; members are rejected; grids are deleted
               (every grid of that name on the page), as Delete does. Members you accepted, edited or added, and grids you
-              added, are kept. Undo box remove brings it all back.
+              added, are kept. Undo brings it all back.
             </p>
           </>
         )}
@@ -1401,12 +1386,12 @@ export function PageViewerPage() {
         confirmLabel={likeFound?.length ? `Remove ${likeFound.length} columns` : 'OK'}
         pending={removeAllLike.isPending}
         error={removeAllLike.error ? toApiError(removeAllLike.error).message : null}
-        onConfirm={() => (likeFound?.length && lastRemoved ? removeAllLike.mutate(lastRemoved.points[0]!) : setLikeFound(null))}
+        onConfirm={() => (likeFound?.length && lastRemoved ? removeAllLike.mutate(lastRemoved.point) : setLikeFound(null))}
         onCancel={() => setLikeFound(null)}
       >
         <p>
           {likeFound?.length
-            ? 'Columns on this page whose drawing matches the one you removed, closely. Each is removed as you would one by one: it stays off when the page runs again, and Undo remove brings them all back.'
+            ? 'Columns on this page whose drawing matches the one you removed, closely. Each is removed as you would one by one: it stays off when the page runs again, and Undo brings them all back.'
             : 'Steelo compares the drawing round each column with the one you removed; none on this page matches it closely.'}
         </p>
       </ConfirmDialog>

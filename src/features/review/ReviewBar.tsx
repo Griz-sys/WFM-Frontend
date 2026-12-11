@@ -12,25 +12,26 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { KindsMenu } from '../abm/AbmTekla'
 import { OPEN_STATUSES } from './reviewStatus'
+import { MEMBER_CHANGE } from './useMemberCache'
 
 interface ReviewBarProps {
   projectId: string
   page: DrawingPageListItem
   members: ExtractedMember[]
   canEdit: boolean
-  onChanged: () => void
+  /** Given the members “Accept all” accepted, as they were before. */
+  onAccepted: (members: ExtractedMember[]) => void
 }
 
 /** Review progress for the page, with the page-level review actions. */
-export function ReviewBar({ projectId, page, members, canEdit, onChanged }: ReviewBarProps) {
+export function ReviewBar({ projectId, page, members, canEdit, onAccepted }: ReviewBarProps) {
   const queryClient = useQueryClient()
   const [confirmAll, setConfirmAll] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const open = members.filter((m) => OPEN_STATUSES.includes(m.review_status)).length
   const decided = members.length - open
-  const acceptable = members.filter(
-    (m) => m.review_status === 'unreviewed' && !m.warnings.includes('unsupported_profile'),
-  ).length
+  const toAccept = members.filter((m) => m.review_status === 'unreviewed' && !m.warnings.includes('unsupported_profile'))
+  const acceptable = toAccept.length
   const reviewed = page.status === 'reviewed'
   const added = page.status === 'added'
   const entries = members.filter((m) => m.review_status !== 'rejected').length
@@ -43,11 +44,12 @@ export function ReviewBar({ projectId, page, members, canEdit, onChanged }: Revi
     ])
 
   const acceptAll = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: () => acceptAllOpen(page.id),
     onSuccess: ({ accepted }) => {
       setConfirmAll(false)
       notify.success(`Accepted ${accepted} ${accepted === 1 ? 'member' : 'members'}`)
-      onChanged()
+      onAccepted(toAccept)
     },
   })
   const markReviewed = useMutation({

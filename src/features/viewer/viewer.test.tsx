@@ -416,6 +416,37 @@ describe('Page workspace', () => {
     expect(line().getAttribute('y2')).toBe(level)
   })
 
+  it('undoes and redoes a dragged end, its line and its length, and the open form follows', async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'Edit W12X26, member 2' }))
+    const length = () => screen.getByRole('textbox', { name: 'Length' })
+    expect(length()).toHaveValue("33'-4\"")
+    const undo = () => screen.getByRole('button', { name: 'Undo' })
+    expect(undo()).toBeDisabled()
+
+    await waitFor(() => expect(container.querySelector('.member-span__handle[data-end="end"]')).not.toBeNull())
+    const end = container.querySelector<SVGCircleElement>('.member-span__handle[data-end="end"]')!
+    const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+    const endX = () => container.querySelector('.member-span line')!.getAttribute('x2')
+    fireEvent.pointerDown(end, { button: 0, clientX: 450 * zoom, clientY: (1684 - 95) * zoom })
+    fireEvent.pointerMove(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    await waitFor(() => expect(length()).toHaveValue("17'-3\""))
+    expect(undo()).toHaveAttribute('title', 'Undo: W12X26 end moved (Ctrl+Z)')
+
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(await screen.findByText('Undone: W12X26 end moved')).toBeInTheDocument()
+    await waitFor(() => expect(length()).toHaveValue("33'-4\""))
+    expect(endX()).toBe(String(450 * zoom))
+    expect(undo()).toBeDisabled()
+
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(await screen.findByText('Redone: W12X26 end moved')).toBeInTheDocument()
+    await waitFor(() => expect(length()).toHaveValue("17'-3\""))
+    expect(endX()).toBe(String(305 * zoom))
+  })
+
   it('styles the member hint and the "not processed" notice apart, so neither is shifted off the drawing', async () => {
     const style = document.createElement('style')
     style.textContent = globalCss

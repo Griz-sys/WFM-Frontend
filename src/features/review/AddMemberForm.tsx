@@ -6,6 +6,7 @@ import type { ExtractedMember } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { FormAlert, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
+import { MEMBER_CHANGE } from './useMemberCache'
 
 interface AddMemberFormProps {
   pageId: string
@@ -20,6 +21,7 @@ export function AddMemberForm({ pageId, location, onPickLocation, onAdded, onCan
   const [form, setForm] = useState({ designation: '', mark: '', length: '', quantity: '1', reason: '' })
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const mutation = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: () =>
       addManualMember(pageId, {
         designation: form.designation,

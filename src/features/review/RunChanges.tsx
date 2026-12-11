@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { getRunChanges } from '../../api/members'
 import type { RunChangeMember } from '../../api/types'
 import { StatusBadge } from '../../components/ui/StatusBadge'
+import { memberName } from '../viewer/memberAppearance'
 
 const FIELD_NAMES: Record<string, string> = {
   designation: 'section',
@@ -15,11 +16,6 @@ const FIELD_NAMES: Record<string, string> = {
   member_type: 'type',
   mark: 'mark',
 }
-
-/** A member's name in the lists: its section, or its type when it has none (a column the
- *  Column Scheduler added for a symbol with no size beside it). */
-const nameOf = (m: { designation: string; member_type: string }) =>
-  m.designation || `${m.member_type ? m.member_type[0]!.toUpperCase() + m.member_type.slice(1) : 'Member'} (no size)`
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -51,7 +47,7 @@ export function RunChanges({ pageId, runId, onShow, onShowOld }: RunChangesProps
       </button>
     </li>
   )
-  const named = (m: RunChangeMember) => [nameOf(m), m.length_display].filter(Boolean).join(' · ')
+  const named = (m: RunChangeMember) => [memberName(m), m.length_display].filter(Boolean).join(' · ')
 
   return (
     <section className="run-changes" aria-label="Changes since the last run">
@@ -88,7 +84,7 @@ export function RunChanges({ pageId, runId, onShow, onShowOld }: RunChangesProps
                   item(
                     c.member,
                     [
-                      nameOf(c.member),
+                      memberName(c.member),
                       ...c.fields.map((f) => (f === 'review_status' ? c.member.review_status : (FIELD_NAMES[f] ?? f))),
                     ].join(' · '),
                   ),
