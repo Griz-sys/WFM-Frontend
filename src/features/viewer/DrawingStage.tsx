@@ -410,7 +410,7 @@ export function DrawingStage(props: DrawingStageProps) {
       >
         {!placing && showLabels && props.onMoveEnd && movableSelected && (
           <p className="stage__hint" role="status">
-            Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Alt to place it freely.
+            Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Shift to keep its angle, Alt to place it freely.
           </p>
         )}
         {placing && (

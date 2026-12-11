@@ -30,6 +30,14 @@ describe('dragging a member end in the 3D model (team, 10 Dec 2026)', () => {
     expect(snapModelEnd([12150, 4000], { grids: [], elements: [self], z: 4000, tolerance: 300, exclude: 'self' }).label).toBeNull()
   })
 
+  it('keeps the angle of the beam when locked, snapping only where its line crosses a beam at its level', () => {
+    const girder = beam('g', [12000, 0, 4000], [12000, 9000, 4000], 'W24X55')
+    const below = beam('b', [15000, 0, 0], [15000, 9000, 0])
+    const options = { grids: [], elements: [girder, below], z: 4000, tolerance: 300, along: [[6000, 4000], [9000, 4000]] as [[number, number], [number, number]] }
+    expect(snapModelEnd([12150, 5200], options)).toEqual({ point: [12000, 4000], label: 'On W24X55' })
+    expect(snapModelEnd([15100, 5200], options)).toEqual({ point: [15100, 4000], label: 'Angle locked' })
+  })
+
   it('moves one end and keeps its level', () => {
     const b = beam('m', [0, 9000, 4000], [6000, 9000, 4000])
     expect(endsAfterMove(b, 'end', [7500, 9000])).toEqual({ start: [0, 9000, 4000], end: [7500, 9000, 4000] })

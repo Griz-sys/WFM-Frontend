@@ -655,7 +655,7 @@ function RevisionSection({
                   <strong className="wf3d__drag-hint">
                     {' '}
                     {view.id === '3d' || view.id === 'top'
-                      ? 'Drag a purple end of the beam to move it: it snaps to grid crossings, beams at its level and grid lines. Hold Alt to place it freely.'
+                      ? 'Drag a purple end of the beam to move it: it snaps to grid crossings, beams at its level and grid lines. Hold Shift to keep its angle, Alt to place it freely.'
                       : 'To drag the beam’s ends, switch to the 3D or Top view.'}
                   </strong>
                 )}

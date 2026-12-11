@@ -13,10 +13,11 @@ export function canDragEnds(e: WireframeElement): boolean {
 }
 
 /** Where a dragged end lands in plan (mm), at the level ``z`` it is dragged on: the nearest grid
- *  crossing, else a point on another beam at that level, else a point on a grid line. */
+ *  crossing, else a point on another beam at that level, else a point on a grid line. Given
+ *  ``along`` (two points in plan), the end stays on that line. */
 export function snapModelEnd(
   at: Point,
-  { grids, elements, z, tolerance, exclude }: { grids: WireframeGrid[]; elements: WireframeElement[]; z: number; tolerance: number; exclude?: string },
+  { grids, elements, z, tolerance, exclude, along }: { grids: WireframeGrid[]; elements: WireframeElement[]; z: number; tolerance: number; exclude?: string; along?: [Point, Point] },
 ): Snap {
   const box = { minX: at[0] - 1, minY: at[1] - 1, maxX: at[0] + 1, maxY: at[1] + 1 }
   const members = elements.flatMap((e) => {
@@ -29,6 +30,7 @@ export function snapModelEnd(
     lines: gridSegments(grids, box, 0).map((s) => ({ label: s.label, a: s.from, b: s.to })),
     members,
     tolerance,
+    along,
   })
 }
 

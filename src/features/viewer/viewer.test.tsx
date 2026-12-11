@@ -383,6 +383,39 @@ describe('Page workspace', () => {
     await waitFor(() => expect(container.querySelector('.member-span line')!.getAttribute('x2')).toBe(String(305 * zoom)))
   })
 
+  it('keeps the angle of a member while its end is dragged with Shift held', async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
+    expect(screen.getByText(/Hold Shift to keep its angle/)).toBeInTheDocument()
+    const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
+    const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+    const at = (x: number, y: number) => ({ clientX: x * zoom, clientY: (1684 - y) * zoom })
+    const line = () => container.querySelector('.member-span line')!
+    const level = line().getAttribute('y1')
+
+    // A press with Shift would extend a selection made before it across the page
+    document.getSelection()!.selectAllChildren(table)
+    // The line crosses grid 1 at x = 150 and runs along grid A, which is therefore no snap
+    const start = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="start"]')!
+    fireEvent.pointerDown(start, { button: 0, ...at(150, 95) })
+    expect(document.getSelection()!.rangeCount).toBe(0)
+    fireEvent.pointerMove(start, { ...at(154, 130), shiftKey: true })
+    expect(container.querySelector('.member-span__snap')).toHaveTextContent(/^On grid 1 · /)
+    fireEvent.pointerUp(start, { ...at(154, 130), shiftKey: true })
+
+    fireEvent.pointerDown(end, { button: 0, ...at(450, 95) })
+    fireEvent.pointerMove(end, { ...at(305, 130), shiftKey: true })
+    expect(container.querySelector('.member-span__snap')).toHaveTextContent(`Angle locked · 17'-2 11/16"`)
+    expect(line().getAttribute('y2')).toBe(level)
+    fireEvent.pointerUp(end, { ...at(305, 130), shiftKey: true })
+
+    expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
+    await waitFor(() => expect(line().getAttribute('x2')).toBe(String(305 * zoom)))
+    expect(line().getAttribute('y2')).toBe(level)
+  })
+
   it('styles the member hint and the "not processed" notice apart, so neither is shifted off the drawing', async () => {
     const style = document.createElement('style')
     style.textContent = globalCss
