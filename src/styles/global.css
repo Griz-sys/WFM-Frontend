@@ -556,7 +556,7 @@ a.button { text-decoration: none; justify-content: center; }
 .page-card[data-status='processing'] { border-color: var(--color-info); }
 
 /* --- Page viewer --------------------------------------------------------------------- */
-.page-card__open { display: block; cursor: zoom-in; }
+.page-card__open { display: block; cursor: pointer; }
 .page-card__open:hover .thumbnail { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 .viewer__title { margin-bottom: var(--space-3); }
 .viewer__toolbar, .viewer__zoom { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
