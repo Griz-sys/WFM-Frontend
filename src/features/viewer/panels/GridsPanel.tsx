@@ -11,9 +11,11 @@ import {
   axisRows,
   notExported,
   parseExportedGrids,
+  spacingChoices,
   spacingRows,
   unmatchedPrinted,
   type ExportedAxis,
+  type GridPreset,
   type NotExportedReason,
   type PrintedMatch,
   type SpacingRow,
@@ -46,7 +48,8 @@ interface GridsPanelProps {
   /** Add grids is waiting for a click on the drawing. */
   adding: boolean
   onSelect: (label: string) => void
-  onEdit: (label: string) => void
+  /** With a preset, the grid form opens filled in with that distance. */
+  onEdit: (label: string, preset?: GridPreset) => void
   onAdd: () => void
 }
 
@@ -121,6 +124,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
                 <p className="muted grid-note">
                   A printed dimension sets a grid's position when it agrees with the drawing at its scale. Where it disagrees, or none is
                   found, the distance measured on the drawing at its scale is exported, to the nearest inch.
+                  {canEdit && ' Where the two differ, you can switch a spacing to either one.'}
                 </p>
               )}
               {axes.length > 1 && (
@@ -146,7 +150,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
                   onEdit={onEdit}
                 />
               ) : (
-                <AllSpacings rows={spacingRows(axes, printed)} selected={selected} onSelect={onSelect} />
+                <AllSpacings rows={spacingRows(axes, printed)} selected={selected} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} />
               )}
               {(axes.length <= 1 || !shownAxis) && (
                 <>
@@ -217,8 +221,56 @@ function PrintedBadge({ printed }: { printed: PrintedMatch | null }) {
   )
 }
 
+/** Buttons that open the grid form with the printed or the scaled distance filled in. */
+function SpacingChoice({
+  from,
+  to,
+  spacingMm,
+  printed,
+  onEdit,
+}: {
+  from: string
+  to: string
+  spacingMm: number
+  printed: PrintedMatch
+  onEdit: (label: string, preset: GridPreset) => void
+}) {
+  const offered = spacingChoices(spacingMm, printed)
+  const button = (kind: 'printed' | 'scaled', text: string, distanceMm: number) => (
+    <button
+      type="button"
+      className="link-button grid-row__edit"
+      aria-label={`Use the ${kind} ${text} for grid ${to} from grid ${from}`}
+      title="Opens the grid form with this distance filled in"
+      onClick={() => onEdit(to, { reference: from, distanceMm })}
+    >
+      Use {kind}
+    </button>
+  )
+  // to the inch, as the export sends a scaled distance
+  const scaledMm = printed.drawnMm === null ? null : Math.round(printed.drawnMm / 25.4) * 25.4
+  return (
+    <>
+      {offered.printed && button('printed', printed.text, printed.valueMm)}
+      {offered.scaled && scaledMm !== null && button('scaled', distance(scaledMm), scaledMm)}
+    </>
+  )
+}
+
 /** Every spacing of the export in one list, direction by direction. */
-function AllSpacings({ rows, selected, onSelect }: { rows: SpacingRow[]; selected: string | null; onSelect: (label: string) => void }) {
+function AllSpacings({
+  rows,
+  selected,
+  canEdit,
+  onSelect,
+  onEdit,
+}: {
+  rows: SpacingRow[]
+  selected: string | null
+  canEdit: boolean
+  onSelect: (label: string) => void
+  onEdit: (label: string, preset: GridPreset) => void
+}) {
   if (rows.length === 0) return <p className="muted">There is only one grid in each direction, so there is no spacing to show.</p>
   return (
     <div className="grid-axis">
@@ -246,6 +298,7 @@ function AllSpacings({ rows, selected, onSelect }: { rows: SpacingRow[]; selecte
               </td>
               <td>
                 <PrintedBadge printed={row.printed} />
+                {canEdit && row.printed && <SpacingChoice from={row.from} to={row.to} spacingMm={row.spacingMm} printed={row.printed} onEdit={onEdit} />}
               </td>
             </tr>
           ))}
@@ -270,7 +323,7 @@ function AxisTable({
   selected: string | null
   canEdit: boolean
   onSelect: (label: string) => void
-  onEdit: (label: string) => void
+  onEdit: (label: string, preset?: GridPreset) => void
 }) {
   const rows = axisRows(axis, printed)
   return (
@@ -309,6 +362,9 @@ function AxisTable({
               </td>
               <td>
                 {row.spacingMm === null ? '—' : <PrintedBadge printed={row.printed} />}
+                {canEdit && row.spacingMm !== null && row.printed && (
+                  <SpacingChoice from={axis.lines[i - 1]!.label} to={row.label} spacingMm={row.spacingMm} printed={row.printed} onEdit={onEdit} />
+                )}
               </td>
             </tr>
           ))}

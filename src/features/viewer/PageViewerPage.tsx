@@ -18,7 +18,8 @@ import {
 } from '../../api/processing'
 import { GridDialog } from './GridDialog'
 import { GridFileDialog } from './GridFileDialog'
-import { BLANK_GRID_FORM, initialForm, slopeBetween, type GridForm } from './gridForm'
+import { BLANK_GRID_FORM, initialForm, presetDistance, slopeBetween, type GridForm } from './gridForm'
+import type { GridPreset } from './exportedGrids'
 import { editMember, listPageIssues, listPageMembers } from '../../api/members'
 import { getProject } from '../../api/projects'
 import type { ColumnSymbol, DrawingPageListItem, ExtractedMember, GridLine, RunChangeMember } from '../../api/types'
@@ -540,9 +541,13 @@ export function PageViewerPage() {
     },
     [pageId, detailRun],
   )
-  const editGridFromList = (label: string) => {
+  const editGridFromList = (label: string, preset?: GridPreset) => {
     const line = lineOfGrid(label, true)
-    if (line) editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line)
+    if (!line) return
+    editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line)
+    if (!preset || !detail) return
+    const reference = lineOfGrid(preset.reference, true)
+    setGridDialog((d) => d && { ...d, form: presetDistance(d.form, detailRun?.grids ?? [], reference, d.point, detail.rotation, preset.distanceMm) })
   }
   const carryDistances = useMutation({
     mutationFn: () => carryGridDistances(projectId),

@@ -306,3 +306,37 @@ describe('Grids panel', () => {
     expect(onSelect).toHaveBeenCalledWith('2')
   })
 })
+
+describe('Grids panel: printed or scaled', () => {
+  // 1-2 is exported at the 19'-0" drawn, though 16'-5" is printed
+  const disagreeing = [printed(['1', '2'], 5003.8, "16'-5\"", { agrees: false, drawn_mm: 5791.2 })]
+
+  it('switches a spacing that follows the drawing to the printed value', async () => {
+    const { onEdit } = setup({ printed: disagreeing })
+    await showing('X grids')
+    await userEvent.click(screen.getByRole('button', { name: "Use the printed 16'-5\" for grid 2 from grid 1" }))
+    expect(onEdit).toHaveBeenCalledWith('2', { reference: '1', distanceMm: 5003.8 })
+    expect(screen.queryByRole('button', { name: /^Use the scaled/ })).toBeNull()
+  })
+
+  it('switches a spacing that follows the print to the drawn value, to the inch as it is exported', async () => {
+    const { onEdit } = setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\"", { drawn_mm: 5000 })] })
+    await userEvent.click(screen.getByRole('button', { name: "Use the scaled 16'-5\" for grid 2 from grid 1" }))
+    expect(onEdit).toHaveBeenCalledWith('2', { reference: '1', distanceMm: 197 * 25.4 })
+    expect(screen.queryByRole('button', { name: /^Use the printed/ })).toBeNull()
+  })
+
+  it('offers it in the All table too', async () => {
+    const { onEdit } = setup({ printed: disagreeing })
+    await userEvent.click(screen.getByRole('button', { name: "Use the printed 16'-5\" for grid 2 from grid 1" }))
+    expect(onEdit).toHaveBeenCalledWith('2', { reference: '1', distanceMm: 5003.8 })
+  })
+
+  it('offers nothing when both agree, or to people who cannot edit', () => {
+    const agreeing = setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\"")] })
+    expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
+    agreeing.unmount()
+    setup({ printed: disagreeing, canEdit: false })
+    expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
+  })
+})

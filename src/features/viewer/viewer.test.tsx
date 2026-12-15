@@ -558,6 +558,35 @@ describe('Page workspace', () => {
     expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('A')
   })
 
+  it('fills the grid form with the printed spacing picked on the Grids tab, and saves it', async () => {
+    let posted: unknown
+    server.use(
+      // grid 2 drawn 19'-0" right of grid 1, with 16'-5" printed between them
+      http.get('*/api/v1/drawing-pages/:id/', () => {
+        const run = mockDrawings.sets[0]!.pages[0]!.current_run as unknown as { grids: { label: string }[]; grid_spacings: unknown[] } | null
+        if (run && !run.grids.some((g) => g.label === '2')) {
+          run.grids.push({ ...run.grids[0]!, label: '2', x1: 321, x2: 321, bubbles: [] } as { label: string })
+          run.grid_spacings = [{ grids: ['1', '2'], text: "16'-5\"", value_mm: 5003.8, drawn_mm: 5791.2, agrees: false }]
+        }
+      }),
+      http.post('*/api/v1/drawing-pages/:id/grids/', async ({ request }) => {
+        posted = await request.clone().json()
+      }),
+    )
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Grids'))
+    const panel = screen.getByRole('tabpanel')
+    await userEvent.click(await within(panel).findByRole('button', { name: "Use the printed 16'-5\" for grid 2 from grid 1" }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Grid Line' })
+    expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('2')
+    expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`16' 5"`)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save Grid' }))
+    await waitFor(() => expect(posted).toMatchObject({ action: 'edit', label: '2', grid: { reference: '1', distance: `16' 5"`, direction: '+' } }))
+  })
+
   it('changes the scale of this page, and goes back to the drawing\'s', async () => {
     await openViewer()
     await runPlan()
