@@ -8,6 +8,7 @@ import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
 import { preloadRoutes, renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
+import globalCss from '../../styles/global.css?raw'
 
 /** A "Show" option of the drawing toolbar: opens the menu when it is closed. */
 async function showOption(name: string | RegExp) {
@@ -380,6 +381,88 @@ describe('Page workspace', () => {
     fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
     expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
     await waitFor(() => expect(container.querySelector('.member-span line')!.getAttribute('x2')).toBe(String(305 * zoom)))
+  })
+
+  it('keeps the angle of a member while its end is dragged with Shift held', async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
+    expect(screen.getByText(/Hold Shift to keep its angle/)).toBeInTheDocument()
+    const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
+    const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+    const at = (x: number, y: number) => ({ clientX: x * zoom, clientY: (1684 - y) * zoom })
+    const line = () => container.querySelector('.member-span line')!
+    const level = line().getAttribute('y1')
+
+    // A press with Shift would extend a selection made before it across the page
+    document.getSelection()!.selectAllChildren(table)
+    // The line crosses grid 1 at x = 150 and runs along grid A, which is therefore no snap
+    const start = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="start"]')!
+    fireEvent.pointerDown(start, { button: 0, ...at(150, 95) })
+    expect(document.getSelection()!.rangeCount).toBe(0)
+    fireEvent.pointerMove(start, { ...at(154, 130), shiftKey: true })
+    expect(container.querySelector('.member-span__snap')).toHaveTextContent(/^On grid 1 · /)
+    fireEvent.pointerUp(start, { ...at(154, 130), shiftKey: true })
+
+    fireEvent.pointerDown(end, { button: 0, ...at(450, 95) })
+    fireEvent.pointerMove(end, { ...at(305, 130), shiftKey: true })
+    expect(container.querySelector('.member-span__snap')).toHaveTextContent(`Angle locked · 17'-2 11/16"`)
+    expect(line().getAttribute('y2')).toBe(level)
+    fireEvent.pointerUp(end, { ...at(305, 130), shiftKey: true })
+
+    expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
+    await waitFor(() => expect(line().getAttribute('x2')).toBe(String(305 * zoom)))
+    expect(line().getAttribute('y2')).toBe(level)
+  })
+
+  it('undoes and redoes a dragged end, its line and its length, and the open form follows', async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'Edit W12X26, member 2' }))
+    const length = () => screen.getByRole('textbox', { name: 'Length' })
+    expect(length()).toHaveValue("33'-4\"")
+    const undo = () => screen.getByRole('button', { name: 'Undo' })
+    expect(undo()).toBeDisabled()
+
+    await waitFor(() => expect(container.querySelector('.member-span__handle[data-end="end"]')).not.toBeNull())
+    const end = container.querySelector<SVGCircleElement>('.member-span__handle[data-end="end"]')!
+    const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+    const endX = () => container.querySelector('.member-span line')!.getAttribute('x2')
+    fireEvent.pointerDown(end, { button: 0, clientX: 450 * zoom, clientY: (1684 - 95) * zoom })
+    fireEvent.pointerMove(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
+    await waitFor(() => expect(length()).toHaveValue("17'-3\""))
+    expect(undo()).toHaveAttribute('title', 'Undo: W12X26 end moved (Ctrl+Z)')
+
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(await screen.findByText('Undone: W12X26 end moved')).toBeInTheDocument()
+    await waitFor(() => expect(length()).toHaveValue("33'-4\""))
+    expect(endX()).toBe(String(450 * zoom))
+    expect(undo()).toBeDisabled()
+
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(await screen.findByText('Redone: W12X26 end moved')).toBeInTheDocument()
+    await waitFor(() => expect(length()).toHaveValue("17'-3\""))
+    expect(endX()).toBe(String(305 * zoom))
+  })
+
+  it('styles the member hint and the "not processed" notice apart, so neither is shifted off the drawing', async () => {
+    const style = document.createElement('style')
+    style.textContent = globalCss
+    document.head.append(style)
+    onTestFinished(() => style.remove())
+    await openViewer()
+
+    const notice = getComputedStyle(await screen.findByText(/^This page has not been processed yet\. Open Page/))
+    expect(notice.position).toBe('absolute')
+    expect(notice.transform).toBe('translateX(-50%)')
+
+    const table = await runPlan()
+    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    const hint = getComputedStyle(await screen.findByText(/^Drag a purple end to move it/))
+    expect(hint.position).toBe('sticky')
+    expect(hint.transform).not.toContain('translate')
   })
 
   it('filters by section type and can hide the outlines', async () => {

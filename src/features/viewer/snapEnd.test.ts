@@ -32,3 +32,45 @@ describe('snapEnd (team, 10 Dec 2026)', () => {
     expect(snapEnd([306, 150], { grids: [arc], members: [self], tolerance: 10, exclude: 'self' })).toEqual({ point: [306, 150], label: null })
   })
 })
+
+describe('snapEnd with the angle locked', () => {
+  // A member rising 1 in 2 from (200, 100): its line meets x = 300 at (300, 150).
+  const along: [[number, number], [number, number]] = [[200, 100], [280, 140]]
+  const options = { grids: [], members: [], tolerance: 10, along }
+  const expectSnap = (snap: ReturnType<typeof snapEnd>, [x, y]: [number, number], label: string) => {
+    expect(snap.label).toBe(label)
+    expect(snap.point[0]).toBeCloseTo(x)
+    expect(snap.point[1]).toBeCloseTo(y)
+  }
+
+  it('keeps the end on the line of the member, however far off it the pointer is', () => {
+    expectSnap(snapEnd([290, 170], options), [300, 150], 'Angle locked')
+    expectSnap(snapEnd([340, 220], options), [360, 180], 'Angle locked')
+  })
+
+  it('snaps where that line crosses a grid line or a member', () => {
+    expectSnap(snapEnd([305, 150], { ...options, grids: [grid('D', 300, 0, 300, 20)] }), [300, 150], 'On grid D')
+    const girder = member('g', [[300, 100], [300, 180]], 'W24X55')
+    expectSnap(snapEnd([305, 150], { ...options, members: [girder] }), [300, 150], 'On W24X55')
+  })
+
+  it('does not leave the line for a grid crossing beside it', () => {
+    const beside = [grid('E', 308, 0, 308, 300), grid('5', 0, 156, 400, 156)]
+    expectSnap(snapEnd([300, 156], { ...options, grids: beside }), [308, 154], 'On grid E')
+  })
+
+  it('passes over a member that stops short of the line', () => {
+    const short = member('g', [[300, 10], [300, 100]], 'W24X55')
+    expectSnap(snapEnd([300, 150], { ...options, members: [short] }), [300, 150], 'Angle locked')
+  })
+
+  it('passes over a grid line the member all but runs along', () => {
+    const nearlyParallel = grid('3', 200, 101, 360, 180)
+    const at: [number, number] = [360, 180]
+    expectSnap(snapEnd(at, { ...options, grids: [nearlyParallel] }), at, 'Angle locked')
+  })
+
+  it('only follows the line when the tolerance is 0 (Shift + Alt)', () => {
+    expectSnap(snapEnd([305, 150], { ...options, grids: [grid('D', 300, 0, 300, 20)], tolerance: 0 }), [304, 152], 'Angle locked')
+  })
+})

@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 import type { WireframeElement, WireframeGrid } from '../../api/types'
 import { signedFeetInches, signedFeetInchesSixteenths } from '../abm/format'
-import type { Snap } from '../viewer/snapEnd'
+import type { Point, Snap } from '../viewer/snapEnd'
 import { canDragEnds, endsAfterMove, snapModelEnd } from './dragEnd'
 import { elementPoints } from './elementPoints'
 import { gridSegments } from './gridGeometry'
@@ -41,7 +41,8 @@ interface Wireframe3DProps {
   /** Tekla checking colours: a colour (#hex) per element id, in place of the usual ones. */
   colours?: Map<string, string> | null
   /** Given: the selected beam's ends can be dragged (3D and Top views), snapping to grid
-   *  crossings, beams at its level and grid lines (Alt: no snapping). Called on release. */
+   *  crossings, beams at its level and grid lines (Alt: no snapping; Shift: the angle in plan is
+   *  kept). Called on release. */
   onMoveEnd?: (element: WireframeElement, ends: { start: [number, number, number]; end: [number, number, number] }) => void
 }
 
@@ -580,6 +581,7 @@ export default function Wireframe3D({
     onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
       if (event.button !== 0 || !selectedItem) return
       event.stopPropagation()
+      document.getSelection()?.removeAllRanges() // else Shift selects the page's text up to here
       event.currentTarget.setPointerCapture?.(event.pointerId)
       const p = which === 'start' ? selectedItem.a : selectedItem.b
       const box = viewportRef.current!.getBoundingClientRect()
@@ -591,8 +593,10 @@ export default function Wireframe3D({
       const at = planAt(event.clientX, event.clientY, z)
       const near = planAt(event.clientX + SNAP_PX, event.clientY, z)
       if (!at) return
-      const tolerance = near ? Math.hypot(near[0] - at[0], near[1] - at[1]) : 0
-      const snap = event.altKey ? { point: at, label: null } : snapModelEnd(at, { grids: grids ?? [], elements, z, tolerance, exclude: selectedItem.e.id })
+      const tolerance = near && !event.altKey ? Math.hypot(near[0] - at[0], near[1] - at[1]) : 0
+      const { a, b } = selectedItem
+      const along: [Point, Point] | undefined = event.shiftKey ? [[a.x, a.y], [b.x, b.y]] : undefined
+      const snap = snapModelEnd(at, { grids: grids ?? [], elements, z, tolerance, exclude: selectedItem.e.id, along })
       const box = viewportRef.current!.getBoundingClientRect()
       setDrag({ ...dragging, snap, x: event.clientX - box.left, y: event.clientY - box.top })
     },

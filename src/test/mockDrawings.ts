@@ -236,6 +236,18 @@ function display(mm: number | null): string {
   return `${Math.floor(inches / 12)}'-${inches % 12}"`
 }
 
+/** A camber as typed (3/4", 1 1/2", 0.75): millimetres, and shown to the nearest 1/16". */
+function camber(typed: string): { mm: string; display: string } {
+  const inches = typed.split(' ').reduce((sum, part) => {
+    const [top, bottom] = part.split('/').map(Number)
+    return sum + top! / (bottom ?? 1)
+  }, 0)
+  let [top, bottom] = [Math.round(inches * 16), 16]
+  while (top % 2 === 0 && bottom > 1) [top, bottom] = [top / 2, bottom / 2]
+  const [whole, rest] = [Math.floor(top / bottom), top % bottom]
+  return { mm: (inches * 25.4).toFixed(1), display: `${[whole || '', rest ? `${rest}/${bottom}` : ''].filter(Boolean).join(' ')}"` }
+}
+
 type AbmMock = MockMember & { page_number: number; drawing_set: { id: string; original_filename: string }; source: string }
 
 const DRAFT_STATES = ['processed', 'reviewed', 'added']
@@ -1770,10 +1782,16 @@ export const drawingHandlers = [
     const found = findMember(params.id as string)!
     const m = found.member
     if (!['processed', 'added'].includes(pageById(found.pageId)!.status)) return err(409, 'page_review_complete', 'This page’s review is complete. Reopen the review to make changes.')
-    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
+    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; mark?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
     if (body.version !== m.version) return err(409, 'stale_version', 'This member was changed by someone else. Reload to see the latest values.')
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
+    if (body.designation?.trim() === '') return err(400, 'validation_error', 'Some fields are invalid.', { designation: ['This field may not be blank.'] })
+    if (body.mark !== undefined) {
+      before.mark = m.mark
+      m.mark = body.mark
+      after.mark = m.mark
+    }
     if (body.designation !== undefined) {
       before.designation = m.designation
       m.designation = body.designation.replace(/\s+/g, '').toUpperCase()
@@ -1801,19 +1819,22 @@ export const drawingHandlers = [
       const typed = body.camber.trim().replace(/"$/, '')
       if (typed && !/^(\d+(\.\d+)?( \d+\/\d+)?|\d+\/\d+)$/.test(typed)) return err(400, 'validation_error', 'Some fields are invalid.', { camber: ['Type the camber in inches, e.g. 3/4" or 1 1/2".'] })
       before.camber_mm = m.camber_mm
-      m.camber_display = typed ? `${typed}"` : ''
-      m.camber_mm = typed ? 'set' : null
+      const read = typed ? camber(typed) : null
+      m.camber_display = read?.display ?? ''
+      m.camber_mm = read?.mm ?? null
       after.camber_mm = m.camber_mm
     }
     if (body.geometry !== undefined) {
-      // A moved end: the length follows at the mock pages' 1/8" = 1'-0".
+      // A moved end: the length follows at the mock pages' 1/8" = 1'-0", unless one is sent too.
       before.geometry = m.geometry
       m.geometry = body.geometry as never
-      const [[ax, ay], [bx, by]] = body.geometry as [[number, number], [number, number]]
-      const length = Math.round((Math.hypot(bx - ax, by - ay) / 72) * 96 * 254) / 10
-      ;(m as { length_mm: unknown }).length_mm = length.toFixed(1)
-      m.length_display = display(length)
-      m.warnings = m.warnings.filter((w) => w !== 'length_not_determined')
+      if (body.length === undefined) {
+        const [[ax, ay], [bx, by]] = body.geometry as [[number, number], [number, number]]
+        const length = Math.round((Math.hypot(bx - ax, by - ay) / 72) * 96 * 254) / 10
+        ;(m as { length_mm: unknown }).length_mm = length.toFixed(1)
+        m.length_display = display(length)
+        m.warnings = m.warnings.filter((w) => w !== 'length_not_determined')
+      }
       after.geometry = m.geometry
     }
     if (body.member_type !== undefined) {

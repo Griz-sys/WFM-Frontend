@@ -10,6 +10,7 @@ import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { MEMBER_TYPES } from './memberTypes'
+import { MEMBER_CHANGE } from './useMemberCache'
 
 interface BulkReviewBarProps {
   pageId: string
@@ -31,6 +32,7 @@ export function BulkReviewBar({ pageId, chosen, onSaved, onStale, onClear }: Bul
   const count = chosen.length
   const noun = `${count} ${count === 1 ? 'member' : 'members'}`
   const save = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: (action: Action) => reviewMembers(pageId, chosen, action),
     meta: { suppressErrorToast: true },
     onSuccess: (saved, action) => {

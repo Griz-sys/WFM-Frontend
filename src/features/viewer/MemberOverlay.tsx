@@ -5,7 +5,7 @@ import { signedFeetInchesSixteenths } from '../abm/format'
 import { toViewportRect } from './geometry'
 import { memberKind } from './memberAppearance'
 import type { PageViewport } from './pdf'
-import { type Snap, snapEnd } from './snapEnd'
+import { type Point, type Snap, snapEnd } from './snapEnd'
 import { TEKLA_COLOURS, type TeklaColour } from './teklaColours'
 
 interface MemberOverlayProps {
@@ -18,7 +18,8 @@ interface MemberOverlayProps {
   /** Tekla checking colours by member id: each coloured member is drawn along its span too. */
   colours?: Map<string, TeklaColour> | null
   /** Given: the selected member's ends can be dragged; they snap to the page's grid crossings,
-   *  other members and grid lines (Alt: no snapping). Called with the new line on release. */
+   *  other members and grid lines (Alt: no snapping; Shift: the angle is kept). Called with the
+   *  new line on release. */
   onMoveEnd?: (member: ExtractedMember, geometry: number[][]) => void
   grids?: GridLine[]
   /** The page's scale (real ÷ drawing): the length is shown while an end is dragged. */
@@ -71,16 +72,20 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
           onPointerDown: (event: PointerEvent<SVGCircleElement>) => {
             if (event.button !== 0) return
             event.stopPropagation() // not a pan of the drawing
+            document.getSelection()?.removeAllRanges() // else Shift selects the page's text up to here
             event.currentTarget.setPointerCapture?.(event.pointerId)
             const [x, y] = selected!.geometry[end] as [number, number]
             setMoving({ id: selected!.id, end, snap: { point: [x, y], label: null } })
           },
           onPointerMove: (event: PointerEvent<SVGCircleElement>) => {
             if (!dragging || dragging.end !== end) return
-            const at = pdfPoint(event)
-            const snap = event.altKey
-              ? { point: at, label: null }
-              : snapEnd(at, { grids: grids ?? [], members, tolerance: SNAP_PX / viewport.scale, exclude: selected!.id })
+            const snap = snapEnd(pdfPoint(event), {
+              grids: grids ?? [],
+              members,
+              tolerance: event.altKey ? 0 : SNAP_PX / viewport.scale,
+              exclude: selected!.id,
+              along: event.shiftKey ? (selected!.geometry as [Point, Point]) : undefined,
+            })
             setMoving({ ...dragging, snap })
           },
           onPointerUp: (event: PointerEvent<SVGCircleElement>) => {

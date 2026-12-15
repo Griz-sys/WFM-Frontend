@@ -169,6 +169,7 @@ describe('Page review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }))
     expect(await screen.findByText(/Page review complete/)).toBeInTheDocument()
 
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     const locked = await select(1)
     expect(within(locked).getByText(/Reopen the review to change members/)).toBeInTheDocument()
     expect(within(locked).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
@@ -288,6 +289,167 @@ describe('Choosing several members', () => {
   it('offers no tick boxes to viewers', async () => {
     await openProcessedPage('viewer')
     expect(screen.queryByRole('checkbox', { name: /^Choose/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('Undoing manual changes', () => {
+  const undo = () => screen.getByRole('button', { name: 'Undo' })
+  const redo = () => screen.getByRole('button', { name: 'Redo' })
+  const row = (n: number, name?: string) => within(memberButton(n, name).closest('tr')!)
+  const tick = (n: number) => userEvent.click(screen.getByRole('checkbox', { name: `Choose W12X26, member ${n}` }))
+
+  it('takes back an edit, then does it again', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.clear(within(panel).getByLabelText('Section'))
+    await userEvent.type(within(panel).getByLabelText('Section'), 'W12X30')
+    await userEvent.type(within(panel).getByLabelText('Length'), "24'-3\"")
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
+    await within(panel).findByText('Changes saved')
+
+    await userEvent.click(undo())
+    expect(await screen.findByText('Undone: W12X30 edited')).toBeInTheDocument()
+    expect(row(1).queryByText("24'-3\"")).not.toBeInTheDocument()
+    expect(within(editor()).getByLabelText('Section')).toHaveValue('W12X26') // the open form follows
+    expect(within(editor()).getByLabelText('Length')).toHaveValue('')
+
+    await userEvent.click(redo())
+    await waitFor(() => expect(memberButton(1, 'W12X30')).toBeInTheDocument())
+    expect(row(1, 'W12X30').getByText("24'-3\"")).toBeInTheDocument()
+  })
+
+  it('takes back a rejection', async () => {
+    await openProcessedPage()
+    const panel = await select(2)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }))
+    await within(panel).findByText('Marked rejected')
+    await userEvent.click(undo())
+    expect(await screen.findByText('Undone: W12X26 marked rejected')).toBeInTheDocument()
+    expect(row(2).queryByText('Rejected')).not.toBeInTheDocument()
+  })
+
+  it('gives each member of a bulk change its own values back, in one step', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Needs review' }))
+    await within(panel).findByText('Marked needs review')
+    await tick(1)
+    await tick(2)
+    await userEvent.click(within(screen.getByRole('group', { name: 'Chosen members' })).getByRole('button', { name: 'Edit…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit 2 members' })
+    await userEvent.type(within(dialog).getByLabelText('Studs'), '20')
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Also accept them' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save 2 members' }))
+    await screen.findByText('2 members changed and accepted')
+
+    await userEvent.click(undo())
+    expect(await screen.findByText('Undone: 2 members edited')).toBeInTheDocument()
+    expect(row(1).getByText('Needs review')).toBeInTheDocument()
+    expect(row(1).queryByTitle(/Studs and camber/)).not.toBeInTheDocument()
+    expect(row(2).queryByText('Accepted')).not.toBeInTheDocument()
+    expect(row(2).getByTitle(/Studs and camber/)).toHaveTextContent('(12) C=3/4"')
+  })
+
+  it('takes back “Accept all”', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Accept all (2)' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept all remaining' }))
+    await screen.findByText('Accepted 2 members')
+    await userEvent.click(undo())
+    expect(await screen.findByText('Undone: 2 members marked accepted')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Accept all (2)' })).toBeInTheDocument()
+  })
+
+  it('rejects an added member, and says it stays listed', async () => {
+    await openProcessedPage()
+    await screen.findByRole('table', { name: /Detected members/ })
+    await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
+    const form = screen.getByRole('region', { name: 'Add a missed member' })
+    await userEvent.type(within(form).getByLabelText('Section'), 'W10X12')
+    await userEvent.click(within(form).getByRole('button', { name: 'Add member' }))
+    await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })
+    await userEvent.click(undo())
+    expect(await screen.findByText('Undone: W10X12 added')).toBeInTheDocument()
+    expect(screen.getByText(/stays in the list as rejected/)).toBeInTheDocument()
+    expect(row(4, 'W10X12').getByText('Rejected')).toBeInTheDocument()
+    await userEvent.click(redo())
+    await waitFor(() => expect(row(4, 'W10X12').getByText('Accepted')).toBeInTheDocument())
+  })
+
+  it('goes back through different kinds of change in the order they were made', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
+    await within(panel).findByText('Marked accepted')
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Column 1:/ }))[0]!)
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
+    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
+    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)'))
+
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(await screen.findByText('Column (3)')).toBeInTheDocument()
+    expect(row(1).getByText('Accepted')).toBeInTheDocument()
+    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: W12X26 marked accepted (Ctrl+Z)'))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(row(1).queryByText('Accepted')).not.toBeInTheDocument())
+    expect(undo()).toBeDisabled()
+
+    await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    await waitFor(() => expect(row(1).getByText('Accepted')).toBeInTheDocument())
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
+  })
+
+  it('leaves Ctrl+Z to a text field being typed in', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
+    await within(panel).findByText('Marked accepted')
+    await userEvent.click(within(panel).getByLabelText('Mark'))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(undo()).toBeEnabled()
+    expect(row(1).getByText('Accepted')).toBeInTheDocument()
+  })
+
+  it('never overwrites what someone else changed since', async () => {
+    const { page } = await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
+    await within(panel).findByText('Marked accepted')
+    const [listed] = (await (await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/members/`)).json()) as { id: string; version: number }[]
+    await fetch(`http://localhost/api/v1/members/${listed!.id}/review/`, { method: 'POST', body: JSON.stringify({ version: listed!.version, status: 'rejected' }) })
+
+    await userEvent.click(undo())
+    expect(await screen.findByText(/W12X26 was changed since/)).toBeInTheDocument()
+    await waitFor(() => expect(row(1).getByText('Rejected')).toBeInTheDocument())
+    expect(undo()).toBeDisabled()
+  })
+
+  it('drops a step that can never be undone, and keeps one that failed for now', async () => {
+    await openProcessedPage()
+    const panel = await select(1)
+    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
+    await within(panel).findByText('Marked accepted')
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Column 1:/ }))[0]!)
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
+    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)'))
+
+    const fails = (status: number, code: string) =>
+      server.use(http.post('*/api/v1/drawing-pages/:id/columns/remove/', () => HttpResponse.json({ error: { code, message: code } }, { status })))
+    fails(503, 'unavailable')
+    await userEvent.click(undo())
+    expect(await screen.findByText('Could not undo: Column removed')).toBeInTheDocument()
+    expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)')
+    fails(404, 'no_column_here')
+    await userEvent.click(undo())
+    expect(await screen.findByText(/no longer there/)).toBeInTheDocument()
+    expect(undo()).toHaveAttribute('title', 'Undo: W12X26 marked accepted (Ctrl+Z)')
+  })
+
+  it('is not offered to viewers', async () => {
+    await openProcessedPage('viewer')
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 })
 
@@ -467,9 +629,9 @@ describe('Add grids (as the old Wireframer)', () => {
     refreshed()
 
     invalidate.mockClear()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo grid' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit grid 2' })).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Redo grid' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled()
     refreshed()
   })
 
@@ -593,7 +755,7 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Apply to 1 grid' }))
     expect(await screen.findByText(/Distances from the grids file set on 1 grid/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Upload grids' })).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Undo grid' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
   })
 
   it('uses the grid distances typed on any page on every page drawing the same grids', async () => {
@@ -627,9 +789,9 @@ describe('Removing a column', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Remove this column?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove column' }))
     expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo remove' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(await screen.findByText('Column (3)')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Undo remove' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
 
   it('finds the columns drawn like one removed, after confirming', async () => {
@@ -733,7 +895,7 @@ describe('Remove in box', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(/Removed 1 column/)).toBeInTheDocument()
     expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo box remove' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(await screen.findByText('Column (3)')).toBeInTheDocument()
   })
 
@@ -746,8 +908,8 @@ describe('Remove in box', () => {
     expect(within(dialog).getByLabelText(/1 grid \(1\)/)).toBeChecked()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(/Removed .*1 grid/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo box remove' }))
-    expect(await screen.findByText('Brought back what the box removed')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Undone: Box removal')).toBeInTheDocument()
   })
 
   it('offers no box removal to viewers', async () => {

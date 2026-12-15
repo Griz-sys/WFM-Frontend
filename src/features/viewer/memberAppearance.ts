@@ -126,3 +126,8 @@ export function labelExtras(member: { studs_text?: string; camber_display?: stri
     .filter(Boolean)
     .join(' ')
 }
+
+/** A member's name in the lists: its section, or its type when it has none (a column the
+ *  Column Scheduler added for a symbol with no size beside it). */
+export const memberName = (m: { designation: string; member_type: string }) =>
+  m.designation || `${m.member_type ? m.member_type[0]!.toUpperCase() + m.member_type.slice(1) : 'Member'} (no size)`

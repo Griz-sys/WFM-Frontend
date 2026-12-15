@@ -12,6 +12,7 @@ import { countedElsewhere, isColumnMember, lengthNote, MATCH_LABELS } from '../v
 import { formatKg, formatLb } from '../abm/format'
 import { REVIEW_STATUS } from './reviewStatus'
 import { MEMBER_TYPES } from './memberTypes'
+import { MEMBER_CHANGE } from './useMemberCache'
 
 interface MemberEditorProps {
   member: ExtractedMember
@@ -98,18 +99,21 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
   }
 
   const save = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: (changes: MemberChanges) => editMember(member.id, member.version, changes, form.reason),
     meta: { suppressErrorToast: true },
     onSuccess: (saved) => done(saved, 'Changes saved'),
     onError: handle,
   })
   const decide = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: (status: ReviewStatus) => reviewMember(member.id, member.version, status, form.reason),
     meta: { suppressErrorToast: true },
     onSuccess: (saved) => done(saved, `Marked ${REVIEW_STATUS[saved.review_status].label.toLowerCase()}`),
     onError: handle,
   })
   const restore = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: () => restoreMember(member.id, member.version),
     meta: { suppressErrorToast: true },
     onSuccess: (saved) => {
