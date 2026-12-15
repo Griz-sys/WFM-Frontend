@@ -17,6 +17,12 @@ export function nearestGridPoint(points: GridPoint[] | null | undefined, point: 
   return best
 }
 
+/** A grid whose place is settled: set by a person, carried from another page, or spaced by a
+ *  printed dimension (``printed``, by label). The rest are drawn boldly until they are. */
+export function isConfirmedGrid(grid: GridLine, printed?: ReadonlySet<string>): boolean {
+  return Boolean(grid.person || grid.from_page != null || printed?.has(grid.label))
+}
+
 const collator = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: 'base',

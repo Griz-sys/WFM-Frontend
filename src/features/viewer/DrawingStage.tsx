@@ -5,7 +5,9 @@ import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { Button } from '../../components/ui/Button'
 import { describeColumn } from './columnSymbols'
 import { toViewportRect } from './geometry'
-import { gridsBox } from './grids'
+import { DockedGridLabels } from './DockedGridLabels'
+import { arcScreenPoints } from './gridLabelDock'
+import { gridsBox, isConfirmedGrid } from './grids'
 import { MemberOverlay } from './MemberOverlay'
 import type { loadPdf, PageViewport } from './pdf'
 import { PdfPageCanvas } from './PdfPageCanvas'
@@ -489,6 +491,17 @@ export function DrawingStage(props: DrawingStageProps) {
           </div>
         )}
       </div>
+      {gridsShown.length > 0 && viewport && pdfState.data && Math.abs(viewport.scale - zoom) < 0.001 && (
+        <DockedGridLabels
+          scrollRef={scrollRef}
+          layerRef={layerRef}
+          viewport={viewport}
+          grids={gridsShown}
+          printed={props.printedGrids}
+          highlight={props.highlightGrid ?? null}
+          onGridClick={placing ? undefined : props.onGridClick}
+        />
+      )}
       {props.legend && <div className="stage__legend">{props.legend}</div>}
     </section>
   )
@@ -655,7 +668,7 @@ function GridOverlay({
             data-drawn={g.drawn}
             data-secondary={g.secondary ? 'true' : undefined}
             data-person={g.person ? 'true' : undefined}
-            data-confirmed={g.person || g.from_page != null || printed?.has(g.label) ? 'true' : 'false'}
+            data-confirmed={isConfirmedGrid(g, printed) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
           >
             {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}
@@ -728,10 +741,7 @@ function GridOverlay({
 
 /** A curved grid line (OD-33) as screen points along its arc. */
 function arcPoints(viewport: PageViewport, arc: { cx: number; cy: number; r: number; a0: number; a1: number }): string {
-  const steps = Math.max(8, Math.ceil(((arc.a1 - arc.a0) * 180) / Math.PI / 3))
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const a = arc.a0 + ((arc.a1 - arc.a0) * i) / steps
-    const [x, y] = viewport.convertToViewportPoint(arc.cx + arc.r * Math.cos(a), arc.cy + arc.r * Math.sin(a)) as [number, number]
-    return `${x},${y}`
-  }).join(' ')
+  return arcScreenPoints(viewport, arc)
+    .map(([x, y]) => `${x},${y}`)
+    .join(' ')
 }
