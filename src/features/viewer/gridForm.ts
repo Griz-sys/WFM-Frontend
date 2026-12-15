@@ -151,9 +151,9 @@ function offsetFrom(orientation: Orientation, ref: GridLine, point: [number, num
   return (px - ax) * nx + (py - ay) * ny
 }
 
-/** 126.5 → 10' 6 1/2" to the nearest 1/16"; '' when it rounds to nothing (what the distance field takes). */
-function feetInchesText(inches: number): string {
-  const text = signedFeetInchesSixteenths(String(inches * MM_PER_INCH))
+/** 3213.1 → 10' 6 1/2" to the nearest 1/16"; '' when it rounds to nothing (what the distance field takes). */
+export function distanceText(mm: number): string {
+  const text = signedFeetInchesSixteenths(String(mm))
   return !text || text === `0'-0"` ? '' : text.replace("'-", "' ")
 }
 
@@ -171,9 +171,27 @@ export function measuredFrom(
   return {
     ...form,
     reference: ref.label,
-    distance: scaleRatio ? feetInchesText((Math.abs(offset) * scaleRatio) / 72) : '',
+    distance: scaleRatio ? distanceText((Math.abs(offset) * scaleRatio * MM_PER_INCH) / 72) : '',
     direction: offset < 0 ? '-' : '+',
   }
+}
+
+/** The form measured from ``ref`` by a given distance, on the side the drawing shows. The form is
+ *  unchanged when ``ref`` is not drawn, since the side is unknown. */
+export function presetDistance(
+  form: GridForm,
+  grids: GridLine[],
+  ref: GridLine | undefined,
+  point: [number, number],
+  rotation: number,
+  distanceMm: number,
+): GridForm {
+  if (!ref) return form
+  // a diagonal's reference is listed only under its group
+  const slope = form.orientation === 'diagonal' ? slopeOf(ref) : null
+  const group = slope === null ? undefined : slopeGroups(grids).find((g) => Math.abs(g.slope - slope) <= SLOPE_TOLERANCE)
+  const measured = measuredFrom(form, ref, point, rotation, null)
+  return { ...measured, group: group ? String(group.slope) : form.group, distance: distanceText(distanceMm) }
 }
 
 export interface NearestContext {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { GridLine, GridSpacing } from '../../api/types'
-import { axisKey, axisName, axisRows, notExported, parseExportedGrids, spacingRows, unmatchedPrinted } from './exportedGrids'
+import { axisKey, axisName, axisRows, notExported, parseExportedGrids, spacingChoices, spacingRows, unmatchedPrinted } from './exportedGrids'
 
 const HEADER = 'index,direction,values,labels,angle_deg,origin_x_mm,origin_y_mm'
 const CSV = [HEADER, '0,X,0.0 5791.2 11582.4,1 2 3,,,', '1,Y,0.0 6096.0,A B,,,', '2,A,0.0 914.4,X1 X2,30.0,100.0,200.0', ''].join('\n')
@@ -93,7 +93,7 @@ describe('the rows of one axis', () => {
   it('puts the printed spacing on the later line of a neighbouring pair, in either order', () => {
     const rows = axisRows(x!, [printed(['2', '1'], 5791.2)])
     expect(rows[0]?.printed).toBeNull()
-    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5791.2, agrees: true, scaled: false })
+    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5791.2, agrees: true, scaled: false, drawnMm: 5791.2 })
     expect(rows[2]?.printed).toBeNull()
   })
 
@@ -107,7 +107,7 @@ describe('the rows of one axis', () => {
   it('says the export follows the drawing at its scale when the printed value does not fit the drawing', () => {
     // 19'-0" drawn, 16'-5" printed: the backend leaves the printed value out and places the grid by the scale
     const rows = axisRows(x!, [printed(['1', '2'], 5000, { agrees: false, drawn_mm: 5791.2 })])
-    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5000, agrees: false, scaled: true })
+    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5000, agrees: false, scaled: true, drawnMm: 5791.2 })
   })
 
   it('does not call it scaled when the export is not where the drawing is either (a corrected grid table)', () => {
@@ -184,7 +184,7 @@ describe('every spacing at once', () => {
 
   it('carries the printed spacing of a pair', () => {
     const rows = spacingRows(axes, [printed(['3', '2'], 5000)])
-    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5000, agrees: false, scaled: false })
+    expect(rows[1]?.printed).toEqual({ text: 'printed', valueMm: 5000, agrees: false, scaled: false, drawnMm: 5000 })
     expect(rows[0]?.printed).toBeNull()
   })
 
@@ -205,5 +205,26 @@ describe('naming the directions', () => {
   it('gives each axis its own key, even two angled families', () => {
     const keys = [x!, y!, angled!, { ...angled!, angleDeg: 60 }].map((axis, i) => axisKey(axis, i))
     expect(new Set(keys).size).toBe(4)
+  })
+})
+
+describe('which value a person can switch a spacing to', () => {
+  const match = (agrees: boolean, drawnMm: number | null) => ({ text: 'printed', valueMm: 5000, agrees, scaled: false, drawnMm })
+
+  it('offers the printed value on a spacing that follows the drawing', () => {
+    expect(spacingChoices(5791.2, match(false, 5791.2))).toEqual({ printed: true, scaled: false })
+  })
+
+  it('offers the scaled value on a spacing that follows a printed value the drawing disagrees with', () => {
+    expect(spacingChoices(5000, match(true, 5791.2))).toEqual({ printed: false, scaled: true })
+  })
+
+  it('offers neither when the printed and drawn values agree, allowing for the inch rounding', () => {
+    expect(spacingChoices(5003, match(true, 5020))).toEqual({ printed: false, scaled: false })
+  })
+
+  it('offers both when the spacing is neither, and only printed when nothing was measured', () => {
+    expect(spacingChoices(6500, match(false, 5791.2))).toEqual({ printed: true, scaled: true })
+    expect(spacingChoices(6500, match(false, null))).toEqual({ printed: true, scaled: false })
   })
 })

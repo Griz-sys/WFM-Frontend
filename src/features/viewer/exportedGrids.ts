@@ -74,6 +74,14 @@ export interface PrintedMatch {
   /** The printed value does not fit the drawing at its scale, so the backend left it out and the
    *  export follows the drawing: the spacing is what the drawing measures, not what is printed. */
   scaled: boolean
+  /** Measured on the drawing at its scale; null when it was not measured. */
+  drawnMm: number | null
+}
+
+/** The distance a person picked for a grid, from the grid before it. */
+export interface GridPreset {
+  reference: string
+  distanceMm: number
 }
 
 export interface AxisRow {
@@ -117,10 +125,19 @@ export function axisRows(axis: ExportedAxis, printed: GridSpacing[] | null | und
               agrees: Math.abs(spacingMm - match.value_mm) <= AGREE_MM,
               // only a printed value the drawing confirms places a grid (the backend's ``gridmap``)
               scaled: match.agrees === false && match.drawn_mm !== null && Math.abs(spacingMm - match.drawn_mm) <= DRAWN_MM && Math.abs(spacingMm - match.value_mm) > AGREE_MM,
+              drawnMm: match.drawn_mm,
             }
           : null,
     }
   })
+}
+
+/** Which of the printed and the drawn value a spacing could be changed to. */
+export function spacingChoices(spacingMm: number, { valueMm, drawnMm }: PrintedMatch): { printed: boolean; scaled: boolean } {
+  return {
+    printed: Math.abs(spacingMm - valueMm) > AGREE_MM,
+    scaled: drawnMm !== null && Math.abs(spacingMm - drawnMm) > DRAWN_MM,
+  }
 }
 
 /** What a direction is called on its button and in the All table. */

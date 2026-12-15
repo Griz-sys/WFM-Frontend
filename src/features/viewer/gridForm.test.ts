@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { DrawingPage, GridLine } from '../../api/types'
 import {
   BLANK_GRID_FORM,
+  distanceText,
   initialForm,
   measuredFrom,
+  presetDistance,
   referencesFor,
   seenDirection,
   seenOrientation,
@@ -126,5 +128,32 @@ describe('a new grid opens with the closest grid of its group as reference', () 
 
   it('never prefills a grid being edited', () => {
     expect(initialForm(page(0), [v1, v2], 'V1', [310, 500])).toMatchObject({ label: 'V1', reference: '', distance: '' })
+  })
+})
+
+describe('a spacing preset from the Grids tab', () => {
+  const v1 = grid('V1', 100, 0, 100, 1000, 'vertical')
+  const v2 = grid('V2', 400, 0, 400, 1000, 'vertical')
+
+  it('writes a distance as the field takes it', () => {
+    expect(distanceText(5003.8)).toBe(`16' 5"`)
+    expect(distanceText(5005.3875)).toBe(`16' 5 1/16"`)
+  })
+
+  it('measures from the given grid, on the side the drawing shows, by the given distance', () => {
+    const form = { ...BLANK_GRID_FORM, label: 'V2' }
+    expect(presetDistance(form, [v1, v2], v1, [400, 500], 0, 5003.8)).toMatchObject({ reference: 'V1', distance: `16' 5"`, direction: '+' })
+    expect(presetDistance(form, [v1, v2], v2, [100, 500], 0, 5003.8)).toMatchObject({ reference: 'V2', direction: '-' })
+  })
+
+  it('chooses the diagonal group of the reference, so it is listed', () => {
+    const d1 = grid('D1', 0, 0, 100, 100, 'diagonal')
+    const d2 = grid('D2', 200, 0, 300, 100, 'diagonal')
+    const form = { ...BLANK_GRID_FORM, label: 'D2', orientation: 'diagonal' as const, slope: '1' }
+    expect(presetDistance(form, [d1, d2], d1, [250, 50], 0, 5003.8)).toMatchObject({ group: '1', reference: 'D1', distance: `16' 5"` })
+  })
+
+  it('leaves the form as it was when the reference line is not on the drawing', () => {
+    expect(presetDistance(BLANK_GRID_FORM, [v1], undefined, [400, 500], 0, 5003.8)).toEqual(BLANK_GRID_FORM)
   })
 })
