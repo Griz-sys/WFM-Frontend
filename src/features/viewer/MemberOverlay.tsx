@@ -3,7 +3,7 @@ import { type CSSProperties, memo, type MouseEvent, type PointerEvent, useMemo, 
 import type { ExtractedMember, GridLine } from '../../api/types'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { toViewportRect } from './geometry'
-import { memberKind } from './memberAppearance'
+import { memberState, type MemberState } from './memberAppearance'
 import type { PageViewport } from './pdf'
 import { type Point, type Snap, snapEnd } from './snapEnd'
 import { TEKLA_COLOURS, type TeklaColour } from './teklaColours'
@@ -13,8 +13,15 @@ interface MemberOverlayProps {
   members: ExtractedMember[]
   selectedId: string | null
   hoveredId: string | null
+  /** A click on a member: it is highlighted in the list. Not called for a double-click, nor for
+   *  Ctrl or ⌘ + click (those call `onOpen`). */
   onSelect: (id: string) => void
-  onHover: (id: string | null) => void
+  /** Double-click, Ctrl + click or ⌘ + click: open the member for editing. */
+  onOpen?: (id: string) => void
+  /** The pointer is over a member (with where it is, for the small card), or left it. */
+  onHover: (id: string | null, at?: { x: number; y: number }) => void
+  /** Members picked together (the thickness switch, or a box): drawn as picked. */
+  pickedIds?: ReadonlySet<string>
   /** Tekla checking colours by member id: each coloured member is drawn along its span too. */
   colours?: Map<string, TeklaColour> | null
   /** Given: the selected member's ends can be dragged; they snap to the page's grid crossings,
@@ -26,22 +33,43 @@ interface MemberOverlayProps {
   scaleRatio?: number | null
 }
 
+interface Shape {
+  member: ExtractedMember
+  state: MemberState
+  rect: { x: number; y: number; width: number; height: number }
+  /** The member's own line, when it has no label to outline. */
+  line: { x1: number; y1: number; x2: number; y2: number } | null
+}
+
+const STATE_TEXT = { look: 'needs a look', manual: 'edited by hand', ok: 'extracted' } as const
+
 const SNAP_PX = 12 // how near (screen px) a dragged end must come to snap to something
 
 /**
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
  */
-export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onHover, colours, onMoveEnd, grids, scaleRatio }: MemberOverlayProps) {
+export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, scaleRatio }: MemberOverlayProps) {
   const shapes = useMemo(
     () =>
-      members
-        .filter((m) => m.label_bbox)
-        .map((m) => ({
-          member: m,
-          rect: toViewportRect(viewport, m.label_bbox!),
-          kind: memberKind(m),
-        })),
+      members.flatMap<Shape>((m) => {
+        const state = memberState(m)
+        if (m.label_bbox) return [{ member: m, state, rect: toViewportRect(viewport, m.label_bbox), line: null }]
+        // Added by hand: no label to outline, so its own line (a beam) or a small square (a column).
+        if (m.geometry.length >= 2) {
+          const [a, b] = m.geometry as [[number, number], [number, number]]
+          const [x1, y1] = viewport.convertToViewportPoint(a[0], a[1]) as [number, number]
+          const [x2, y2] = viewport.convertToViewportPoint(b[0], b[1]) as [number, number]
+          const rect = { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }
+          return [{ member: m, state, rect, line: { x1, y1, x2, y2 } }]
+        }
+        if (m.geometry.length === 1) {
+          const [x, y] = viewport.convertToViewportPoint(m.geometry[0]![0]!, m.geometry[0]![1]!) as [number, number]
+          const half = 8
+          return [{ member: m, state, rect: { x: x - half, y: y - half, width: half * 2, height: half * 2 }, line: null }]
+        }
+        return []
+      }),
     [members, viewport],
   )
 
@@ -141,32 +169,54 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
             ))}
           </g>
         )}
-        {shapes.map(({ member, rect, kind }) => {
+        {shapes.map(({ member, rect, state, line }) => {
           const colour = colours?.get(member.id)
-          return (
-            <rect
-              key={member.id}
-              data-member-id={member.id}
-              data-kind={kind}
-              data-tekla={colour}
-              style={colour ? ({ '--tekla': TEKLA_COLOURS[colour].colour } as CSSProperties) : undefined}
-              data-selected={member.id === selectedId || undefined}
-              data-hovered={member.id === hoveredId || undefined}
-              className={`member-shape member-shape--${kind}`}
-              x={rect.x}
-              y={rect.y}
-              width={rect.width}
-              height={rect.height}
-              rx={2}
-              onClick={(event) => {
-                event.stopPropagation()
-                onSelect(member.id)
-              }}
-              onPointerEnter={() => onHover(member.id)}
-              onPointerLeave={() => onHover(null)}
-            >
-              <title>{`${member.designation} — ${colour ? TEKLA_COLOURS[colour].label : memberKind(member)}`}</title>
-            </rect>
+          const common = {
+            key: member.id,
+            'data-member-id': member.id,
+            'data-state': state,
+            'data-tekla': colour,
+            style: colour ? ({ '--tekla': TEKLA_COLOURS[colour].colour } as CSSProperties) : undefined,
+            'data-selected': member.id === selectedId || undefined,
+            'data-picked': pickedIds?.has(member.id) || undefined,
+            'data-hovered': member.id === hoveredId || undefined,
+            className: `member-shape member-shape--${state}${line ? ' member-shape--line' : ''}`,
+            onClick: (event: MouseEvent) => {
+              event.stopPropagation()
+              if (event.ctrlKey || event.metaKey) return onOpen?.(member.id)
+              if (event.detail > 1) return // the second click of a double-click: opened by it
+              onSelect(member.id)
+            },
+            onDoubleClick: (event: MouseEvent) => {
+              event.stopPropagation()
+              onOpen?.(member.id)
+            },
+            onPointerEnter: (event: PointerEvent) => onHover(member.id, { x: event.clientX, y: event.clientY }),
+            onPointerMove: (event: PointerEvent) => onHover(member.id, { x: event.clientX, y: event.clientY }),
+            onPointerLeave: () => onHover(null),
+          }
+          const title = <title>{`${member.designation || 'No section'} — ${colour ? TEKLA_COLOURS[colour].label : STATE_TEXT[state]}`}</title>
+          const flag = member.needs_look ? (
+            <g className="flag-mark" aria-hidden="true">
+              <circle cx={rect.x + rect.width + 6} cy={rect.y - 6} r={8} />
+              <text x={rect.x + rect.width + 6} y={rect.y - 5.5}>
+                !
+              </text>
+            </g>
+          ) : null
+          return line ? (
+            <g key={member.id}>
+              <line {...common} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} />
+              {title}
+              {flag}
+            </g>
+          ) : (
+            <g key={member.id}>
+              <rect {...common} x={rect.x} y={rect.y} width={rect.width} height={rect.height} rx={2}>
+                {title}
+              </rect>
+              {flag}
+            </g>
           )
         })}
       </svg>

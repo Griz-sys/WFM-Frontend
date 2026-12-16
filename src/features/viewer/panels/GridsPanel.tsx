@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { GridLine, GridSpacing, PageTekla } from '../../../api/types'
 import { EmptyState, ErrorState, LoadingState } from '../../../components/feedback/States'
 import { Button } from '../../../components/ui/Button'
+import { IconButton } from '../../../components/ui/IconButton'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
 import { feetInches, signedFeetInchesSixteenths } from '../../abm/format'
 import {
@@ -44,10 +45,16 @@ interface GridsPanelProps {
   /** The page's export, whose grids CSV is what Tekla receives. */
   exported: ExportedGridsQuery
   selected: string | null
+  /** The grid under the pointer on the drawing: its row is lit (and the other way round). */
+  hover?: string | null
+  onHover?: (label: string | null) => void
   canEdit: boolean
   /** Add grids is waiting for a click on the drawing. */
   adding: boolean
+  /** The page's scale, as a field that can be changed: it sets the distances between grids. */
+  scale?: ReactNode
   onSelect: (label: string) => void
+  onDelete?: (label: string) => void
   /** With a preset, the grid form opens filled in with that distance. */
   onEdit: (label: string, preset?: GridPreset) => void
   onAdd: () => void
@@ -68,7 +75,7 @@ function axisCaption(axis: ExportedAxis): string {
 
 /** The page's grids and the spacing between them as the export sends them to Tekla, beside what
  *  the drawing prints. Pressing a grid shows it on the drawing. */
-export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, exported, selected, canEdit, adding, onSelect, onEdit, onAdd }: GridsPanelProps) {
+export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, exported, selected, hover, onHover, canEdit, adding, scale, onSelect, onDelete, onEdit, onAdd }: GridsPanelProps) {
   const axes = useMemo(() => (exported.data ? parseExportedGrids(exported.data.grids_csv) : []), [exported.data])
   const fromTable = exported.data?.grid_spacing.from_table
   // All spacings together, or one direction (several directions only): the key of its axis.
@@ -78,6 +85,10 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
   const shownIndex = axes.length === 1 ? 0 : keys.indexOf(active)
   const shownAxis = axes[shownIndex]
   const drawnLabels = useMemo(() => [...new Set((runGrids ?? []).map((g) => g.label))], [runGrids])
+  // A grid pressed on the drawing: its row is brought into view.
+  useEffect(() => {
+    document.querySelector('.grid-row--selected')?.scrollIntoView?.({ block: 'nearest' })
+  }, [selected])
 
   return (
     <div className="panel">
@@ -85,6 +96,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
         <h2>Grids</h2>
         <p className="muted">The grids on this page and the spacing between them, as Export CSV and Push to Tekla send them.</p>
       </div>
+      {scale}
       {!hasRun && <p className="muted">Run Plan on this page to read its grids.</p>}
       {hasRun && runLoading && <LoadingState label="Loading the grids…" />}
       {hasRun && !runLoading && (
@@ -145,12 +157,18 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
                   printed={printed}
                   fromTable={fromTable ?? []}
                   selected={selected}
+                  hover={hover}
+                  onHover={onHover}
                   canEdit={canEdit}
                   onSelect={onSelect}
+                  onDelete={onDelete}
                   onEdit={onEdit}
                 />
               ) : (
-                <AllSpacings rows={spacingRows(axes, printed)} selected={selected} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} />
+                <>
+                  <AllGrids axes={axes} printed={printed} selected={selected} hover={hover} onHover={onHover} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete} />
+                  <AllSpacings rows={spacingRows(axes, printed)} selected={selected} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} />
+                </>
               )}
               {(axes.length <= 1 || !shownAxis) && (
                 <>
@@ -257,6 +275,73 @@ function SpacingChoice({
   )
 }
 
+/** Every grid of the page in one table: its direction, how far it is from the first of its direction
+ *  (the base), and the way to edit or delete it. Hovering or pressing a row lights the grid on the drawing. */
+function AllGrids({
+  axes,
+  printed,
+  selected,
+  hover,
+  onHover,
+  canEdit,
+  onSelect,
+  onEdit,
+  onDelete,
+}: {
+  axes: ExportedAxis[]
+  printed: GridSpacing[] | null | undefined
+  selected: string | null
+  hover?: string | null
+  onHover?: (label: string | null) => void
+  canEdit: boolean
+  onSelect: (label: string) => void
+  onEdit: (label: string, preset?: GridPreset) => void
+  onDelete?: (label: string) => void
+}) {
+  const rows = axes.flatMap((axis) => axisRows(axis, printed).map((row, i) => ({ ...row, direction: axisName(axis), base: i === 0 })))
+  if (rows.length === 0) return null
+  return (
+    <div className="grid-axis">
+      <table className="table table--compact">
+        <caption>Grids</caption>
+        <thead>
+          <tr>
+            <th scope="col">Grid</th>
+            <th scope="col">Direction</th>
+            <th scope="col" className="num">
+              From base
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={`${row.direction}-${row.label}`}
+              className={`grid-row${selected === row.label ? ' grid-row--selected' : ''}${hover === row.label ? ' grid-row--hover' : ''}`}
+              onPointerEnter={onHover ? () => onHover(row.label) : undefined}
+              onPointerLeave={onHover ? () => onHover(null) : undefined}
+            >
+              <th scope="row">
+                <SelectButton label={row.label} selected={selected} onSelect={onSelect} />
+                {canEdit && (
+                  <span className="grid-row__acts">
+                    <IconButton icon="edit" small variant="flat" tip="up" label={`Edit grid ${row.label}`} onClick={() => onEdit(row.label)} />
+                    {onDelete && <IconButton icon="trash" small variant="flat" tip="up" label={`Delete grid ${row.label}`} onClick={() => onDelete(row.label)} />}
+                  </span>
+                )}
+              </th>
+              <td>{row.direction}</td>
+              <td className="num" title={`${row.fromFirstMm.toFixed(1)} mm`}>
+                {row.base ? <span title="Base grid: the others are measured from it">Base</span> : distance(row.fromFirstMm)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 /** Every spacing of the export in one list, direction by direction. */
 function AllSpacings({
   rows,
@@ -313,16 +398,22 @@ function AxisTable({
   printed,
   fromTable,
   selected,
+  hover,
+  onHover,
   canEdit,
   onSelect,
+  onDelete,
   onEdit,
 }: {
   axis: ExportedAxis
   printed: GridSpacing[] | null | undefined
   fromTable: string[]
   selected: string | null
+  hover?: string | null
+  onHover?: (label: string | null) => void
   canEdit: boolean
   onSelect: (label: string) => void
+  onDelete?: (label: string) => void
   onEdit: (label: string, preset?: GridPreset) => void
 }) {
   const rows = axisRows(axis, printed)
@@ -344,13 +435,19 @@ function AxisTable({
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={`${row.label}-${i}`} className={selected === row.label ? 'grid-row grid-row--selected' : 'grid-row'}>
+            <tr
+              key={`${row.label}-${i}`}
+              className={`grid-row${selected === row.label ? ' grid-row--selected' : ''}${hover === row.label ? ' grid-row--hover' : ''}`}
+              onPointerEnter={onHover ? () => onHover(row.label) : undefined}
+              onPointerLeave={onHover ? () => onHover(null) : undefined}
+            >
               <th scope="row">
                 <SelectButton label={row.label} selected={selected} onSelect={onSelect} />
                 {canEdit && (
-                  <button type="button" className="link-button grid-row__edit" aria-label={`Edit grid ${row.label}`} onClick={() => onEdit(row.label)}>
-                    Edit
-                  </button>
+                  <span className="grid-row__acts">
+                    <IconButton icon="edit" small variant="flat" tip="up" label={`Edit grid ${row.label}`} onClick={() => onEdit(row.label)} />
+                    {onDelete && <IconButton icon="trash" small variant="flat" tip="up" label={`Delete grid ${row.label}`} onClick={() => onDelete(row.label)} />}
+                  </span>
                 )}
                 {fromTable.includes(row.label) && <span className="muted grid-row__note">From grid table</span>}
               </th>

@@ -128,8 +128,8 @@ describe('Level set-up', () => {
   it('draws the grid lines and can hide them', async () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}`)
-    const toggle = await showOption(/Grids \(2\)/)
-    expect(screen.getByRole('button', { name: 'Fit plan' })).toBeInTheDocument() // zoom to the grids
+    const toggle = within(await screen.findByRole('group', { name: 'Show on the drawing' })).getByRole('checkbox', { name: 'Grids' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fit plan' })).toBeInTheDocument()) // zoom to the grids
     await waitFor(() => expect(container.querySelectorAll('.grid-overlay line:not(.grid-overlay__hit)')).toHaveLength(2))
     expect(container.querySelector('.grid-overlay [data-drawn="false"] title')).toHaveTextContent(/Grid A \(only a stub is drawn/)
     // A dimension printed from grid 1 gives a reference line at its other end: hidden until asked
@@ -1126,7 +1126,7 @@ describe('Editing the wireframe', () => {
     const members = await call('GET', `/drawing-pages/${page.id}/members/`)
     const measured = members.find((m: { geometry: unknown[] }) => m.geometry.length === 2)
     renderApp(`/projects/${project.id}/pages/${page.id}?member=${measured.id}`)
-    await userEvent.click(await screen.findByRole('tab', { name: /3D/ }))
+    await userEvent.click(await screen.findByRole('tab', { name: /^Page/ }))
     const panel = await screen.findByRole('tabpanel')
     expect(await within(panel).findByRole('img', { name: /Wireframe view/ })).toBeInTheDocument()
     expect(within(panel).getByText(/Revision 1/)).toBeInTheDocument()
@@ -1140,7 +1140,7 @@ describe('Editing the wireframe', () => {
   it('says how to get a model when there is none yet', async () => {
     const { project, page } = await addedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}`)
-    await userEvent.click(await screen.findByRole('tab', { name: /3D/ }))
+    await userEvent.click(await screen.findByRole('tab', { name: /^Page/ }))
     const panel = await screen.findByRole('tabpanel')
     expect(await within(panel).findByText(/No wireframe yet/)).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: 'Go to the wireframe' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)

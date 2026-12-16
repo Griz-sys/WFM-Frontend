@@ -43,451 +43,25 @@ async function openProcessedPage(role: 'owner' | 'viewer' = 'owner') {
   if (role === 'viewer') mockBackend.startSession('viewer@steelo.test')
   const view = renderApp(`/projects/${project.id}/pages/${page.id}`)
   await screen.findByRole('heading', { level: 1, name: /^Page 1 of 1/ })
-  // Process the page (as the owner) through the Page tool.
+  // Process the page (as the owner) with the run button in the top bar.
   if (role === 'owner') {
-    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run Plan' }))
-    await within(screen.getByRole('tabpanel')).findByText('Completed')
-    await userEvent.click(screen.getByRole('tab', { name: /^Quantities/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run extraction' }))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Members' })).getAllByRole('listitem')).toHaveLength(3))
   }
   return { page, project, ...view }
 }
 
-const memberButton = (n: number, name = 'W12X26') => screen.getByRole('button', { name: `${name}, member ${n}. Show on drawing` })
-const editor = () => screen.getByRole('region', { name: /member \d+$/ })
-
-async function select(n: number, name = 'W12X26') {
-  await screen.findByRole('table', { name: /Detected members/ })
-  await userEvent.click(screen.getByRole('button', { name: `Edit ${name}, member ${n}` }))
-  return editor()
+/** An item of the top bar's tools menu (Pens, Remove in box, Upload grids …). */
+async function toolsMenu(item: RegExp | string) {
+  await userEvent.click(screen.getByRole('button', { name: 'More page tools' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
 }
-
-describe('Correcting members', () => {
-  it('saves a correction, keeps the original visible and records history', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    expect(within(panel).getByText(/Detected as W12X26, 60% confidence/)).toBeInTheDocument()
-
-    const section = within(panel).getByLabelText('Section')
-    await userEvent.clear(section)
-    await userEvent.type(section, 'W12X30')
-    await userEvent.type(within(panel).getByLabelText('Length'), "24'-3\"")
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-
-    expect(await within(panel).findByText('Changes saved')).toBeInTheDocument()
-    expect(within(panel).getByText('Corrected')).toBeInTheDocument()
-    const row = memberButton(1, 'W12X30').closest('tr')!
-    expect(within(row).getByText("24'-3\"")).toBeInTheDocument()
-    expect(within(row).getByText(/corrected/)).toBeInTheDocument()
-
-    await userEvent.click(within(panel).getByRole('button', { name: 'Show history' }))
-    const history = await within(panel).findByRole('list', { name: 'Member history' })
-    expect(within(history).getByText('Corrected')).toBeInTheDocument()
-  })
-
-  it('shows the studs and camber printed with the label, in the list and the editor', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    const row = memberButton(2).closest('tr')!
-    expect(within(row).getByTitle('Studs and camber, as printed with the label')).toHaveTextContent('(12) C=3/4"')
-    expect(within(memberButton(1).closest('tr')!).queryByTitle(/Studs and camber/)).not.toBeInTheDocument()
-    await userEvent.click(within(row).getByRole('button', { name: 'Edit W12X26, member 2' }))
-    expect(within(editor()).getByLabelText('Studs')).toHaveValue('12')
-    expect(within(editor()).getByLabelText('Camber')).toHaveValue('3/4"')
-  })
-
-  it('corrects the studs and camber', async () => {
-    await openProcessedPage()
-    const panel = await select(2)
-    await userEvent.clear(within(panel).getByLabelText('Studs'))
-    await userEvent.type(within(panel).getByLabelText('Studs'), 'many')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-    expect(await within(panel).findByText(/Type the number of studs/)).toBeInTheDocument()
-
-    await userEvent.clear(within(panel).getByLabelText('Studs'))
-    await userEvent.type(within(panel).getByLabelText('Studs'), '36, 4, 4')
-    await userEvent.clear(within(panel).getByLabelText('Camber'))
-    await userEvent.type(within(panel).getByLabelText('Camber'), '1 1/4"')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-    expect(await within(panel).findByText('Changes saved')).toBeInTheDocument()
-    const row = memberButton(2).closest('tr')!
-    expect(within(row).getByTitle('Studs and camber, as printed with the label')).toHaveTextContent('(36, 4, 4) C=1 1/4"')
-  })
-
-  it('types a member as a column, and explains where its length and weight come from', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    expect(within(panel).getByText('Weight: needs a length')).toBeInTheDocument()
-    await userEvent.selectOptions(within(panel).getByLabelText('Type'), 'column')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-    expect(await within(panel).findByText('Changes saved')).toBeInTheDocument()
-
-    expect(within(panel).getByText('Weight: once its height is known')).toBeInTheDocument()
-    expect(within(panel).getByLabelText('Length')).toHaveAttribute('placeholder', 'From levels')
-    expect(within(panel).getByText(/length is its storey height/)).toBeInTheDocument()
-    const row = memberButton(1).closest('tr')!
-    expect(within(row).getByText('From levels')).toBeInTheDocument()
-    expect(within(panel).getByRole('group', { name: 'Review decision' })).toHaveClass('member-editor__decisions')
-  })
-
-  it('explains an unreadable length next to the field', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.type(within(panel).getByLabelText('Length'), 'about ten feet')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-    expect(await within(panel).findByText(/Use feet and inches/)).toBeInTheDocument()
-    expect(within(panel).getByLabelText('Length')).toHaveAttribute('aria-invalid', 'true')
-  })
-
-  it('rejects without a reason, then shows the decision on the list and drawing', async () => {
-    const { container } = await openProcessedPage()
-    const panel = await select(2)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }))
-    expect(await within(panel).findByText('Marked rejected')).toBeInTheDocument()
-    expect(within(memberButton(2).closest('tr')!).getByText('Rejected')).toBeInTheDocument()
-    await waitFor(() => expect(container.querySelectorAll('.member-overlay rect')[1]).toHaveAttribute('data-kind', 'rejected'))
-  })
-})
-
-describe('Page review', () => {
-  it('accepts the rest, requires a decision on unsupported types, then locks the page', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeDisabled()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Accept all (2)' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Accept 2 remaining members?' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept all remaining' }))
-    expect(await screen.findByText('Accepted 2 members')).toBeInTheDocument()
-    await screen.findByText(/1 to review/)
-
-    const panel = await select(3, 'HSS6X6X1/4')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Unsupported' }))
-    await within(panel).findByText('Marked unsupported')
-
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeEnabled())
-    await userEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }))
-    expect(await screen.findByText(/Page review complete/)).toBeInTheDocument()
-
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
-    const locked = await select(1)
-    expect(within(locked).getByText(/Reopen the review to change members/)).toBeInTheDocument()
-    expect(within(locked).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Reopen review' }))
-    expect(await screen.findByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument()
-  })
-
-  it('asks before re-running a page that has review work', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-
-    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run again' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Run page 1 again?' })).getByRole('button', { name: 'Run again' }))
-    const warning = await screen.findByRole('dialog', { name: 'This page has review work' })
-    expect(within(warning).getByText(/keeps their fixes and decisions on the same members/)).toBeInTheDocument()
-    await userEvent.click(within(warning).getByRole('button', { name: 'Run again, keeping fixes' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
-  it('shows what the re-run changed and the fixes it kept (team, 10 Dec 2026)', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-    expect(screen.queryByRole('region', { name: 'Changes since the last run' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run again' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Run page 1 again?' })).getByRole('button', { name: 'Run again' }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'This page has review work' })).getByRole('button', { name: 'Run again, keeping fixes' }))
-    await userEvent.click(screen.getByRole('tab', { name: /^Quantities/ }))
-
-    const changes = await screen.findByRole('region', { name: 'Changes since the last run' })
-    expect(within(changes).getByText('1 fix kept')).toBeInTheDocument()
-    expect(within(changes).queryByText(/not kept/)).not.toBeInTheDocument()
-    await userEvent.click(within(changes).getByRole('button', { name: /Changes since the last run/ }))
-    const kept = within(changes).getByRole('list', { name: 'Fixes kept' })
-    await userEvent.click(within(kept).getByRole('button', { name: /W12X26 · accepted/ }))
-    expect(memberButton(1)).toHaveAttribute('aria-pressed', 'true')
-  })
-})
-
-describe('Choosing several members', () => {
-  const tickBox = (n: number, name = 'W12X26') => screen.getByRole('checkbox', { name: `Choose ${name}, member ${n}` })
-
-  it('accepts the chosen members together', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(tickBox(1))
-    await userEvent.click(tickBox(2))
-    const bar = screen.getByRole('group', { name: 'Chosen members' })
-    expect(within(bar).getByText('2 members chosen')).toBeInTheDocument()
-    await userEvent.click(within(bar).getByRole('button', { name: 'Accept' }))
-    expect(await screen.findByText('Accepted 2 members')).toBeInTheDocument()
-    const rows = within(screen.getByRole('table', { name: /Detected members/ })).getAllByRole('row').slice(1)
-    expect(rows.map((r) => within(r).queryByText('Accepted') !== null)).toEqual([true, true, false])
-    expect(screen.queryByRole('group', { name: 'Chosen members' })).not.toBeInTheDocument() // cleared
-  })
-
-  it('rejects the chosen members at once, with no reason to type', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Choose every member listed' }))
-    const bar = screen.getByRole('group', { name: 'Chosen members' })
-    expect(within(bar).getByText('3 members chosen')).toBeInTheDocument()
-    await userEvent.click(within(bar).getByRole('button', { name: 'Reject' }))
-    expect(await screen.findByText('Rejected 3 members')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('fills in the values the chosen members share, and Mixed where they differ', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(tickBox(1))
-    await userEvent.click(tickBox(2))
-    await userEvent.click(within(screen.getByRole('group', { name: 'Chosen members' })).getByRole('button', { name: 'Edit…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit 2 members' })
-    expect(within(dialog).getByLabelText('Section')).toHaveValue('W12X26') // both W12X26
-    expect(within(dialog).getByLabelText('Quantity')).toHaveValue(1)
-    const studs = within(dialog).getByLabelText('Studs')
-    expect(studs).toHaveValue('') // (12) on one, none on the other
-    expect(studs).toHaveAttribute('placeholder', 'Mixed')
-    expect(within(dialog).getByRole('button', { name: 'Save 2 members' })).toBeDisabled() // nothing changed yet
-  })
-
-  it('edits only the fields filled in, for every chosen member', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(tickBox(1))
-    await userEvent.click(tickBox(2))
-    await userEvent.click(within(screen.getByRole('group', { name: 'Chosen members' })).getByRole('button', { name: 'Edit…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit 2 members' })
-    const save = within(dialog).getByRole('button', { name: 'Save 2 members' })
-    expect(save).toBeDisabled() // nothing to change yet
-    await userEvent.type(within(dialog).getByLabelText('Length'), 'long')
-    await userEvent.click(save)
-    expect(await within(dialog).findByText(/Use feet and inches/)).toBeInTheDocument()
-    await userEvent.clear(within(dialog).getByLabelText('Length'))
-    await userEvent.clear(within(dialog).getByLabelText('Section'))
-    await userEvent.type(within(dialog).getByLabelText('Section'), 'w14x22')
-    await userEvent.selectOptions(within(dialog).getByLabelText('Type'), 'column')
-    await userEvent.type(within(dialog).getByLabelText('Studs'), '20')
-    await userEvent.type(within(dialog).getByLabelText('Camber'), '1/2"')
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Also accept them' }))
-    await userEvent.click(save)
-    expect(await screen.findByText('2 members changed and accepted')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'W14X22, member 1. Show on drawing' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'W14X22, member 2. Show on drawing' })).toBeInTheDocument()
-    expect(within(memberButton(1, 'W14X22').closest('tr')!).getByTitle(/Studs and camber/)).toHaveTextContent('(20) C=1/2"')
-    expect(screen.getByRole('button', { name: 'HSS6X6X1/4, member 3. Show on drawing' })).toBeInTheDocument()
-  })
-
-  it('offers no tick boxes to viewers', async () => {
-    await openProcessedPage('viewer')
-    expect(screen.queryByRole('checkbox', { name: /^Choose/ })).not.toBeInTheDocument()
-  })
-})
-
-describe('Undoing manual changes', () => {
-  const undo = () => screen.getByRole('button', { name: 'Undo' })
-  const redo = () => screen.getByRole('button', { name: 'Redo' })
-  const row = (n: number, name?: string) => within(memberButton(n, name).closest('tr')!)
-  const tick = (n: number) => userEvent.click(screen.getByRole('checkbox', { name: `Choose W12X26, member ${n}` }))
-
-  it('takes back an edit, then does it again', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.clear(within(panel).getByLabelText('Section'))
-    await userEvent.type(within(panel).getByLabelText('Section'), 'W12X30')
-    await userEvent.type(within(panel).getByLabelText('Length'), "24'-3\"")
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }))
-    await within(panel).findByText('Changes saved')
-
-    await userEvent.click(undo())
-    expect(await screen.findByText('Undone: W12X30 edited')).toBeInTheDocument()
-    expect(row(1).queryByText("24'-3\"")).not.toBeInTheDocument()
-    expect(within(editor()).getByLabelText('Section')).toHaveValue('W12X26') // the open form follows
-    expect(within(editor()).getByLabelText('Length')).toHaveValue('')
-
-    await userEvent.click(redo())
-    await waitFor(() => expect(memberButton(1, 'W12X30')).toBeInTheDocument())
-    expect(row(1, 'W12X30').getByText("24'-3\"")).toBeInTheDocument()
-  })
-
-  it('takes back a rejection', async () => {
-    await openProcessedPage()
-    const panel = await select(2)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }))
-    await within(panel).findByText('Marked rejected')
-    await userEvent.click(undo())
-    expect(await screen.findByText('Undone: W12X26 marked rejected')).toBeInTheDocument()
-    expect(row(2).queryByText('Rejected')).not.toBeInTheDocument()
-  })
-
-  it('gives each member of a bulk change its own values back, in one step', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Needs review' }))
-    await within(panel).findByText('Marked needs review')
-    await tick(1)
-    await tick(2)
-    await userEvent.click(within(screen.getByRole('group', { name: 'Chosen members' })).getByRole('button', { name: 'Edit…' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Edit 2 members' })
-    await userEvent.type(within(dialog).getByLabelText('Studs'), '20')
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Also accept them' }))
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save 2 members' }))
-    await screen.findByText('2 members changed and accepted')
-
-    await userEvent.click(undo())
-    expect(await screen.findByText('Undone: 2 members edited')).toBeInTheDocument()
-    expect(row(1).getByText('Needs review')).toBeInTheDocument()
-    expect(row(1).queryByTitle(/Studs and camber/)).not.toBeInTheDocument()
-    expect(row(2).queryByText('Accepted')).not.toBeInTheDocument()
-    expect(row(2).getByTitle(/Studs and camber/)).toHaveTextContent('(12) C=3/4"')
-  })
-
-  it('takes back “Accept all”', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: 'Accept all (2)' }))
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Accept all remaining' }))
-    await screen.findByText('Accepted 2 members')
-    await userEvent.click(undo())
-    expect(await screen.findByText('Undone: 2 members marked accepted')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Accept all (2)' })).toBeInTheDocument()
-  })
-
-  it('rejects an added member, and says it stays listed', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
-    const form = screen.getByRole('region', { name: 'Add a missed member' })
-    await userEvent.type(within(form).getByLabelText('Section'), 'W10X12')
-    await userEvent.click(within(form).getByRole('button', { name: 'Add member' }))
-    await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })
-    await userEvent.click(undo())
-    expect(await screen.findByText('Undone: W10X12 added')).toBeInTheDocument()
-    expect(screen.getByText(/stays in the list as rejected/)).toBeInTheDocument()
-    expect(row(4, 'W10X12').getByText('Rejected')).toBeInTheDocument()
-    await userEvent.click(redo())
-    await waitFor(() => expect(row(4, 'W10X12').getByText('Accepted')).toBeInTheDocument())
-  })
-
-  it('goes back through different kinds of change in the order they were made', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-    await userEvent.click((await screen.findAllByRole('button', { name: /^Column 1:/ }))[0]!)
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
-    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)'))
-
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(await screen.findByText('Column (3)')).toBeInTheDocument()
-    expect(row(1).getByText('Accepted')).toBeInTheDocument()
-    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: W12X26 marked accepted (Ctrl+Z)'))
-    await userEvent.keyboard('{Control>}z{/Control}')
-    await waitFor(() => expect(row(1).queryByText('Accepted')).not.toBeInTheDocument())
-    expect(undo()).toBeDisabled()
-
-    await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
-    await waitFor(() => expect(row(1).getByText('Accepted')).toBeInTheDocument())
-    await userEvent.keyboard('{Control>}y{/Control}')
-    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-  })
-
-  it('leaves Ctrl+Z to a text field being typed in', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-    await userEvent.click(within(panel).getByLabelText('Mark'))
-    await userEvent.keyboard('{Control>}z{/Control}')
-    expect(undo()).toBeEnabled()
-    expect(row(1).getByText('Accepted')).toBeInTheDocument()
-  })
-
-  it('never overwrites what someone else changed since', async () => {
-    const { page } = await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-    const [listed] = (await (await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/members/`)).json()) as { id: string; version: number }[]
-    await fetch(`http://localhost/api/v1/members/${listed!.id}/review/`, { method: 'POST', body: JSON.stringify({ version: listed!.version, status: 'rejected' }) })
-
-    await userEvent.click(undo())
-    expect(await screen.findByText(/W12X26 was changed since/)).toBeInTheDocument()
-    await waitFor(() => expect(row(1).getByText('Rejected')).toBeInTheDocument())
-    expect(undo()).toBeDisabled()
-  })
-
-  it('drops a step that can never be undone, and keeps one that failed for now', async () => {
-    await openProcessedPage()
-    const panel = await select(1)
-    await userEvent.click(within(panel).getByRole('button', { name: 'Accept' }))
-    await within(panel).findByText('Marked accepted')
-    await userEvent.click((await screen.findAllByRole('button', { name: /^Column 1:/ }))[0]!)
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
-    await waitFor(() => expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)'))
-
-    const fails = (status: number, code: string) =>
-      server.use(http.post('*/api/v1/drawing-pages/:id/columns/remove/', () => HttpResponse.json({ error: { code, message: code } }, { status })))
-    fails(503, 'unavailable')
-    await userEvent.click(undo())
-    expect(await screen.findByText('Could not undo: Column removed')).toBeInTheDocument()
-    expect(undo()).toHaveAttribute('title', 'Undo: Column removed (Ctrl+Z)')
-    fails(404, 'no_column_here')
-    await userEvent.click(undo())
-    expect(await screen.findByText(/no longer there/)).toBeInTheDocument()
-    expect(undo()).toHaveAttribute('title', 'Undo: W12X26 marked accepted (Ctrl+Z)')
-  })
-
-  it('is not offered to viewers', async () => {
-    await openProcessedPage('viewer')
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
-  })
-})
-
-describe('Adding a missed member', () => {
-  it('places it on the drawing and adds it to the list', async () => {
-    const { container } = await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
-    expect(screen.getByText('Click the drawing where the member is · Esc to cancel')).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
-    const form = await screen.findByRole('region', { name: 'Add a missed member' })
-    expect(within(form).getByText(/Location picked on the drawing/)).toBeInTheDocument()
-    await userEvent.type(within(form).getByLabelText('Section'), 'w10x12')
-    await userEvent.type(within(form).getByLabelText('Length'), "12'-6\"")
-    await userEvent.click(within(form).getByRole('button', { name: 'Add member' }))
-
-    const row = (await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })).closest('tr')!
-    expect(within(row).getByText('Manual')).toBeInTheDocument()
-    expect(within(row).getByText('Accepted')).toBeInTheDocument()
-    await waitFor(() => expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(4))
-  })
-
-  it('Esc cancels placing', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
-    await userEvent.keyboard('{Escape}')
-    expect(screen.queryByText(/Click the drawing where the member is/)).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Add a missed member' })).toHaveTextContent('No location on the drawing yet')
-  })
-})
 
 describe('Pens', () => {
   it('reads the pen of a line clicked and sets it as the project’s member pen', async () => {
     const { project } = await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: 'Pens' }))
+    await screen.findByRole('list', { name: 'Members' })
+    await toolsMenu(/^Pens/)
     expect(screen.getByText(/Click a line on the drawing to see its pen/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Pen of this line' })
@@ -500,8 +74,8 @@ describe('Pens', () => {
 
   it('sets the pen of a column clicked as the project’s column pen, as the old Wireframer did', async () => {
     const { project } = await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: 'Pens' }))
+    await screen.findByRole('list', { name: 'Members' })
+    await toolsMenu(/^Pens/)
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Pen of this line' })
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Columns are this pen' }))
@@ -513,8 +87,8 @@ describe('Pens', () => {
     const highlight = () => document.querySelector<SVGLineElement>('.pen-line-overlay__core')
 
     async function pickLine() {
-      await screen.findByRole('table', { name: /Detected members/ })
-      await userEvent.click(screen.getByRole('button', { name: 'Pens' }))
+      await screen.findByRole('list', { name: 'Members' })
+      await toolsMenu(/^Pens/)
       const drawing = screen.getByRole('img', { name: /Drawing/ })
       await userEvent.click(drawing)
       const dialog = await screen.findByRole('dialog', { name: 'Pen of this line' })
@@ -588,8 +162,8 @@ describe('Pens', () => {
 
 /** An item of the toolbar's Grids menu (Add grids, Upload grids). */
 async function gridsMenu(item: string) {
-  await userEvent.click(screen.getByRole('button', { name: /Grids$/ }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+  if (item.startsWith('Add grids')) return userEvent.click(screen.getByRole('button', { name: 'Add a grid (G)' }))
+  return toolsMenu(item)
 }
 
 describe('Add grids (as the old Wireframer)', () => {
@@ -602,9 +176,9 @@ describe('Add grids (as the old Wireframer)', () => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ['project-tekla', project.id] })
       expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['drawing-page'], predicate: expect.any(Function) }))
     }
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await gridsMenu('Add grids (G)')
-    expect(screen.getByText(/Click on the drawing where the grid line is/)).toBeInTheDocument()
+    expect(screen.getByText(/Click on the drawing where the grid line goes/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
     // opens measured from the closest vertical grid (the only one, 1): the point is 350 pt to its
@@ -629,15 +203,15 @@ describe('Add grids (as the old Wireframer)', () => {
     refreshed()
 
     invalidate.mockClear()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit grid 2' })).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Redo' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Redo/ })).toBeEnabled()
     refreshed()
   })
 
   it('adds a grid from the Grids tab, which lists it with how its spacing compares with the printed one', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.click(screen.getByRole('tab', { name: /^Grids/ }))
     const panel = screen.getByRole('tabpanel')
     await userEvent.click(await within(panel).findByRole('button', { name: 'Add grids' }))
@@ -659,7 +233,7 @@ describe('Add grids (as the old Wireframer)', () => {
 
   it('leaves the drawing usable while the form is open, and a click outside does not close it', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.keyboard('g')
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
@@ -667,7 +241,7 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(document.querySelector('.dialog-overlay')).toBeNull()
 
     // a grid line no longer opens its own form over the one being filled in
-    expect(screen.queryByRole('button', { name: 'Edit grid A' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Grid A' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     expect(screen.getByRole('dialog', { name: 'Add Grid Line' })).toBeInTheDocument()
     expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('X1')
@@ -682,12 +256,12 @@ describe('Add grids (as the old Wireframer)', () => {
     // Escape still closes it, and the grid lines can be edited again
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add Grid Line' })).not.toBeInTheDocument())
-    expect(await screen.findByRole('button', { name: 'Edit grid A' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Grid A' })).toBeInTheDocument()
   })
 
   it('measures again from the closest grid when the orientation changes, or another reference is picked', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.keyboard('g')
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
@@ -704,9 +278,10 @@ describe('Add grids (as the old Wireframer)', () => {
     expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 10 11/16"`)
   })
 
-  it('a click on a grid line edits it; Delete Grid removes it', async () => {
+  it('a grid is edited from its row in the Grids tab; Delete Grid removes it', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
+    await userEvent.click(screen.getByRole('tab', { name: /^Grids/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Edit grid A' }))
     let dialog = await screen.findByRole('dialog', { name: 'Edit Grid Line' })
     expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('A')
@@ -726,7 +301,7 @@ describe('Add grids (as the old Wireframer)', () => {
 
   it('G starts adding a grid; a diagonal takes its slope from two points picked', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.keyboard('g')
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     let dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
@@ -743,7 +318,7 @@ describe('Add grids (as the old Wireframer)', () => {
 
   it('uploads a grids file from Tekla: previewed, then the grids of the page get its distances', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await gridsMenu('Upload grids…')
     const dialog = await screen.findByRole('dialog', { name: 'Upload grids' })
     const file = new File(['COORDINATES\nX: 0 20\'-0"\nY: 0 20\'-0"\nLABELS\nX: 1 4\nY: A\n'], 'grids.txt', { type: 'text/plain' })
@@ -755,12 +330,12 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Apply to 1 grid' }))
     expect(await screen.findByText(/Distances from the grids file set on 1 grid/)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Upload grids' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeEnabled()
   })
 
   it('uses the grid distances typed on any page on every page drawing the same grids', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await gridsMenu('Use grid distances on all pages')
     expect(await screen.findByText('Grid distances used on 2 pages')).toBeInTheDocument()
     // the toast text can also be mirrored in the screen-reader announcement
@@ -769,7 +344,7 @@ describe('Add grids (as the old Wireframer)', () => {
 
   it('a label already on the page is refused', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await gridsMenu('Add grids (G)')
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
@@ -782,21 +357,21 @@ describe('Add grids (as the old Wireframer)', () => {
 describe('Removing a column', () => {
   it('removes a column found wrongly, and Undo brings it back', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     const [first] = await screen.findAllByRole('button', { name: /^Column 1:/ })
     expect(screen.getByText('Column (3)')).toBeInTheDocument()
     await userEvent.click(first!)
     const dialog = await screen.findByRole('dialog', { name: 'Remove this column?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove column' }))
     expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
     expect(await screen.findByText('Column (3)')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled()
   })
 
   it('finds the columns drawn like one removed, after confirming', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     const [first] = await screen.findAllByRole('button', { name: /^Column 1:/ })
     await userEvent.click(first!)
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
@@ -830,7 +405,8 @@ describe('Page area', () => {
 
   it('counts only the members inside the box drawn, and clears it again', async () => {
     const { container } = await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Area' }))
     expect(screen.getByText(/around the part of the sheet to count/)).toBeInTheDocument()
     await dragBox([100, 200], [200, 50]) // around members 1 and 2 (labels at x 120, 170)
@@ -841,8 +417,10 @@ describe('Page area', () => {
     const page = mockDrawings.sets[0]!.pages[0]!
     expect(page.area).toEqual([100, 50, 200, 200])
     await waitFor(() => expect(container.querySelector('.area-overlay')).not.toBeNull())
-    const hss = memberButton(3, 'HSS6X6X1/4').closest('tr')!
-    await waitFor(() => expect(within(hss).getByText('Rejected')).toBeInTheDocument())
+    // the column outside the box is deleted: out of the list
+    await userEvent.click(screen.getByRole('tab', { name: /^Members/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^HSS6X6X1\/4/ })).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Clear area' }))
     const clear = await screen.findByRole('dialog', { name: 'Count the whole sheet again?' })
@@ -853,10 +431,12 @@ describe('Page area', () => {
 
   it('asks before replacing review work', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: /^Accept all \(/ }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: /^Accept \d+ remaining/ })).getByRole('button', { name: 'Accept all remaining' }))
-    await screen.findByText(/^Accepted \d+ members?/)
+    await screen.findByRole('list', { name: 'Members' })
+    // someone saved a member: the page has edits
+    await userEvent.click(screen.getAllByRole('button', { name: /^Edit W12X26/ })[0]!)
+    await userEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Saved')
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Area' }))
     await dragBox([100, 200], [200, 50])
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Count only inside this area?' })).getByRole('button', { name: 'Save area and run again' }))
@@ -867,6 +447,7 @@ describe('Page area', () => {
 
   it('offers no area to viewers', async () => {
     await openProcessedPage('viewer')
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
     expect(screen.queryByRole('button', { name: 'Area' })).not.toBeInTheDocument()
   })
 })
@@ -885,9 +466,9 @@ describe('Remove in box', () => {
 
   it('removes the columns and members in a box, and Undo brings them back', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     expect(screen.getByText('Column (3)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Remove in box' }))
+    await toolsMenu(/^Remove in box/)
     expect(screen.getByText(/Drag a box around the false finds to remove/)).toBeInTheDocument()
     await dragBox([440, 120], [480, 80]) // round the "I" column at (460, 95)
     const dialog = await screen.findByRole('dialog', { name: 'Remove what is in this box?' })
@@ -895,27 +476,27 @@ describe('Remove in box', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(/Removed 1 column/)).toBeInTheDocument()
     expect(await screen.findByText('Column (2)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
     expect(await screen.findByText('Column (3)')).toBeInTheDocument()
   })
 
   it('deletes the grids with a bubble in the box, and Undo brings them back', async () => {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: 'Remove in box' }))
+    await screen.findByRole('list', { name: 'Members' })
+    await toolsMenu(/^Remove in box/)
     await dragBox([130, 640], [170, 600]) // round grid 1's bubble at (150, 620)
     const dialog = await screen.findByRole('dialog', { name: 'Remove what is in this box?' })
     expect(within(dialog).getByLabelText(/1 grid \(1\)/)).toBeChecked()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(/Removed .*1 grid/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
     expect(await screen.findByText('Undone: Box removal')).toBeInTheDocument()
   })
 
   it('offers no box removal to viewers', async () => {
     await openProcessedPage('viewer')
     await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
-    expect(screen.queryByRole('button', { name: 'Remove in box' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'More page tools' })).not.toBeInTheDocument()
   })
 })
 
@@ -935,7 +516,7 @@ describe.skip('Find similar', () => {
 
   async function findOnPage() {
     await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.click(screen.getByRole('button', { name: 'Find similar' }))
     expect(screen.getByText(/around a column symbol Steelo missed/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
@@ -1026,7 +607,7 @@ describe.skip('Find similar', () => {
 
   it('shows the search again when the person leaves the page and comes back', async () => {
     const view = await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     await userEvent.click(screen.getByRole('button', { name: 'Find similar' }))
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Also on every plan of this set' }))
@@ -1069,16 +650,16 @@ const JOB = {
 describe('Permissions', () => {
   it('viewers see members read-only', async () => {
     await openProcessedPage() // the owner processes the page
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     cleanup()
     mockBackend.startSession('viewer@steelo.test')
     renderApp(`/projects/${mockProjects.all[0]!.id}/pages/${mockDrawings.sets[0]!.pages[0]!.id}`)
-    const panel = await select(1)
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Edit W12X26/ }))[0]!)
+    const panel = await screen.findByRole('region', { name: /W12X26/ })
     expect(within(panel).queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Delete member' })).not.toBeInTheDocument()
     expect(within(panel).getByLabelText('Section')).toBeDisabled()
-    expect(screen.queryByRole('button', { name: '+ Add member' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Tools' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Find similar' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Accept all \(/ })).not.toBeInTheDocument()
   })
 })

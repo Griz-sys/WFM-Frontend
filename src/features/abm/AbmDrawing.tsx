@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { getPage } from '../../api/drawings'
 import { listPageMembers } from '../../api/members'
 import { LoadingState } from '../../components/feedback/States'
+import { ZoomButtons } from '../viewer/ZoomButtons'
 import { DrawingStage, type FocusRequest } from '../viewer/DrawingStage'
 import { usePagePdf } from '../viewer/usePagePdf'
 
@@ -61,8 +62,8 @@ export function AbmDrawing(props: AbmDrawingProps) {
       placing={props.placing}
       onPlace={props.onPlace}
       onCancelPlace={props.onCancelPlace}
-      toolbar={
-        <>
+      statusBar={(zoom) => (
+        <div className="abm-drawing__bar">
           <strong className="abm-drawing__title">
             Page {current.page_number} <span className="muted">· {fileName}</span>
           </strong>
@@ -75,8 +76,10 @@ export function AbmDrawing(props: AbmDrawingProps) {
           <label className="checkbox">
             <input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} /> Labels
           </label>
-        </>
-      }
+          <span className="rd-sep" />
+          <ZoomButtons zoom={zoom} />
+        </div>
+      )}
     />
   )
 }

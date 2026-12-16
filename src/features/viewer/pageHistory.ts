@@ -86,9 +86,11 @@ function describe(changes: MemberChange[]): string {
   const changed = new Set(changes.flatMap((c) => Object.keys(c.left)))
   const statuses = new Set(changes.map((c) => c.left.review_status))
   const [status] = statuses
+  // Saving a member also accepts it, so the status is not what was changed unless it is all that was.
+  const fields = [...changed].filter((f) => f !== 'review_status')
   let what = 'edited'
-  if (changed.size === 1 && status && statuses.size === 1) what = `marked ${REVIEW_STATUS[status].label.toLowerCase()}`
-  else if (changed.size === 2 && changed.has('geometry')) what = 'end moved' // the line and its length
+  if (fields.length === 0 && status && statuses.size === 1) what = status === 'rejected' ? 'deleted' : status === 'accepted' ? 'saved' : `marked ${REVIEW_STATUS[status].label.toLowerCase()}`
+  else if (fields.length === 2 && fields.includes('geometry')) what = 'end moved' // the line and its length
   return `${changes.length === 1 ? changes[0]!.name : `${changes.length} members`} ${what}`
 }
 

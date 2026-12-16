@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 
 import type { ColumnSymbol, DimensionLine, ExtractedMember, GridLine } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
-import { Button } from '../../components/ui/Button'
 import { describeColumn } from './columnSymbols'
 import { toViewportRect } from './geometry'
 import { DockedGridLabels } from './DockedGridLabels'
@@ -11,6 +10,7 @@ import { gridsBox, isConfirmedGrid } from './grids'
 import { MemberOverlay } from './MemberOverlay'
 import type { loadPdf, PageViewport } from './pdf'
 import { PdfPageCanvas } from './PdfPageCanvas'
+import { createPointerStore, type PointerStore } from './pointerStore'
 import type { TeklaColour } from './teklaColours'
 
 const ZOOM_STEPS = [0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]
@@ -28,6 +28,27 @@ function nextZoom(z: number, direction: 1 | -1) {
 }
 
 type Fit = 'width' | 'page' | null
+
+/** What a tool shows before the click, in PDF points. */
+export type GhostShape =
+  | { kind: 'line'; a: [number, number]; b: [number, number] }
+  | { kind: 'point'; at: [number, number]; snapped?: boolean }
+  | { kind: 'column'; at: [number, number] }
+  | { kind: 'sheet-line'; direction: 'vertical' | 'horizontal'; at: [number, number] }
+  | { kind: 'label'; at: [number, number]; text: string }
+
+/** The drawing's zoom, for the bar under it. */
+export interface ZoomControls {
+  zoom: number
+  canOut: boolean
+  canIn: boolean
+  out: () => void
+  in: () => void
+  /** Fit the whole page. */
+  fit: () => void
+  /** Zoom to the plan (its grids), when it has any. */
+  fitPlan: (() => void) | null
+}
 
 /** [left, bottom, right, top] of part of the sheet, PDF points. */
 type Box = [number, number, number, number]
@@ -57,6 +78,10 @@ interface DrawingStageProps {
   previewUrl?: string | null
   members: ExtractedMember[]
   showLabels: boolean
+  /** Members picked together (the thickness switch, a box): drawn as picked. */
+  pickedIds?: ReadonlySet<string>
+  /** Double-click, Ctrl + click or ⌘ + click on a member: open it for editing. */
+  onOpenMember?: (id: string) => void
   /** Tekla checking colours by member id (the "Tekla colours" switch), or none. */
   teklaColours?: Map<string, TeklaColour> | null
   selectedId: string | null
@@ -67,15 +92,22 @@ interface DrawingStageProps {
   hoveredId: string | null
   focus: FocusRequest | null
   onSelect: (id: string | null) => void
-  onHover: (id: string | null) => void
-  toolbar?: ReactNode
-  /** Undo buttons and messages for the tools: a line under the toolbar, only while there are any. */
-  status?: ReactNode
-  /** The key to the overlays, in the drawing's corner (not in the one-row toolbar). */
-  legend?: ReactNode
+  onHover: (id: string | null, at?: { x: number; y: number }) => void
+  /** The bar under the drawing (legend, hints, pages, what is shown, zoom): given the zoom controls. */
+  statusBar?: (zoom: ZoomControls) => ReactNode
+  /** A new value asks to fit the whole page in the window (the F key). */
+  fitNonce?: number
+  /** What a tool has drawn so far, shown while placing (the first point of a beam). */
+  ghost?: GhostShape[]
+  /** What the tool would draw at the pointer (PDF points), shown while placing. Called as the pointer
+   *  moves, inside the stage: the page is not rendered again for each move. */
+  ghostAt?: (point: [number, number], scale: number) => GhostShape[]
+  /** The grid under the pointer, lit on the drawing (it is lit in the list too). */
+  hoverGrid?: string | null
+  onGridHover?: (label: string | null) => void
   /** When true, the next click on the drawing reports its PDF-space point instead of selecting. */
   placing?: boolean
-  onPlace?: (point: [number, number]) => void
+  onPlace?: (point: [number, number], scale: number) => void
   /** While placing: a drag draws a box instead of panning, reported in PDF points
    *  ([left, bottom, right, top]); a plain click still reports a point (``onPlace``). */
   boxing?: boolean
@@ -88,8 +120,6 @@ interface DrawingStageProps {
   /** The line a pen was just read from ([x1, y1, x2, y2], PDF points), highlighted while it is
    *  being decided on. */
   highlightLine?: [number, number, number, number] | null
-  /** Text shown while placing (default: placing a member). */
-  placingHint?: string
   /** Column symbols found on the plan (drawn with the outlines). */
   columns?: ColumnSymbol[] | null
   /** A click on a column's box (a person removing a column found wrongly); none: not clickable. */
@@ -139,9 +169,6 @@ export function DrawingStage(props: DrawingStageProps) {
 
   const [displayW, displayH] = rotation === 90 || rotation === 270 ? [heightPt, widthPt] : [widthPt, heightPt]
   const gridsShown = (props.showGrids && props.grids) || []
-  // The selected member's ends can be dragged (as MemberOverlay offers them): say so.
-  const selectedMember = members.find((m) => m.id === props.selectedId)
-  const movableSelected = Boolean(selectedMember && selectedMember.geometry.length === 2 && selectedMember.member_type !== 'column')
   const dimensionLinesShown = (props.showDimensionLines && props.dimensionLines) || []
 
   const fitZoom = useCallback(
@@ -219,6 +246,13 @@ export function DrawingStage(props: DrawingStageProps) {
   const fitPlan = () => {
     if (planBox) zoomToBox(planBox)
   }
+  const { fitNonce } = props
+  const seenFit = useRef(fitNonce ?? 0)
+  useEffect(() => {
+    if (fitNonce === undefined || fitNonce === seenFit.current) return
+    seenFit.current = fitNonce
+    setFit('page')
+  }, [fitNonce])
   useEffect(() => {
     if (!boxRequest || handledBox.current === boxRequest.nonce || !viewport) return
     if (Math.abs(viewport.scale - zoom) > 0.001) return // wait for the re-rendered viewport
@@ -245,7 +279,8 @@ export function DrawingStage(props: DrawingStageProps) {
   useEffect(() => {
     if (!placing) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancelPlace?.()
+      // the page may already have stepped back on this Escape
+      if (event.key === 'Escape' && !event.defaultPrevented) onCancelPlace?.()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -256,7 +291,7 @@ export function DrawingStage(props: DrawingStageProps) {
     if (!layer || !viewport) return
     const box = layer.getBoundingClientRect()
     const [x, y] = viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top) as [number, number]
-    onPlace?.([Math.round(x * 10) / 10, Math.round(y * 10) / 10])
+    onPlace?.([Math.round(x * 10) / 10, Math.round(y * 10) / 10], viewport.scale)
   }
 
   const step = (direction: 1 | -1) => {
@@ -322,7 +357,17 @@ export function DrawingStage(props: DrawingStageProps) {
     }
     drag.current = { x: event.clientX, y: event.clientY, left: scrollRef.current.scrollLeft, top: scrollRef.current.scrollTop, moved: false }
   }
+  const { ghostAt } = props
+  const [pointerStore] = useState(createPointerStore)
+  useEffect(() => {
+    if (!placing) pointerStore.set(null)
+  }, [placing, pointerStore])
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (placing && ghostAt && viewport && layerRef.current && !boxStart.current) {
+      const at = layerRef.current.getBoundingClientRect()
+      const [x, y] = viewport.convertToPdfPoint(event.clientX - at.left, event.clientY - at.top) as [number, number]
+      pointerStore.set({ point: [Math.round(x * 10) / 10, Math.round(y * 10) / 10], scale: viewport.scale })
+    }
     const start = boxStart.current
     if (start && layerRef.current) {
       const at = layerRef.current.getBoundingClientRect()
@@ -368,27 +413,8 @@ export function DrawingStage(props: DrawingStageProps) {
   }
 
   return (
+    <>
     <section className="stage" aria-label="Drawing">
-      <div className="stage__toolbar" role="toolbar" aria-label="Drawing tools">
-        {props.toolbar}
-        <div className="stage__zoom">
-          {planBox && (
-            <Button onClick={fitPlan} disabled={!viewport} title="Zoom to the plan (its grids), leaving out the title block and notes">
-              Fit plan
-            </Button>
-          )}
-          <Button onClick={() => step(-1)} disabled={zoom <= MIN_ZOOM} aria-label="Zoom out">
-            −
-          </Button>
-          <span className="viewer__zoom-value" aria-live="polite">
-            {Math.round(zoom * 100)}%
-          </span>
-          <Button onClick={() => step(1)} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in">
-            +
-          </Button>
-        </div>
-      </div>
-      <div className="stage__status">{props.status}</div>
       <div
         ref={scrollRef}
         className="viewer__scroll stage__scroll"
@@ -408,18 +434,9 @@ export function DrawingStage(props: DrawingStageProps) {
           }
         }}
         onClick={() => props.onSelect(null)}
+        onPointerLeave={() => pointerStore.set(null)}
         data-placing={placing || undefined}
       >
-        {!placing && showLabels && props.onMoveEnd && movableSelected && (
-          <p className="stage__hint" role="status">
-            Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Shift to keep its angle, Alt to place it freely.
-          </p>
-        )}
-        {placing && (
-          <p className="stage__placing" role="status">
-            {props.placingHint ?? 'Click the drawing where the member is'} · Esc to cancel
-          </p>
-        )}
         {pdfState.isPending && !props.previewUrl && <LoadingState label={downloadLabel(download)} />}
         {pdfState.error && (
           <ErrorState title="The drawing could not be loaded" error={pdfState.error} onRetry={() => void pdfState.refetch()} />
@@ -458,6 +475,8 @@ export function DrawingStage(props: DrawingStageProps) {
                 dimensionLines={dimensionLinesShown}
                 printed={props.printedGrids}
                 highlight={props.highlightGrid ?? null}
+                hover={props.hoverGrid ?? null}
+                onHover={props.onGridHover}
                 onGridClick={placing ? undefined : props.onGridClick}
               />
             )}
@@ -467,7 +486,9 @@ export function DrawingStage(props: DrawingStageProps) {
                 members={members}
                 selectedId={props.selectedId}
                 hoveredId={props.hoveredId}
+                pickedIds={props.pickedIds}
                 onSelect={props.onSelect}
+                onOpen={placing ? undefined : props.onOpenMember}
                 onHover={props.onHover}
                 colours={props.teklaColours}
                 onMoveEnd={placing ? undefined : props.onMoveEnd}
@@ -487,6 +508,7 @@ export function DrawingStage(props: DrawingStageProps) {
             {props.highlightLine && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
               <PenLineOverlay viewport={viewport} line={props.highlightLine} />
             )}
+            {(props.ghost || ghostAt) && viewport && Math.abs(viewport.scale - zoom) < 0.001 && <GhostLayer viewport={viewport} store={pointerStore} fixed={props.ghost} at={ghostAt} />}
             {band && <div className="stage__band" style={band} aria-hidden="true" />}
           </div>
         )}
@@ -502,8 +524,82 @@ export function DrawingStage(props: DrawingStageProps) {
           onGridClick={placing ? undefined : props.onGridClick}
         />
       )}
-      {props.legend && <div className="stage__legend">{props.legend}</div>}
     </section>
+    {props.statusBar && (
+      <StatusBarSlot
+        render={props.statusBar}
+        zoom={{
+      zoom,
+      canOut: zoom > MIN_ZOOM,
+      canIn: zoom < MAX_ZOOM,
+      out: () => step(-1),
+      in: () => step(1),
+      fit: () => setFit('page'),
+      fitPlan: planBox && viewport ? fitPlan : null,
+        }}
+      />
+    )}
+    </>
+  )
+}
+
+/** Draws the bar under the drawing (given its zoom controls) as a component of its own. */
+function StatusBarSlot({ render, zoom }: { render: (zoom: ZoomControls) => ReactNode; zoom: ZoomControls }) {
+  return <>{render(zoom)}</>
+}
+
+/** A preview of what the active tool will draw, following the pointer. Decorative only. */
+/** The tool's preview: what it has drawn, and what it would draw at the pointer. The only part that
+ *  renders again as the pointer moves. */
+function GhostLayer({ viewport, store, fixed, at }: { viewport: PageViewport; store: PointerStore; fixed?: GhostShape[]; at?: (point: [number, number], scale: number) => GhostShape[] }) {
+  const pointer = useSyncExternalStore(store.subscribe, store.get)
+  const shapes = [...(fixed ?? []), ...(pointer && at ? at(pointer.point, pointer.scale) : [])]
+  return shapes.length > 0 ? <GhostOverlay viewport={viewport} shapes={shapes} /> : null
+}
+
+function GhostOverlay({ viewport, shapes }: { viewport: PageViewport; shapes: GhostShape[] }) {
+  const px = (p: [number, number]) => viewport.convertToViewportPoint(p[0], p[1]) as [number, number]
+  return (
+    <svg className="ghost-overlay" width={viewport.width} height={viewport.height} aria-hidden="true">
+      {shapes.map((shape, i) => {
+        if (shape.kind === 'line') {
+          const [x1, y1] = px(shape.a)
+          const [x2, y2] = px(shape.b)
+          return <line key={i} className="ghost-overlay__line" x1={x1} y1={y1} x2={x2} y2={y2} />
+        }
+        if (shape.kind === 'sheet-line') {
+          const [x, y] = px(shape.at)
+          return shape.direction === 'vertical' ? (
+            <line key={i} className="ghost-overlay__grid" x1={x} y1={0} x2={x} y2={viewport.height} />
+          ) : (
+            <line key={i} className="ghost-overlay__grid" x1={0} y1={y} x2={viewport.width} y2={y} />
+          )
+        }
+        if (shape.kind === 'column') {
+          const [x, y] = px(shape.at)
+          return <rect key={i} className="ghost-overlay__line" x={x - 8} y={y - 8} width={16} height={16} rx={2} fill="none" />
+        }
+        if (shape.kind === 'point') {
+          const [x, y] = px(shape.at)
+          return (
+            <g key={i}>
+              <circle className="ghost-overlay__dot" cx={x} cy={y} r={4} />
+              {shape.snapped && <circle className="ghost-overlay__ring" cx={x} cy={y} r={12} />}
+            </g>
+          )
+        }
+        const [x, y] = px(shape.at)
+        const width = shape.text.length * 7 + 16
+        return (
+          <g key={i} className="ghost-overlay__label">
+            <rect x={x + 10} y={y - 24} width={width} height={20} rx={10} />
+            <text x={x + 18} y={y - 14}>
+              {shape.text}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
   )
 }
 
@@ -626,6 +722,8 @@ function GridOverlay({
   dimensionLines,
   printed,
   highlight,
+  hover,
+  onHover,
   onGridClick,
 }: {
   viewport: PageViewport
@@ -633,6 +731,8 @@ function GridOverlay({
   dimensionLines: DimensionLine[]
   printed?: ReadonlySet<string>
   highlight: string | null
+  hover?: string | null
+  onHover?: (label: string | null) => void
   onGridClick?: (label: string, point: [number, number], line: GridLine) => void
 }) {
   return (
@@ -670,6 +770,9 @@ function GridOverlay({
             data-person={g.person ? 'true' : undefined}
             data-confirmed={isConfirmedGrid(g, printed) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
+            data-hover={g.label === hover ? 'true' : undefined}
+            onPointerEnter={onHover ? () => onHover(g.label) : undefined}
+            onPointerLeave={onHover ? () => onHover(null) : undefined}
           >
             {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}
             {g.arc ? (
@@ -695,7 +798,7 @@ function GridOverlay({
                 y2={y2}
                 role="button"
                 tabIndex={0}
-                aria-label={`Edit grid ${g.label}`}
+                aria-label={`Grid ${g.label}`}
                 onClick={(event) => {
                   event.stopPropagation()
                   edit()

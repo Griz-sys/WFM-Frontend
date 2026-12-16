@@ -40,15 +40,26 @@ interface ScalePanelProps {
   onShowGrids?: () => void
 }
 
-/** The page's scale and a way to change it; how it was read and checked is folded away. */
+/** Whether the scale is settled: set by a person, marked on the drawing, confirmed by its printed
+ *  dimensions, or the only one on the sheet. Otherwise it is to be checked (the field says so). */
+function scaleIsConfirmed(run: ExtractionRun, setBy: string): boolean {
+  const notToScale = !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
+  if (setBy === 'page' || setBy === 'project' || notToScale) return true
+  if (!run.scale_text) return false
+  const verdict = run.scale_check?.verdict
+  if (verdict === 'disagrees') return false
+  return verdict === 'confirmed' || run.scale_confidence === null || run.scale_confidence >= 0.7
+}
+
+/** The page's scale as a field to change, lit green when it is settled and amber when it is to be
+ *  checked; how it was read and checked is folded away. */
 export function ScalePanel({ run, page, project, canEdit = false, onShowGrids }: ScalePanelProps) {
   const [changing, setChanging] = useState(false)
   const setBy = run?.summary?.scale_set_by ?? ''
+  const confirmed = run ? scaleIsConfirmed(run, setBy) : null
   return (
-    <div className="panel">
-      <div className="panel__header">
-        <h2>Scale</h2>
-      </div>
+    <section className="scale-field" aria-labelledby="scale-field-title" data-confirmed={confirmed === null ? undefined : String(confirmed)}>
+      <h3 id="scale-field-title">Scale</h3>
       {run === undefined && <LoadingState label="Loading the scale…" />}
       {run === null && <p className="muted">Run Plan on this page to read its scale.</p>}
       {run && <ScaleValue run={run} setBy={setBy} />}
@@ -63,7 +74,7 @@ export function ScalePanel({ run, page, project, canEdit = false, onShowGrids }:
       )}
       {run && <ScaleDetails run={run} onShowGrids={onShowGrids} />}
       {changing && page && project && <ChangeScaleDialog project={project} page={page} run={run} onClose={() => setChanging(false)} />}
-    </div>
+    </section>
   )
 }
 

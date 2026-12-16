@@ -1,6 +1,5 @@
-import * as Menu from '@radix-ui/react-dropdown-menu'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { getDrawingSet, getPage, listPages } from '../../api/drawings'
@@ -16,11 +15,7 @@ import {
   type LineEnds,
   type PageGridEdits,
 } from '../../api/processing'
-import { GridDialog } from './GridDialog'
-import { GridFileDialog } from './GridFileDialog'
-import { BLANK_GRID_FORM, initialForm, presetDistance, slopeBetween, type GridForm } from './gridForm'
-import type { GridPreset } from './exportedGrids'
-import { editMember, listPageIssues, listPageMembers } from '../../api/members'
+import { editMember, getPageThickness, listPageIssues, listPageMembers, reviewMember, reviewMembers } from '../../api/members'
 import { getProject } from '../../api/projects'
 import type { ColumnSymbol, DrawingPageListItem, ExtractedMember, GridLine, RunChangeMember } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
@@ -28,64 +23,66 @@ import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
-import { StatusBadge } from '../../components/ui/StatusBadge'
+import type { MoreMenuItem } from '../../components/ui/MoreMenu'
+import { useStableCallback } from '../../lib/useStableCallback'
+import { useWindowKeydown } from '../../lib/useWindowKeydown'
+import { useScopeDialog } from '../abm/useScopeDialog'
+import { isExtracted } from '../drawings/pageState'
 import { batchesQuery } from '../drawings/queries'
-import { usePageRun } from '../drawings/usePageRun'
-import { isActiveJob, PAGE_STATUS } from '../drawings/status'
 import { groupLabel, kindGroup, tabFromParam } from '../drawings/sheets'
-import { usePagePreview } from './usePagePreview'
-import { ProjectLockedNotice } from '../finalize/ProjectLockedNotice'
 import { lineOf, penAtQuery } from '../projects/penAt'
 import { PickedPenDialog } from '../projects/ProjectPens'
 import { projectCan } from '../projects/useProjectPermissions'
-import { AddMemberForm } from '../review/AddMemberForm'
-import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
-import { ReviewBar } from '../review/ReviewBar'
-import { RunChanges } from '../review/RunChanges'
 import { MEMBER_CHANGE, useMemberCache } from '../review/useMemberCache'
 import { invalidateGridOutputs } from '../wireframe/gridQueries'
-import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStage'
-import { columnBreakdown } from './columnSymbols'
-import { gridsBox, nearestGridPoint } from './grids'
-import { memberKind, MEMBER_KINDS, type MemberKind } from './memberAppearance'
-import { PageAreaControls, type AreaBox } from './PageAreaControls'
-import { ShowMenu, type ShowOption } from './ShowMenu'
-import { TeklaExport } from './TeklaExport'
-import { TeklaLegend } from './TeklaLegend'
-import { colourCounts, nextId, teklaColour, type TeklaClasses, type TeklaColour } from './teklaColours'
+import { BulkEditCard } from './BulkEditCard'
 import { ColourFilter } from './ColourFilter'
+import { DrawingStage, type FocusRequest, type GhostShape, type ZoomRequest } from './DrawingStage'
+import type { GridPreset } from './exportedGrids'
+import { GridDialog } from './GridDialog'
+import { GridFileDialog } from './GridFileDialog'
+import { initialForm, presetDistance, slopeBetween, type GridForm } from './gridForm'
+import { distanceFromNearest, gridLabels, refsAt } from './gridRefs'
+import { gridsBox } from './grids'
+import { isColumnMember } from './memberAppearance'
+import { MembersPanel } from './MembersPanel'
+import { PanelTabs } from './PanelTabs'
+import type { MemberFilter } from './memberList'
+import { NewMemberCard } from './NewMemberCard'
 import { addedStep, memberStep, type BoxTake } from './pageHistory'
-import { PageStrip } from './PageStrip'
-import { FlagsPanel } from './panels/FlagsPanel'
+import type { AreaBox } from './PageAreaControls'
 import { GridsPanel } from './panels/GridsPanel'
-import { LevelPanel } from './panels/LevelPanel'
-import { PagePanel } from './panels/PagePanel'
-import { QuantitiesPanel } from './panels/QuantitiesPanel'
+import { PageTab } from './PageTab'
 import { ScalePanel } from './panels/ScalePanel'
 import { SetSimilarSearchStatus } from './SetSimilarSearchStatus'
-import { useSetSimilarSearch } from './useSetSimilarSearch'
+import { ShortcutsDialog } from './ShortcutsDialog'
+import { snapEnd } from './snapEnd'
+import { colourCounts, nextId, teklaColour, type TeklaClasses, type TeklaColour } from './teklaColours'
 import { usePageHistory } from './usePageHistory'
 import { usePagePdf } from './usePagePdf'
-import { ModelPanel } from './panels/ModelPanel'
-import { ViewerRail, type ViewerTab } from './ViewerRail'
+import { usePagePreview } from './usePagePreview'
+import { useSetSimilarSearch } from './useSetSimilarSearch'
+import { pagerLabel, pagerNote } from './pageLabels'
+import { RunButton } from './RunButton'
+import { middleOf, nearestGridPointOf } from './sheetPoints'
+import { toolHint } from './toolHint'
+import { ViewerLegend } from './ViewerLegend'
+import { ViewerStatusBar, ViewerTopBar, type PagerPage, type Tool } from './ViewerBars'
 
 /** Find similar is hidden for now (16 Nov 2026): its results were not good enough. Set to true to
  * bring the button back; the code behind it is kept. */
 const SHOW_FIND_SIMILAR = false
 
 const POLL_MS = 2000
-const ALL = 'ALL'
+/** How near (screen pixels) a click must be to a grid crossing, a member or a grid line to snap onto it. */
+const SNAP_PX = 12
 
-const STRIP_KEY = 'steelo.viewer.page-strip'
+type PanelTab = 'members' | 'grids' | 'page'
+type Point = [number, number]
 
-function readStrip(): boolean {
-  try {
-    return localStorage.getItem(STRIP_KEY) === '1'
-  } catch {
-    return false
-  }
-}
+const same = (a: number, b: number) => Math.abs(a - b) < 0.005
+
 
 export function PageViewerPage() {
   const { projectId = '', pageId = '' } = useParams()
@@ -93,54 +90,57 @@ export function PageViewerPage() {
   // ?member=<id>: open with that member selected and in view (links from the ABM).
   const [searchParams] = useSearchParams()
   const linkedMember = searchParams.get('member')
-  // ?sheets=plan: opened from that tab of the project page: the strip and Previous / Next go
+  // ?look=1: open at the first member to look at (the flag on a page card).
+  const lookOnOpen = searchParams.get('look') === '1'
+  // ?sheets=plan: opened from that tab of the project page: Previous / Next and the page list go
   // through that tab's pages only (until "Show all pages").
   const sheets = tabFromParam(searchParams.get('sheets'))
-  // ?batch=<id>: opened from a batch's page: the strip and Previous / Next go through that
-  // batch's pages, in its order, and Close goes back to it.
+  // ?batch=<id>: opened from a batch's page: the page list goes through that batch's pages, in its
+  // order, and the way back is to it.
   const batchParam = searchParams.get('batch')
   const [download, setDownload] = useState<{ loaded: number; total?: number } | null>(null)
 
-  // Workspace state: shared by the drawing, the panels and the toolbar.
-  const [tab, setTab] = useState<ViewerTab>(() => (searchParams.get('tab') === 'level' ? 'level' : 'quantities'))
+  // Workspace state: shared by the drawing, the panel and the bars.
+  const [tab, setTab] = useState<PanelTab>(() => (searchParams.get('tab') === 'level' ? 'page' : 'members'))
   const [panelOpen, setPanelOpen] = useState(true)
-  // The page strip is closed until asked for (the drawing gets its width); the choice is remembered.
-  const [stripOpen, setStripOpenState] = useState(readStrip)
-  const setStripOpen = useCallback((next: boolean | ((open: boolean) => boolean)) => {
-    setStripOpenState((was) => {
-      const open = typeof next === 'function' ? next(was) : next
-      try {
-        localStorage.setItem(STRIP_KEY, open ? '1' : '0')
-      } catch {
-        // storage unavailable: the choice lasts this visit
-      }
-      return open
-    })
-  }, [])
-  // Full drawing: the app menu, the panel and the page strip out of the way (UX review).
-  const [full, setFull] = useState(false)
-  const [family, setFamily] = useState<string>(ALL)
+  const [showKeys, setShowKeys] = useState(false)
+  const [memberFilter, setMemberFilter] = useState<MemberFilter>('all')
+  const [memberQuery, setMemberQuery] = useState('')
   const [showLabels, setShowLabels] = useState(true)
   const [showGrids, setShowGrids] = useState(true)
+  const [showBeams, setShowBeams] = useState(true)
+  const [showColumns, setShowColumns] = useState(true)
   // The detailers' checking colours, as Push to Tekla classes the members: off until asked.
   const [showTeklaColours, setShowTeklaColours] = useState(false)
   // Review by colour: only one colour's members in the list and on the drawing.
   const [colourFilter, setColourFilter] = useState<TeklaColour | null>(null)
   // Reference lines from printed dimensions: off until a person asks (a plan can have twenty).
   const [showDimensionLines, setShowDimensionLines] = useState(false)
+  const [fitNonce, setFitNonce] = useState(0)
+  // A click highlights a member in the list; double-click, Ctrl or ⌘ + click opens it for editing.
   const [selectedId, setSelectedId] = useState<string | null>(linkedMember)
   const [editingId, setEditingId] = useState<string | null>(linkedMember)
   // Goes up when a member changes outside the edit form, which is then remade: saving the old form
   // would put its old values back
   const [formNonce, setFormNonce] = useState(0)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [peekAt, setPeekAt] = useState<{ x: number; y: number } | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(() => (linkedMember ? { memberId: linkedMember, nonce: 1 } : null))
-  // Adding a missed member: null = not adding; location null = not picked yet.
-  const [adding, setAdding] = useState<{ location: [number, number] | null } | null>(null)
+  // The tools: one at a time, off by a second click, Esc, or when used.
+  const [tool, setTool] = useState<Tool | null>(null)
+  const [gridDir, setGridDir] = useState<'vertical' | 'horizontal'>('vertical')
+  const [beamStart, setBeamStart] = useState<Point | null>(null)
+  // A member just placed on the drawing, waiting for its section.
+  const [draft, setDraft] = useState<{ kind: 'beam' | 'column'; points: Point[] } | null>(null)
+  // The thickness switch: a click on a member picks every member drawn as thick.
+  const [thicknessOn, setThicknessOn] = useState(false)
+  const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set())
+  const [pickedWidth, setPickedWidth] = useState<number | null>(null)
+  const [bulkEditing, setBulkEditing] = useState(false)
   const [placing, setPlacing] = useState(false)
-  // Picking the reference grid point (Level panel) uses the same click-on-drawing mode.
+  // Picking the reference grid point (Page tab) uses the same click-on-drawing mode.
   const [pickingReference, setPickingReference] = useState(false)
-  const [pickedReference, setPickedReference] = useState<[number, number] | null>(null)
+  const [pickedReference, setPickedReference] = useState<Point | null>(null)
   // The grid intersection the picked point snapped to (its label fills in the Level form).
   const [pickedLabel, setPickedLabel] = useState<string | null>(null)
   // Find similar: a click on a column symbol Steelo missed; its likes become columns.
@@ -159,29 +159,32 @@ export function PageViewerPage() {
   } | null>(null)
   // Picking a pen: the next click on the drawing reads the pen of the line there.
   const [pickingPen, setPickingPen] = useState(false)
-  // Add grids (the old Wireframer's): 'point' = the next click opens the grid dialog there;
-  // 'slope' = the next click is the second point of a diagonal's slope.
-  const [gridPick, setGridPick] = useState<'point' | 'slope' | null>(null)
+  // A diagonal grid's second point (the grid form asks for it).
+  const [gridPick, setGridPick] = useState<'slope' | null>(null)
   // Upload grids: a grids file exported from Tekla gives the page's grids its distances.
   const [gridFileOpen, setGridFileOpen] = useState(false)
-  const [gridDialog, setGridDialog] = useState<{ point: [number, number]; editing: string | null; line?: LineEnds; form: GridForm } | null>(null)
-  // The grid pressed in the Grids tab: marked on the drawing, which zooms to it. Tied to its page.
+  const [gridDialog, setGridDialog] = useState<{ point: Point; editing: string | null; line?: LineEnds; form: GridForm; deleting?: boolean } | null>(null)
+  // The grid pressed in the Grids tab or on the drawing: marked on both. Tied to its page.
   const [shownGrid, setShownGrid] = useState<{ pageId: string; label: string } | null>(null)
+  const [hoverGrid, setHoverGrid] = useState<string | null>(null)
   const [gridZoom, setGridZoom] = useState<ZoomRequest | null>(null)
   // A member of the previous run pressed in "Changes since the last run": where it was.
-  const [oldShown, setOldShown] = useState<{ pageId: string; point: [number, number]; label: string; zoom: ZoomRequest } | null>(null)
-  const showOld = useCallback((m: RunChangeMember, label: string) => {
-    const points = [...(m.geometry ?? []), ...(m.label_bbox ? [m.label_bbox.slice(0, 2), m.label_bbox.slice(2, 4)] : [])] as number[][]
-    if (!points.length) return
-    const xs = points.map((p) => p[0]!)
-    const ys = points.map((p) => p[1]!)
-    const box: [number, number, number, number] = [Math.min(...xs) - 150, Math.min(...ys) - 150, Math.max(...xs) + 150, Math.max(...ys) + 150]
-    const point: [number, number] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
-    setSelectedId(null)
-    setOldShown((o) => ({ pageId, point, label, zoom: { box, nonce: (o?.zoom.nonce ?? 0) + 1 } }))
-  }, [pageId])
+  const [oldShown, setOldShown] = useState<{ pageId: string; point: Point; label: string; zoom: ZoomRequest } | null>(null)
+  const showOld = useCallback(
+    (m: RunChangeMember, label: string) => {
+      const points = [...(m.geometry ?? []), ...(m.label_bbox ? [m.label_bbox.slice(0, 2), m.label_bbox.slice(2, 4)] : [])] as number[][]
+      if (!points.length) return
+      const xs = points.map((p) => p[0]!)
+      const ys = points.map((p) => p[1]!)
+      const box: [number, number, number, number] = [Math.min(...xs) - 150, Math.min(...ys) - 150, Math.max(...xs) + 150, Math.max(...ys) + 150]
+      const point: Point = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+      setSelectedId(null)
+      setOldShown((o) => ({ pageId, point, label, zoom: { box, nonce: (o?.zoom.nonce ?? 0) + 1 } }))
+    },
+    [pageId],
+  )
   const oldHere = oldShown && oldShown.pageId === pageId ? oldShown : null
-  const [penPoint, setPenPoint] = useState<[number, number] | null>(null)
+  const [penPoint, setPenPoint] = useState<Point | null>(null)
   // The pen picked was sent (saved): its line is no longer highlighted.
   const [penSent, setPenSent] = useState(false)
   // The pen dialog's own request (same key): the line read is highlighted while it is decided on.
@@ -189,11 +192,11 @@ export function PageViewerPage() {
   const penLine = penPoint && !penSent ? lineOf(penAt.data) : null
   // A column a person is removing (found wrongly), and the last one removed (for Remove all like this).
   const [removingColumn, setRemovingColumn] = useState<ColumnSymbol | null>(null)
-  const [lastRemoved, setLastRemoved] = useState<{ pageId: string; point: [number, number] } | null>(null)
+  const [lastRemoved, setLastRemoved] = useState<{ pageId: string; point: Point } | null>(null)
   // "Remove all like this": the columns found drawn like the last one removed, to confirm.
-  const [likeFound, setLikeFound] = useState<[number, number][] | null>(null)
-  const [similarFound, setSimilar] = useState<{ pageId: string; point: [number, number]; result: FindSimilarResult } | null>(null)
-  const similar = similarFound?.pageId === pageId ? similarFound : null  // shown on its own page only
+  const [likeFound, setLikeFound] = useState<Point[] | null>(null)
+  const [similarFound, setSimilar] = useState<{ pageId: string; point: Point; result: FindSimilarResult } | null>(null)
+  const similar = similarFound?.pageId === pageId ? similarFound : null // shown on its own page only
   const queryClient = useQueryClient()
 
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId) })
@@ -202,7 +205,7 @@ export function PageViewerPage() {
     queryKey: ['drawing-page', pageId],
     queryFn: () => getPage(pageId),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => (isActiveJob(q.state.data?.latest_job) ? POLL_MS : false),
+    refetchInterval: (q) => (q.state.data?.running ? POLL_MS : false),
   })
   const setId = page.data?.drawing_set
   const drawingSet = useQuery({ queryKey: ['drawing-set', setId], queryFn: () => getDrawingSet(setId!), enabled: Boolean(setId) })
@@ -211,30 +214,28 @@ export function PageViewerPage() {
     queryFn: () => listPages(setId!),
     enabled: Boolean(setId),
     staleTime: 30_000,
-    // Thumbnails keep their status current while any page is being processed.
-    refetchInterval: (q) => (q.state.data?.some((p) => isActiveJob(p.latest_job)) ? POLL_MS : false),
+    // The page list keeps its status current while any page is being processed.
+    refetchInterval: (q) => (q.state.data?.some((p) => p.running) ? POLL_MS : false),
   })
   // The page's picture, shown at once while the PDF is drawn; the pages either side fetched ahead.
   const strip = siblings.data ?? []
   const at = strip.findIndex((p) => p.id === pageId)
   const previewUrl = usePagePreview(pageId, at >= 0 ? [strip[at - 1]?.id, strip[at + 1]?.id] : [])
 
-  // A run started or finished elsewhere (another tab, the drawing set page) shows up in the
-  // page strip first: bring this page's own data up to date so its header agrees.
+  // A run started or finished elsewhere (another tab, the project page) shows up in the page list
+  // first: bring this page's own data up to date so its header agrees.
   const stripJob = siblings.data?.find((p) => p.id === pageId)?.latest_job
   const pageJob = page.data?.id === pageId ? page.data.latest_job : undefined
   const { refetch: refetchPage } = page
   useEffect(() => {
     if (stripJob && pageJob && (stripJob.id !== pageJob.id || stripJob.status !== pageJob.status)) void refetchPage()
   }, [stripJob, pageJob, refetchPage])
-  // The page's own PDF, in parallel with the page strip; the pages either side fetched ahead.
-  const pdf = usePagePdf(pageId, at >= 0 ? [strip[at - 1]?.id, strip[at + 1]?.id] : [], (loaded, total) =>
-    setDownload({ loaded, total }),
-  )
+  // The page's own PDF, in parallel with the page list; the pages either side fetched ahead.
+  const pdf = usePagePdf(pageId, at >= 0 ? [strip[at - 1]?.id, strip[at + 1]?.id] : [], (loaded, total) => setDownload({ loaded, total }))
 
   // This page's own detail: not the previous page's, kept as placeholder while switching. The
   // only source of overlay and panel data (columns, grids, grid points, summary, scale check,
-  // grid spacings): the page list's runs will not carry them (backend Step B).
+  // grid spacings): the page list's runs do not carry them.
   const detail = page.data?.id === pageId && !page.isPlaceholderData ? page.data : undefined
   const current: DrawingPageListItem | undefined = detail ?? siblings.data?.find((p) => p.id === pageId)
   /** The run with its overlay and panel data: null = no run, undefined = the detail is loading. */
@@ -253,6 +254,8 @@ export function PageViewerPage() {
   })
 
   const allMembers = useMemo(() => (runId ? (members.data ?? []) : []), [members.data, runId])
+  // A deleted member is out of the list, the drawing and the ABM.
+  const liveMembers = useMemo(() => allMembers.filter((m) => m.review_status !== 'rejected'), [allMembers])
   const isPlanPage = Boolean(current && kindGroup(current) === 'plan')
   const tekla = useQuery({
     queryKey: ['drawing-page', pageId, 'tekla', runId],
@@ -264,38 +267,35 @@ export function PageViewerPage() {
     if (!showTeklaColours || !tekla.data) return null
     const data = tekla.data as TeklaClasses
     const out = new Map<string, TeklaColour>()
-    for (const m of allMembers) {
+    for (const m of liveMembers) {
       const colour = teklaColour(data, m.id)
       if (colour) out.set(m.id, colour)
     }
     return out
-  }, [showTeklaColours, tekla.data, allMembers])
-  const families = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const m of allMembers) counts.set(m.profile, (counts.get(m.profile) ?? 0) + m.quantity)
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])
-  }, [allMembers])
-  const activeFamily = family !== ALL && families.some(([f]) => f === family) ? family : ALL
-  const inFamily = useMemo(
-    () => (activeFamily === ALL ? allMembers : allMembers.filter((m) => m.profile === activeFamily)),
-    [allMembers, activeFamily],
-  )
+  }, [showTeklaColours, tekla.data, liveMembers])
   const activeColour = teklaColours ? colourFilter : null
-  const shown = useMemo(
-    () => (activeColour ? inFamily.filter((m) => teklaColours?.get(m.id) === activeColour) : inFamily),
-    [inFamily, activeColour, teklaColours],
-  )
-  const colourCountsShown = useMemo(
-    () => (teklaColours ? colourCounts(inFamily.map((m) => teklaColours.get(m.id) ?? null)) : []),
-    [inFamily, teklaColours],
-  )
-  const kindsPresent = useMemo(() => [...new Set(shown.map(memberKind))] as MemberKind[], [shown])
-  const lowCount = useMemo(() => shown.filter((m) => memberKind(m) === 'low').length, [shown])
+  const inColour = useMemo(() => (activeColour ? liveMembers.filter((m) => teklaColours?.get(m.id) === activeColour) : liveMembers), [liveMembers, activeColour, teklaColours])
+  const colourCountsShown = useMemo(() => (teklaColours ? colourCounts(liveMembers.map((m) => teklaColours.get(m.id) ?? null)) : []), [liveMembers, teklaColours])
+  // What the drawing shows: beams and columns can each be hidden.
+  const stageMembers = useMemo(() => inColour.filter((m) => (isColumnMember(m) ? showColumns : showBeams)), [inColour, showColumns, showBeams])
   const gridPoints = detailRun?.grid_points
   const cache = useMemberCache(pageId, runId)
-  const selected = allMembers.find((m) => m.id === selectedId) ?? null
-  const cancelPlace = useCallback(() => {
+  const selected = liveMembers.find((m) => m.id === selectedId) ?? null
+  const flagged = useMemo(() => liveMembers.filter((m) => m.needs_look), [liveMembers])
+  const lookCount = runId && members.data ? flagged.length : (current?.look_count ?? 0)
+  const pageGrids = useMemo(() => detailRun?.grids ?? [], [detailRun])
+  const rotation = current?.rotation ?? 0
+  const scaleRatio = detailRun?.scale_ratio ?? null
+
+  const clearPicked = useCallback(() => {
+    setPickedIds(new Set())
+    setPickedWidth(null)
+    setBulkEditing(false)
+  }, [])
+  const cancelPlace = useStableCallback(() => {
     setPlacing(false)
+    setTool(null)
+    setBeamStart(null)
     setPickingReference(false)
     setFindingSimilar(false)
     setDrawingArea(false)
@@ -303,7 +303,36 @@ export function PageViewerPage() {
     setPenPoint(null)
     setBoxRemoving(false)
     setGridPick(null)
-  }, [])
+  })
+  /** Starts one of the older click-on-the-drawing modes (the reference point, a pen, the page area …). */
+  const beginPlacing = useStableCallback(
+    (what: 'reference' | 'similar' | 'area' | 'pen' | 'box-remove') => {
+      cancelPlace()
+      setDraft(null)
+      setThicknessOn(false)
+      clearPicked()
+      setPickingReference(what === 'reference')
+      setFindingSimilar(what === 'similar')
+      setDrawingArea(what === 'area')
+      setPickingPen(what === 'pen')
+      setBoxRemoving(what === 'box-remove')
+      setPlacing(true)
+    },
+  )
+  const chooseTool = useStableCallback(
+    (next: Tool | null) => {
+      cancelPlace()
+      setHoverGrid(null)
+      if (next) {
+        setThicknessOn(false)
+        clearPicked()
+        setDraft(null)
+        setTool(next)
+        setPlacing(true)
+      }
+    },
+  )
+
   // After Find similar added columns: the pages' columns, their members (new ABM entries) and
   // the set's pages change. The set's PDF does not: invalidating it would download and parse
   // the drawing again.
@@ -322,7 +351,6 @@ export function PageViewerPage() {
   const gridsEditable =
     projectCan(project.data, 'project.edit') &&
     (batches.data?.find((b) => b.id === current?.batch)?.can_work ?? true) &&
-    current?.status !== 'reviewed' &&
     Boolean(detail?.current_run)
   // A page's typed distances and exported grids feed the project's grid table and every page's
   // export (carry distances changes other pages), so those are refreshed as well.
@@ -355,8 +383,7 @@ export function PageViewerPage() {
   // Team, 10 Dec 2026: a member end dragged on the drawing; the length follows at the page's scale.
   const moveEnd = useMutation({
     mutationKey: MEMBER_CHANGE,
-    mutationFn: ({ member, geometry }: { member: ExtractedMember; geometry: number[][] }) =>
-      editMember(member.id, member.version, { geometry }, 'End moved on the drawing'),
+    mutationFn: ({ member, geometry }: { member: ExtractedMember; geometry: number[][] }) => editMember(member.id, member.version, { geometry }, 'End moved on the drawing'),
     onSuccess: (member) => {
       saveMembers([member])
       setFormNonce((n) => n + 1)
@@ -364,8 +391,25 @@ export function PageViewerPage() {
     },
     onError: () => void refetchMembers(),
   })
+  // Delete (Del key, the picked members): the member leaves the page and the ABM; Undo brings it back.
+  const deleteMembers = useMutation({
+    mutationKey: MEMBER_CHANGE,
+    mutationFn: (list: ExtractedMember[]) => (list.length === 1 ? reviewMember(list[0]!.id, list[0]!.version, 'rejected').then((m) => [m]) : reviewMembers(pageId, list, { status: 'rejected' })),
+    meta: { suppressErrorToast: true },
+    onSuccess: (saved) => {
+      saveMembers(saved)
+      setEditingId(null)
+      setSelectedId(null)
+      clearPicked()
+      notify.success(saved.length === 1 ? 'Member deleted' : `${saved.length} members deleted`, 'Undo with Ctrl+Z')
+    },
+    onError: (error) => {
+      notify.error('Could not delete', toApiError(error).message)
+      void refetchMembers()
+    },
+  })
   const columnRemoval = useMutation({
-    mutationFn: (point: [number, number]) => removeColumn(pageId, point),
+    mutationFn: (point: Point) => removeColumn(pageId, point),
     meta: { successMessage: 'Column list updated' },
     onSuccess: (_, point) => {
       setRemovingColumn(null)
@@ -375,37 +419,33 @@ export function PageViewerPage() {
     },
   })
   const boxRemoval = useMutation({
-    mutationFn: ({ box, take }: { box: [number, number, number, number]; take: BoxTake }) =>
-      removeInBox(pageId, box, take),
+    mutationFn: ({ box, take }: { box: [number, number, number, number]; take: BoxTake }) => removeInBox(pageId, box, take),
     meta: { suppressErrorToast: true },
     onSuccess: (removed, { box, take }) => {
       setBoxFound(null)
       const n = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-      const kept = removed.kept.length ? `; ${n(removed.kept.length, 'member')} you reviewed or added kept` : ''
+      const kept = removed.kept.length ? `; ${n(removed.kept.length, 'member')} you edited or added kept` : ''
       const grids = removed.grids.length ? `, ${n(removed.grids.length, 'grid')}` : ''
       notify.success(`Removed ${n(removed.columns.length, 'column')}${grids} and ${n(removed.members.length, 'member')}${kept}.`)
-      if (removed.columns.length || removed.members.length || removed.grids.length)
-        history.record({ kind: 'box', label: 'Box removal', box, take, removed })
+      if (removed.columns.length || removed.members.length || removed.grids.length) history.record({ kind: 'box', label: 'Box removal', box, take, removed })
       refreshColumns()
     },
   })
   const findLike = useMutation({
-    mutationFn: (point: [number, number]) => removeLike(pageId, point, false),
+    mutationFn: (point: Point) => removeLike(pageId, point, false),
     onSuccess: (result) => setLikeFound(result.columns),
   })
   const removeAllLike = useMutation({
-    mutationFn: (point: [number, number]) => removeLike(pageId, point, true),
+    mutationFn: (point: Point) => removeLike(pageId, point, true),
     onSuccess: () => {
       notify.success(`Removed ${likeFound?.length ?? 0} columns drawn like it`)
-      if (likeFound?.length)
-        history.record({ kind: 'columns', label: `${likeFound.length} columns drawn alike removed`, points: likeFound, removed: true })
+      if (likeFound?.length) history.record({ kind: 'columns', label: `${likeFound.length} columns drawn alike removed`, points: likeFound, removed: true })
       setLikeFound(null)
       refreshColumns()
     },
   })
   const findSimilar = useMutation({
-    mutationFn: ({ point, box }: { point: [number, number]; box?: [number, number, number, number] }) =>
-      findSimilarColumns(pageId, point, box),
+    mutationFn: ({ point, box }: { point: Point; box?: [number, number, number, number] }) => findSimilarColumns(pageId, point, box),
     onSuccess: (result, { point }) => {
       setSimilar({ pageId, point, result })
       refreshAfterSimilar()
@@ -413,106 +453,115 @@ export function PageViewerPage() {
   })
   // Every plan of the set: a job the viewer follows (and finds again when the person comes back).
   const setSearch = useSetSimilarSearch(pageId, setId, refreshAfterSimilar)
-  const pageRotation = current?.rotation ?? 0
-  const place = useCallback(
-    (location: [number, number]) => {
-      setPlacing(false)
-      if (gridPick === 'slope') {
-        setGridPick(null)
-        setGridDialog((d) => d && { ...d, form: { ...d.form, group: '', slope: slopeBetween(d.point, location, pageRotation) || d.form.slope } })
-        return
+  const carryDistances = useMutation({
+    mutationFn: () => carryGridDistances(projectId),
+    onSuccess: (result) => {
+      if (result.pages === 0) {
+        notify.info('Nothing to change', 'No other page draws these grids without their typed distances.')
+      } else {
+        const left = result.skipped.length
+        notify.success(
+          `Grid distances used on ${result.pages} page${result.pages === 1 ? '' : 's'}`,
+          `${result.queued.length} running again${left ? `; ${left} left as they are (edits or a run going): run those page by page` : ''}.`,
+        )
       }
-      if (gridPick === 'point') {
-        setGridPick(null)
-        setGridDialog({ point: location, editing: null, form: detail ? initialForm(detail, detailRun?.grids ?? [], null, location) : BLANK_GRID_FORM })
-        return
-      }
-      if (drawingArea || boxRemoving) {
-        setDrawingArea(false) // an area is a box: a plain click draws none
-        setBoxRemoving(false)
-        return
-      }
-      if (pickingPen) {
-        setPickingPen(false)
-        setPenSent(false)
-        setPenPoint(location)
-        return
-      }
-      if (findingSimilar) {
-        setFindingSimilar(false)
-        setSimilar(null)
-        findSimilar.mutate({ point: location })
-        return
-      }
-      if (pickingReference) {
-        setPickingReference(false)
-        const snapped = nearestGridPoint(gridPoints, location)
-        setPickedReference(snapped ? [snapped.x, snapped.y] : location)
-        setPickedLabel(snapped?.label ?? null)
-        setTab('level')
-        setPanelOpen(true)
-        return
-      }
-      setAdding({ location })
-      setTab('quantities')
-      setPanelOpen(true)
+      refreshGrids()
     },
-    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation, detail, detailRun],
-  )
+  })
 
-  // Selecting in the list zooms the drawing to the member; selecting on the drawing opens
-  // the Quantities list at that row.
+  // ---- the thickness switch ----
+  const thickness = useQuery({
+    queryKey: ['drawing-page', pageId, 'thickness', runId],
+    queryFn: () => getPageThickness(pageId),
+    // Only when the switch is on: it is a slow lookup nobody needs otherwise.
+    enabled: thicknessOn && Boolean(runId),
+    retry: false,
+  })
+  useEffect(() => {
+    if (thickness.error) notify.error('Could not read the line thicknesses', toApiError(thickness.error).message)
+  }, [thickness.error])
+  const widthOf = (id: string): number | null => thickness.data?.members[id] ?? null
+  const pickThickness = (width: number) => {
+    if (pickedWidth !== null && same(pickedWidth, width)) return clearPicked()
+    const ids = liveMembers.filter((m) => {
+      const w = widthOf(m.id)
+      return w !== null && same(w, width)
+    })
+    if (!ids.length) return notify.info(`No extracted members are drawn at thickness ${Number(width.toFixed(2))}`)
+    setPickedIds(new Set(ids.map((m) => m.id)))
+    setPickedWidth(width)
+  }
+  const setThickness = (on: boolean) => {
+    cancelPlace()
+    setDraft(null)
+    clearPicked()
+    setThicknessOn(on)
+  }
+
+  // ---- members: select, open, step through the ones to look at ----
+  // Selecting in the list zooms the drawing to the member; selecting on the drawing shows its row.
   const selectFromList = useCallback((id: string) => {
     setSelectedId(id)
     setEditingId((e) => (e === id ? e : null))
     setFocus((f) => ({ memberId: id, nonce: (f?.nonce ?? 0) + 1 }))
   }, [])
-  // Next member of the colour being reviewed (N), shown on the drawing.
+  const openMember = useCallback((id: string, centre: boolean) => {
+    setSelectedId(id)
+    setEditingId(id)
+    setBulkEditing(false)
+    setDraft(null)
+    setTab('members')
+    setPanelOpen(true)
+    if (centre) setFocus((f) => ({ memberId: id, nonce: (f?.nonce ?? 0) + 1 }))
+  }, [])
+  const nextLook = useCallback(() => {
+    if (!flagged.length) return notify.info('Nothing left to look at on this page')
+    const i = flagged.findIndex((m) => m.id === selectedId)
+    openMember(flagged[(i + 1) % flagged.length]!.id, true)
+  }, [flagged, selectedId, openMember])
+  // Next member of the colour being reviewed (N, with the Tekla colours on), shown on the drawing.
   const showNextOfColour = useCallback(() => {
     const id = nextId(
-      shown.map((m) => m.id),
+      stageMembers.map((m) => m.id),
       selectedId,
     )
     if (id) selectFromList(id)
-  }, [shown, selectedId, selectFromList])
-  useEffect(() => {
-    if (!teklaColours) return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
-      if (document.querySelector('[role="dialog"]') || event.ctrlKey || event.metaKey || event.altKey) return
-      if (event.key === 'n' || event.key === 'N') showNextOfColour()
+  }, [stageMembers, selectedId, selectFromList])
+  // Opened from the flag on a page card: at its first member to look at.
+  const [openedLook, setOpenedLook] = useState(false)
+  if (lookOnOpen && !openedLook && members.data) {
+    setOpenedLook(true)
+    const first = members.data.find((m) => m.needs_look && m.review_status !== 'rejected')
+    if (first) openMember(first.id, true)
+  }
+  const selectFromDrawing = useStableCallback((id: string | null) => {
+    if (thicknessOn) {
+      if (id === null) return
+      const width = widthOf(id)
+      return width === null ? notify.info('No line was found under this member') : pickThickness(width)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [teklaColours, showNextOfColour])
-  // The edit form opens only from a row's edit button (selecting just shows the member).
-  const editFromList = useCallback(
-    (id: string) => {
-      selectFromList(id)
-      setEditingId(id)
-    },
-    [selectFromList],
-  )
-  const selectFromDrawing = useCallback((id: string | null) => {
-    setSelectedId(id)
+    if (id === null) {
+      if (pickedIds.size) return clearPicked()
+      setSelectedId((current) => (current && editingId !== current ? null : current))
+      setHoverGrid(null)
+      return
+    }
+    setSelectedId((current) => (current === id && editingId !== id ? null : id))
     setEditingId((e) => (e === id ? e : null))
-    if (id) {
-      setTab('quantities')
-      setPanelOpen(true)
-    }
+    setBulkEditing(false)
+    setTab('members')
+    setPanelOpen(true)
+  })
+  const openFromDrawing = useCallback((id: string) => !thicknessOn && openMember(id, false), [thicknessOn, openMember])
+  const onMemberHover = useCallback((id: string | null, point?: { x: number; y: number }) => {
+    setHoveredId(id)
+    setPeekAt(id ? (point ?? null) : null)
   }, [])
-  const showMember = useCallback(
-    (id: string) => {
-      setFamily(ALL)
-      selectFromList(id)
-    },
-    [selectFromList],
-  )
 
-  // A grid line's form, from the drawing (a click on the line) or from the Grids tab.
-  const editGrid = useCallback(
-    (label: string, point: [number, number], line: GridLine) => {
+  // ---- grids ----
+  // A grid line's form, from the Grids tab.
+  const editGrid = useStableCallback(
+    (label: string, point: Point, line: GridLine, deleting: boolean = false) => {
       if (!detail) return
       // a drawn copy of a label the person placed elsewhere is that copy, not their record
       const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
@@ -521,9 +570,9 @@ export function PageViewerPage() {
         editing: label,
         line: [line.x1, line.y1, line.x2, line.y2],
         form: initialForm(detail, detailRun?.grids ?? [], label),
+        deleting,
       })
     },
-    [detail, detailRun],
   )
   const shownLabel = shownGrid?.pageId === pageId ? shownGrid.label : null
   // The grid's primary line (the real one when its label is drawn more than once).
@@ -541,60 +590,246 @@ export function PageViewerPage() {
     },
     [pageId, detailRun],
   )
-  const editGridFromList = (label: string, preset?: GridPreset) => {
+  // A click on a grid on the drawing: its row in the grid table is lit and shown.
+  const selectGridFromDrawing = useCallback(
+    (label: string) => {
+      if (thicknessOn) return
+      setShownGrid((g) => (g?.pageId === pageId && g.label === label ? null : { pageId, label }))
+      setTab('grids')
+      setPanelOpen(true)
+    },
+    [pageId, thicknessOn],
+  )
+  const editGridFromList = (label: string, preset?: GridPreset, deleting = false) => {
     const line = lineOfGrid(label, true)
     if (!line) return
-    editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line)
+    editGrid(label, [(line.x1 + line.x2) / 2, (line.y1 + line.y2) / 2], line, deleting)
     if (!preset || !detail) return
     const reference = lineOfGrid(preset.reference, true)
     setGridDialog((d) => d && { ...d, form: presetDistance(d.form, detailRun?.grids ?? [], reference, d.point, detail.rotation, preset.distanceMm) })
   }
-  const carryDistances = useMutation({
-    mutationFn: () => carryGridDistances(projectId),
-    onSuccess: (result) => {
-      if (result.pages === 0) {
-        notify.info('Nothing to change', 'No other page draws these grids without their typed distances.')
-      } else {
-        const left = result.skipped.length
-        notify.success(
-          `Grid distances used on ${result.pages} page${result.pages === 1 ? '' : 's'}`,
-          `${result.queued.length} running again${left ? `; ${left} left as they are (review work or a run going): run those page by page` : ''}.`,
-        )
-      }
-      refreshGrids()
-    },
-  })
-  const startGridPick = useCallback(() => {
-    setAdding(null)
-    setPickingReference(false)
-    setFindingSimilar(false)
-    setDrawingArea(false)
-    setPickingPen(false)
-    setPenPoint(null)
-    setBoxRemoving(false)
-    setGridPick('point')
-    setPlacing(true)
-  }, [])
-  // G: Add grids by click.
-  useEffect(() => {
-    if (!gridsEditable) return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
-      if (document.querySelector('[role="dialog"]')) return
-      if (event.ctrlKey || event.metaKey) return
-      if (event.key === 'g' || event.key === 'G') startGridPick()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [gridsEditable, startGridPick])
   const afterGridSaved = (before: PageGridEdits, message: string) => {
     // what follows the colon is what to do next, not what was done
     history.record({ kind: 'grids', label: message.split(':')[0]!, edits: before })
+    // a grid just added: its row is shown, lit, in the Grids tab
+    const added = gridDialog && gridDialog.editing === null ? gridDialog.form.label.trim() : null
+    if (added) {
+      setShownGrid({ pageId, label: added })
+      setTab('grids')
+      setPanelOpen(true)
+    }
     setGridDialog(null)
     notify.success(message)
     refreshGrids()
   }
+
+  // ---- placing: a click on the drawing, by the tool in use ----
+  const snapAt = useCallback(
+    (point: Point, scale: number): { point: Point; snapped: boolean } => {
+      const snap = snapEnd(point, { grids: pageGrids, members: liveMembers, tolerance: SNAP_PX / scale })
+      return { point: snap.point, snapped: snap.label !== null }
+    },
+    [pageGrids, liveMembers],
+  )
+  const place = useStableCallback((location: Point, scale: number = 1) => {
+    if (gridPick === 'slope') {
+      setPlacing(false)
+      setGridPick(null)
+      setGridDialog((d) => d && { ...d, form: { ...d.form, group: '', slope: slopeBetween(d.point, location, rotation) || d.form.slope } })
+      return
+    }
+    if (tool === 'beam' || tool === 'column') {
+      const { point } = snapAt(location, scale)
+      if (tool === 'column') {
+        chooseTool(null)
+        setDraft({ kind: 'column', points: [point] })
+        setTab('members')
+        setPanelOpen(true)
+        return
+      }
+      if (!beamStart) return setBeamStart(point)
+      if (Math.hypot(point[0] - beamStart[0], point[1] - beamStart[1]) < 3) return
+      chooseTool(null)
+      setDraft({ kind: 'beam', points: [beamStart, point] })
+      setTab('members')
+      setPanelOpen(true)
+      return
+    }
+    if (tool === 'grid') {
+      if (!detail) return
+      const form = { ...initialForm(detail, detailRun?.grids ?? [], null, location), orientation: gridDir }
+      chooseTool(null)
+      setGridDialog({ point: location, editing: null, form })
+      return
+    }
+    if (tool === 'box') return // a box is dragged, not clicked
+    setPlacing(false)
+    if (drawingArea || boxRemoving) {
+      setDrawingArea(false) // an area is a box: a plain click draws none
+      setBoxRemoving(false)
+      return
+    }
+    if (pickingPen) {
+      setPickingPen(false)
+      setPenSent(false)
+      setPenPoint(location)
+      return
+    }
+    if (findingSimilar) {
+      setFindingSimilar(false)
+      setSimilar(null)
+      findSimilar.mutate({ point: location })
+      return
+    }
+    if (pickingReference) {
+      setPickingReference(false)
+      const snapped = nearestGridPointOf(gridPoints, location)
+      setPickedReference(snapped ? [snapped.x, snapped.y] : location)
+      setPickedLabel(snapped?.label ?? null)
+      setTab('page')
+      setPanelOpen(true)
+    }
+  })
+  const onBox = (box: [number, number, number, number]) => {
+    const [l, b, r, t] = box
+    const inside = (p: Point | null) => p !== null && l <= p[0] && p[0] <= r && b <= p[1] && p[1] <= t
+    if (tool === 'box') {
+      chooseTool(null)
+      if (r - l < 3 && t - b < 3) return
+      const ids = stageMembers.filter((m) => inside(middleOf(m))).map((m) => m.id)
+      if (!ids.length) return notify.info('No members inside that box')
+      setPickedIds(new Set(ids))
+      setPickedWidth(null)
+      return
+    }
+    setPlacing(false)
+    if (boxRemoving) {
+      setBoxRemoving(false)
+      const columns = (detailRun?.columns ?? []).filter((c) => inside([c.x, c.y])).length
+      const inBox = allMembers.filter((m) => {
+        if (!m.label_bbox || m.review_status === 'rejected' || m.review_status === 'unsupported') return false
+        if ((m.original as { source?: string } | null)?.source === 'column_symbol') return false
+        return inside(middleOf(m))
+      }).length
+      // Grids the engine drew with a bubble or a line end in the box (those a person added stay).
+      const grids = [
+        ...new Set(
+          (detailRun?.grids ?? [])
+            .filter((g) => !g.person)
+            .filter((g) => [...g.bubbles, [g.x1, g.y1], [g.x2, g.y2]].some(([x = NaN, y = NaN]) => inside([x, y])))
+            .map((g) => g.label),
+        ),
+      ]
+      boxRemoval.reset()
+      return setBoxFound({ box, columns, members: inBox, grids, take: { columns: columns > 0, members: inBox > 0, grids: grids.length > 0 } })
+    }
+    if (drawingArea) {
+      setDrawingArea(false)
+      return setProposedArea({ area: box })
+    }
+    setFindingSimilar(false)
+    setSimilar(null)
+    findSimilar.mutate({ point: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], box })
+  }
+
+  // ---- what the tool will draw, following the pointer ----
+  // What was drawn so far is a prop; what follows the pointer is worked out inside the stage, so a
+  // mouse move does not render this page again.
+  const ghost = useMemo<GhostShape[]>(() => {
+    if (!draft) return []
+    return draft.kind === 'beam' ? [{ kind: 'line', a: draft.points[0]!, b: draft.points[1]! }] : [{ kind: 'column', at: draft.points[0]! }]
+  }, [draft])
+  const ghostAt = useStableCallback((point: Point, scale: number): GhostShape[] => {
+    const out: GhostShape[] = []
+    if (!tool) return out
+    if (tool === 'grid') {
+      const near = distanceFromNearest(point, gridDir, pageGrids, rotation, scaleRatio)
+      out.push({ kind: 'sheet-line', direction: gridDir, at: point })
+      if (near) out.push({ kind: 'label', at: point, text: `${near.text ? `${near.text} from` : 'Near'} ${near.label}` })
+    } else if (tool === 'beam' || tool === 'column') {
+      const snap = snapAt(point, scale)
+      if (tool === 'beam' && beamStart) {
+        out.push({ kind: 'line', a: beamStart, b: snap.point }, { kind: 'point', at: beamStart })
+      }
+      out.push(tool === 'column' ? { kind: 'column', at: snap.point } : { kind: 'point', at: snap.point, snapped: snap.snapped })
+      if (snap.snapped) out.push({ kind: 'point', at: snap.point, snapped: true })
+    }
+    return out
+  })
+  const draftRefs = useMemo(() => (draft ? draft.points.map((p) => refsAt(p, pageGrids, rotation, scaleRatio)) : []), [draft, pageGrids, rotation, scaleRatio])
+  const gridOptions = useMemo(() => gridLabels(pageGrids, rotation), [pageGrids, rotation])
+
+  // ---- keys ----
+  const stepBack = useStableCallback(() => {
+    if (placing || tool) return chooseTool(null)
+    if (thicknessOn) return setThickness(false)
+    if (pickedIds.size || bulkEditing) return clearPicked()
+    if (draft) return setDraft(null)
+    if (editingId) return setEditingId(null)
+    if (selectedId) return setSelectedId(null)
+    if (shownGrid) setShownGrid(null)
+  })
+
+  const pagesNow = siblings.data
+  const pageIndex = (pagesNow ?? []).findIndex((p) => p.id === pageId)
+  const goToPage = (id: string) => {
+    setSelectedId(null)
+    setEditingId(null)
+    setHoveredId(null)
+    setDraft(null)
+    cancelPlace()
+    clearPicked()
+    setThicknessOn(false)
+    setPickedReference(null)
+    setPickedLabel(null)
+    setPenPoint(null) // the line read belongs to this page
+    const filter = batchParam ? `?batch=${batchParam}` : sheets === 'all' ? '' : `?sheets=${sheets}`
+    navigate(`/projects/${projectId}/pages/${id}${filter}`)
+  }
+  // The pages that can be stepped through: hidden ones are left out (the open page stays, even if
+  // it is hidden), and so are pages of other tabs when it was opened from one.
+  const openedFrom = batchParam ? batches.data?.find((b) => b.id === batchParam) : undefined
+  const pages = openedFrom
+    ? openedFrom.pages.flatMap((id) => (pagesNow ?? []).filter((p) => p.id === id && (p.id === pageId || !p.hidden)))
+    : (pagesNow ?? []).filter((p) => p.id === pageId || (!p.hidden && (sheets === 'all' || kindGroup(p) === sheets)))
+  const here = pages.findIndex((p) => p.id === pageId)
+
+  const canRunBase = projectCan(project.data, 'project.edit') && (batches.data?.find((b) => b.id === current?.batch)?.can_work ?? true)
+  const canRun = canRunBase
+  const canAdd = canRun && Boolean(current && isExtracted(current))
+  const finalised = project.data?.status === 'finalized'
+  const sheetNo = current?.current_run?.sheet_number
+  const label = sheetNo ? `${sheetNo}` : `Page ${current?.page_number ?? ''}`
+  const scope = useScopeDialog(projectId, new Map([[pageId, label]]))
+
+  useWindowKeydown((event) => {
+    if (event.defaultPrevented) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+    const typing = target !== null && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+    const dialog = Boolean(document.querySelector('[role="dialog"]'))
+    if (event.key === 'Escape') {
+      if (typing || dialog) return
+      return stepBack()
+    }
+    if (typing || dialog || event.ctrlKey || event.metaKey || event.altKey) return
+    const key = event.key.toLowerCase()
+    const edit = canRun && Boolean(current?.current_run)
+    if (key === 'n') (teklaColours ? showNextOfColour : nextLook)()
+    else if ((event.key === 'Delete' || event.key === 'Backspace') && selected && edit) deleteMembers.mutate([selected])
+    else if (key === 'f') setFitNonce((n) => n + 1)
+    else if (key === '[' && pageIndex > 0 && here > 0) goToPage(pages[here - 1]!.id)
+    else if (key === ']' && here >= 0 && here < pages.length - 1) goToPage(pages[here + 1]!.id)
+    else if (key === 'p') setPanelOpen((o) => !o)
+    else if (key === 't' && edit) setThickness(!thicknessOn)
+    else if (key === 'b' && edit) chooseTool(tool === 'beam' ? null : 'beam')
+    else if (key === 'c' && edit) chooseTool(tool === 'column' ? null : 'column')
+    else if (key === 's' && edit) chooseTool(tool === 'box' ? null : 'box')
+    else if (key === 'g' && gridsEditable) chooseTool(tool === 'grid' ? null : 'grid')
+    else if ((key === 'v' || key === 'h') && tool === 'grid') setGridDir(key === 'v' ? 'vertical' : 'horizontal')
+    else if (event.key === '?') setShowKeys(true)
+    else return
+    event.preventDefault()
+  })
 
   const error = project.error ?? (page.isPlaceholderData ? null : page.error) ?? drawingSet.error
   if (error) {
@@ -611,48 +846,15 @@ export function PageViewerPage() {
   }
   if (!project.data || !drawingSet.data || !current) return <LoadingState label="Opening page…" />
 
-  // Hidden pages are left out of review (the open page stays, even if it is hidden), and so are
-  // pages of other tabs when it was opened from one.
-  const openedFrom = batchParam ? batches.data?.find((b) => b.id === batchParam) : undefined
-  const pages = openedFrom
-    ? openedFrom.pages.flatMap((id) => (siblings.data ?? []).filter((p) => p.id === id && (p.id === pageId || !p.hidden)))
-    : (siblings.data ?? []).filter((p) => p.id === pageId || (!p.hidden && (sheets === 'all' || kindGroup(p) === sheets)))
-  const backTo = openedFrom
-    ? `/projects/${projectId}/batches/${openedFrom.id}`
-    : `/projects/${projectId}${sheets === 'all' ? '' : `?tab=${sheets}`}`
-  const index = pages.findIndex((p) => p.id === pageId)
-  const prev = index > 0 ? pages[index - 1] : undefined
-  const next = index >= 0 && index < pages.length - 1 ? pages[index + 1] : undefined
-  const go = (id: string) => {
-    setSelectedId(null)
-    setHoveredId(null)
-    setAdding(null)
-    setPlacing(false)
-    setPickingReference(false)
-    setPickedReference(null)
-    setPickedLabel(null)
-    setPenPoint(null) // the line read belongs to this page
-    const filter = openedFrom ? `?batch=${openedFrom.id}` : sheets === 'all' ? '' : `?sheets=${sheets}`
-    navigate(`/projects/${projectId}/pages/${id}${filter}`)
-  }
-  const status = PAGE_STATUS[current.status]
-  // A page in a batch assigned to other engineers is theirs to work on (16 Nov 2026).
-  const batch = batches.data?.find((b) => b.id === current.batch)
-  const canRun = projectCan(project.data, 'project.edit') && (batch?.can_work ?? true)
+  const backTo = openedFrom ? `/projects/${projectId}/batches/${openedFrom.id}` : `/projects/${projectId}${sheets === 'all' ? '' : `?tab=${sheets}`}`
   // Grids whose spacing a printed dimension gives: confirmed, drawn as before (team, 10 Dec 2026).
-  const printedGrids = new Set(
-    (detailRun?.grid_spacings ?? []).filter((s) => s.agrees === true).flatMap((s) => s.grids),
-  )
-  const finalised = project.data?.status === 'finalized'
-  // Pages added to the project stay editable: their members are ABM entries (OD-31).
-  const reviewLocked = current.status === 'reviewed'
-  const canAdd = canRun && (current.status === 'processed' || current.status === 'added')
+  const printedGrids = new Set((detailRun?.grid_spacings ?? []).filter((s) => s.agrees === true).flatMap((s) => s.grids))
+  const sheetName = current.sheet_name || current.current_run?.sheet_title || ''
+  const primaryGrids = new Set((detailRun?.grids ?? []).filter((g) => !g.secondary).map((g) => g.label)).size
 
-  // What the drawing shows: one "Show" menu instead of a row of boxes.
-  const primaryGrids = detailRun?.grids?.filter((g) => !g.secondary).length ?? 0
-  const showOptions: ShowOption[] = [
-    ...(allMembers.length > 0 ? [{ label: 'Labels', checked: showLabels, onChange: setShowLabels }] : []),
-    ...(detailRun?.grids?.length ? [{ label: `Grids (${primaryGrids})`, checked: showGrids, onChange: setShowGrids }] : []),
+  // What the drawing shows beyond grids, beams and columns: kept in one "Show" menu.
+  const showOptions = [
+    ...(liveMembers.length > 0 ? [{ label: 'Labels', checked: showLabels, onChange: setShowLabels }] : []),
     ...(detailRun?.dimension_lines?.length
       ? [
           {
@@ -663,658 +865,451 @@ export function PageViewerPage() {
           },
         ]
       : []),
-    ...(current.current_run && isPlanPage && allMembers.length > 0
-      ? [
-          {
-            label: 'Tekla colours',
-            checked: showTeklaColours,
-            onChange: setShowTeklaColours,
-            title: "Colour each member as Push to Tekla classes it, in the old Wireframer's colours",
-          },
-        ]
+    ...(current.current_run && isPlanPage && liveMembers.length > 0
+      ? [{ label: 'Tekla colours', checked: showTeklaColours, onChange: setShowTeklaColours, title: "Colour each member as Push to Tekla classes it, in the old Wireframer's colours" }]
       : []),
   ]
 
-  const onTab = (nextTab: ViewerTab) => {
-    if (panelOpen && nextTab === tab) setPanelOpen(false)
-    else {
-      setTab(nextTab)
-      setPanelOpen(true)
-    }
-  }
+  // ---- the hint under the drawing, and the legend ----
+  const movable = canRun && selected && selected.geometry.length === 2 && !isColumnMember(selected)
+  const hint = toolHint({
+    tool,
+    beamStart: Boolean(beamStart),
+    gridDir,
+    onGridDir: setGridDir,
+    gridPick,
+    pickingPen,
+    boxRemoving,
+    drawingArea,
+    findingSimilar,
+    pickingReference,
+    hasGridPoints: Boolean(gridPoints?.length),
+    thicknessOn,
+    thicknessLoading: thickness.isPending,
+    movable: Boolean(movable) && showLabels,
+  })
+  const legend = <ViewerLegend columns={showLabels ? detailRun?.columns : undefined} hasMembers={liveMembers.length > 0} teklaColours={teklaColours} />
+
+  // ---- the panel: members, grids, page ----
+  const detailNode: ReactNode = bulkEditing ? (
+    <BulkEditCard
+      pageId={pageId}
+      members={liveMembers.filter((m) => pickedIds.has(m.id))}
+      onSaved={(saved) => {
+        saveMembers(saved)
+        notify.success(`${saved.length} members saved`)
+        clearPicked()
+      }}
+      onClose={() => setBulkEditing(false)}
+    />
+  ) : draft ? (
+    <NewMemberCard
+      key={draft.points.map((p) => p.join(',')).join(';')}
+      pageId={pageId}
+      kind={draft.kind}
+      points={draft.points}
+      refs={draftRefs}
+      onAdded={(member) => {
+        cache.append(member)
+        history.record(addedStep(member))
+        setDraft(null)
+        setSelectedId(member.id)
+        setFocus((f) => ({ memberId: member.id, nonce: (f?.nonce ?? 0) + 1 }))
+        notify.success('Member added')
+      }}
+      onCancel={() => setDraft(null)}
+    />
+  ) : selected && editingId === selected.id ? (
+    <MemberEditor
+      key={`${selected.id}:${formNonce}`}
+      member={selected}
+      index={liveMembers.indexOf(selected) + 1}
+      canEdit={canRun}
+      locked={false}
+      grids={detailRun && !detailRun.scale_ratio ? undefined : gridOptions}
+      thickness={thicknessOn ? widthOf(selected.id) : null}
+      onPickThickness={pickThickness}
+      onSaved={(saved) => saveMembers([saved])}
+      onDeleted={(saved) => {
+        saveMembers([saved])
+        setEditingId(null)
+        setSelectedId(null)
+        notify.success('Member deleted', 'Undo with Ctrl+Z')
+      }}
+      onStale={() => void cache.refetch()}
+      onClose={() => setEditingId(null)}
+    />
+  ) : undefined
+  // A member of a page in the ABM: its entry there, and its place in the 3D model.
+  const memberLinks =
+    detailNode && selected && editingId === selected.id && current.status === 'added' && !draft && !bulkEditing ? (
+      <p className="button-row button-row--tight">
+        <Link to={`/projects/${projectId}/abm?member=${selected.id}`}>Show in ABM</Link>
+        <Link to={`/projects/${projectId}/wireframe?member=${selected.id}`}>Show in 3D</Link>
+      </p>
+    ) : null
+
+  const toolsMenu: MoreMenuItem[] = [
+    ...(canRun && current.current_run ? [{ label: 'Pens: read the pen of a line', icon: 'thickness' as const, onSelect: () => (pickingPen ? cancelPlace() : beginPlacing('pen')) }] : []),
+    ...(canRun && current.current_run ? [{ label: 'Remove in box: false finds', icon: 'boxSelect' as const, onSelect: () => (boxRemoving ? cancelPlace() : beginPlacing('box-remove')) }] : []),
+    ...(gridsEditable ? [{ label: 'Upload grids…', icon: 'upload' as const, onSelect: () => setGridFileOpen(true) }] : []),
+    ...(gridsEditable ? [{ label: 'Use grid distances on all pages', icon: 'rerun' as const, disabled: carryDistances.isPending, onSelect: () => carryDistances.mutate() }] : []),
+    ...(SHOW_FIND_SIMILAR && canRun && current.current_run ? [{ label: 'Find similar columns', icon: 'column' as const, onSelect: () => beginPlacing('similar') }] : []),
+  ]
+
+  const notes = (
+    <>
+      {current.current_run?.engine_outdated && (
+        <button
+          type="button"
+          className="status-badge status-badge--warning"
+          title={`Read with Steelo ${current.current_run.engine_version}; now ${current.current_run.current_engine_version ?? 'newer'}. Run again to read it with the latest rules.`}
+          onClick={() => (setTab('page'), setPanelOpen(true))}
+        >
+          Older version · run again
+        </button>
+      )}
+      {detail?.current_run?.summary?.grids_changed && (
+        <button
+          type="button"
+          className="status-badge status-badge--warning"
+          title="The grids are exported where you set them. Columns at grid crossings and member ends follow them when the page runs again: run it again once you have finished with the grids."
+          onClick={() => (setTab('page'), setPanelOpen(true))}
+        >
+          Grids changed · run again
+        </button>
+      )}
+      {lastRemoved?.pageId === pageId && canRun && (
+        <Button loading={findLike.isPending} title="Find the columns on this page drawn like the one you removed" onClick={() => findLike.mutate(lastRemoved.point)}>
+          Remove all like this
+        </Button>
+      )}
+      {showTeklaColours && tekla.isFetching && !tekla.data && (
+        <span className="muted" role="status">
+          Working out the colours…
+        </span>
+      )}
+      {showTeklaColours && tekla.error && (
+        <span className="muted" role="status">
+          Colours not available: {toApiError(tekla.error).message}
+        </span>
+      )}
+      {findSimilar.error && (
+        <span className="field__error" role="alert">
+          {toApiError(findSimilar.error).message}
+        </span>
+      )}
+      {similar && !setSearch.job && (
+        <span className="similar-result" role="status">
+          {similar.result.added ? `${similar.result.added} column${similar.result.added === 1 ? '' : 's'} added on this page.` : 'No new columns: those found are already columns.'}{' '}
+          <Button loading={setSearch.starting} onClick={() => setSearch.start(similar.point)}>
+            Also on every plan of this set
+          </Button>
+          <Button aria-label="Dismiss" onClick={() => setSimilar(null)}>
+            ×
+          </Button>
+        </span>
+      )}
+      {setSearch.startError && (
+        <span className="field__error" role="alert">
+          {setSearch.startError.message}
+        </span>
+      )}
+      {setSearch.job && (
+        <SetSimilarSearchStatus
+          job={setSearch.job}
+          onDismiss={() => {
+            setSearch.dismiss()
+            setSimilar(null)
+          }}
+        />
+      )}
+      {runLoading && (
+        <span className="muted" role="status">
+          Loading the drawing overlays…
+        </span>
+      )}
+      {moveEnd.isPending && (
+        <span className="muted" role="status">
+          Moving the end…
+        </span>
+      )}
+    </>
+  )
+
+  const peekMember = hoveredId && peekAt && !tool && !placing ? stageMembers.find((m) => m.id === hoveredId) : undefined
 
   return (
-    <div
-      className="viewer workspace"
-      data-panel={panelOpen ? 'open' : 'closed'}
-      data-strip={stripOpen ? 'open' : 'closed'}
-      data-full={full ? 'on' : 'off'}
-    >
-      <header className="workspace__header">
-        <div>
-          <nav aria-label="Breadcrumb" className="breadcrumb">
-            <Link to="/projects">Projects</Link> <span aria-hidden="true">/</span>{' '}
-            <Link to={`/projects/${projectId}${sheets === 'all' ? '' : `?tab=${sheets}`}`}>{project.data.name}</Link>{' '}
-            <span aria-hidden="true">/</span>{' '}
-            {openedFrom && (
-              <>
-                <Link to={backTo}>{openedFrom.name}</Link> <span aria-hidden="true">/</span>{' '}
-              </>
+    <div className="viewer ws" data-panel={panelOpen ? 'open' : 'closed'}>
+      <ViewerTopBar
+        backTo={backTo}
+        crumbs={[
+          { label: 'Projects', to: '/projects' },
+          { label: project.data.name, to: backTo },
+          ...(openedFrom ? [{ label: openedFrom.name, to: backTo }] : []),
+        ]}
+        title={
+          <>
+            Page {current.page_number} <span className="muted">of {drawingSet.data.page_count}</span>
+            {sheetName && <span className="crumbs__sheet"> · {[sheetNo, sheetName].filter(Boolean).join(' ')}</span>}
+          </>
+        }
+        lookCount={lookCount}
+        onNextLook={nextLook}
+        thicknessOn={thicknessOn}
+        onThickness={setThickness}
+        canEdit={canRun && Boolean(current.current_run)}
+        tool={tool}
+        onTool={chooseTool}
+        undo={gridsEditable ? { label: history.undoLabel ?? undefined, busy: history.undoing, onClick: history.undo } : null}
+        redo={gridsEditable ? { label: history.redoLabel ?? undefined, busy: history.redoing, onClick: history.redo } : null}
+        run={<RunButton page={current} canRun={canRun} />}
+        modelTo={`/projects/${projectId}/wireframe`}
+        canPush={canAdd}
+        onAsk={(kind) => scope.ask(kind, { page: { id: pageId, label } })}
+        tools={toolsMenu}
+        onKeys={() => setShowKeys(true)}
+        panelOpen={panelOpen}
+        onPanel={() => setPanelOpen((o) => !o)}
+      />
+      <div className="ws-notes">{notes}</div>
+      <div className="ws-body">
+        <div className="stage-col">
+          <DrawingStage
+            widthPt={current.width_pt ?? 0}
+            heightPt={current.height_pt ?? 0}
+            rotation={current.rotation}
+            pdfState={pdf}
+            download={download}
+            previewUrl={previewUrl}
+            pageNumber={current.page_number}
+            docPage={1}
+            label={`Drawing: page ${current.page_number} of ${drawingSet.data.original_filename}`}
+            members={stageMembers}
+            showLabels={showLabels}
+            teklaColours={teklaColours}
+            selectedId={selectedId}
+            hoveredId={hoveredId}
+            pickedIds={pickedIds}
+            onMoveEnd={canRun && !tool ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
+            scaleRatio={scaleRatio}
+            focus={focus}
+            onSelect={selectFromDrawing}
+            onOpenMember={openFromDrawing}
+            onHover={onMemberHover}
+            placing={placing}
+            onPlace={place}
+            ghost={ghost}
+            ghostAt={tool ? ghostAt : undefined}
+            boxing={findingSimilar || drawingArea || boxRemoving || tool === 'box'}
+            onBox={onBox}
+            onCancelPlace={cancelPlace}
+            area={(current.area as AreaBox | null | undefined) ?? null}
+            columns={showColumns ? (detailRun?.columns ?? undefined) : undefined}
+            onColumnClick={canRun ? setRemovingColumn : undefined}
+            onGridClick={detail && !gridDialog ? (gridLabel: string) => selectGridFromDrawing(gridLabel) : undefined}
+            grids={detailRun?.grids ?? undefined}
+            printedGrids={printedGrids}
+            dimensionLines={detailRun?.dimension_lines}
+            showGrids={showGrids}
+            highlightGrid={shownLabel}
+            hoverGrid={hoverGrid}
+            onGridHover={setHoverGrid}
+            zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
+            showDimensionLines={showDimensionLines}
+            highlightLine={penLine}
+            marker={
+              oldHere
+                ? { point: oldHere.point, label: oldHere.label }
+                : pickedReference || current.reference_point
+                  ? { point: (pickedReference ?? current.reference_point) as Point, label: (pickedReference ? pickedLabel : null) || current.reference_label || 'Reference' }
+                  : null
+            }
+            fitNonce={fitNonce}
+            statusBar={(zoom) => (
+              <ViewerStatusBar
+                legend={legend}
+                hint={hint}
+                bulk={
+                  pickedIds.size > 0
+                    ? {
+                        text: `${pickedIds.size} picked${pickedWidth !== null ? ` · thickness ${Number(pickedWidth.toFixed(2))}` : ''}`,
+                        onEdit: canRun ? () => (setBulkEditing(true), setEditingId(null), setDraft(null), setTab('members'), setPanelOpen(true)) : undefined,
+                        onDelete: canRun ? () => deleteMembers.mutate(liveMembers.filter((m) => pickedIds.has(m.id))) : undefined,
+                        onClear: clearPicked,
+                      }
+                    : null
+                }
+                pages={pages.map<PagerPage>((p) => ({ id: p.id, label: pagerLabel(p), note: pagerNote(p) }))}
+                pageId={pageId}
+                onGo={goToPage}
+                show={{ grids: showGrids, beams: showBeams, columns: showColumns }}
+                onShow={(key, on) => (key === 'grids' ? setShowGrids(on) : key === 'beams' ? setShowBeams(on) : setShowColumns(on))}
+                showOptions={showOptions}
+                zoom={zoom}
+              />
             )}
-            <span>{drawingSet.data.original_filename}</span>
-          </nav>
-          <div className="viewer__title-row">
-            <Button className="viewer__step" disabled={!prev} onClick={() => prev && go(prev.id)} aria-label="Previous page" title="Previous page">
-              ‹
-            </Button>
-            <h1 className="viewer__title">
-              Page {current.page_number} <span className="muted">of {drawingSet.data.page_count}</span>{' '}
-              <StatusBadge tone={status.tone} label={status.label} />
-              {current.current_run?.engine_outdated && (
-                <button
-                  type="button"
-                  className="status-badge status-badge--warning viewer__outdated"
-                  title={`Read with Steelo ${current.current_run.engine_version}; now ${current.current_run.current_engine_version ?? 'newer'}. Run again to read it with the latest rules.`}
-                  onClick={() => {
-                    setTab('page')
-                    setPanelOpen(true)
-                  }}
-                >
-                  Older version · run again
-                </button>
-              )}
-              {detail?.current_run?.summary?.grids_changed && (
-                <button
-                  type="button"
-                  className="status-badge status-badge--warning viewer__outdated"
-                  title="The grids are exported where you set them. Columns at grid crossings and member ends follow them when the page runs again: run it again once you have finished with the grids."
-                  onClick={() => {
-                    setTab('page')
-                    setPanelOpen(true)
-                  }}
-                >
-                  Grids changed · run again
-                </button>
-              )}
-            </h1>
-            <Button className="viewer__step" disabled={!next} onClick={() => next && go(next.id)} aria-label="Next page" title="Next page">
-              ›
-            </Button>
-          </div>
+          />
+          {!current.current_run && (
+            <p className="stage__notice" role="status">
+              This page has not been processed yet.{' '}
+              {canRun ? 'Choose “Run extraction” on its card, or the run button above.' : finalised ? 'The project is finalised: reopen it on the project page to run pages.' : ''}
+            </p>
+          )}
         </div>
-        <ViewerRail
-          active={tab}
-          open={panelOpen}
-          counts={{ quantities: allMembers.length, flags: issues.data?.length }}
-          onChange={onTab}
-        />
-        <div className="workspace__nav" role="toolbar" aria-label="Page navigation">
-          <Button aria-pressed={stripOpen} onClick={() => setStripOpen((o) => !o)}>
-            Pages
-          </Button>
-          <Button
-            aria-pressed={full}
-            title="Hide the menu, the panel and the page strip to give the drawing the whole window"
-            onClick={() => {
-              setFull((f) => !f)
-              setPanelOpen(full)
-              setStripOpenState(full && readStrip())
-            }}
-          >
-            {full ? 'Exit full drawing' : 'Full drawing'}
-          </Button>
-          <PageRunButton page={current} canRun={canRun} />
-          <Link className="button button--secondary" to={`/projects/${projectId}/abm`}>
-            ABM
-          </Link>
-          <Link className="button button--secondary workspace__close" to={backTo} aria-label="Close page review" title="Close">
-            <span aria-hidden="true">✕</span>
-          </Link>
-        </div>
-      </header>
 
-      {panelOpen && (
-        <aside id="viewer-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="workspace__panel">
-          {tab === 'quantities' && (
-            <QuantitiesPanel
-              members={shown}
-              loading={Boolean(runId) && members.isPending}
-              selectedId={selectedId}
-              hoveredId={hoveredId}
-              onSelect={selectFromList}
-              onEdit={editFromList}
-              onHover={setHoveredId}
-              bulkActions={
-                canRun && !reviewLocked && current.current_run
-                  ? (chosen, clear) => (
-                      <BulkReviewBar
-                        pageId={pageId}
-                        chosen={chosen}
-                        onSaved={saveMembers}
-                        onStale={() => void cache.refetch()}
-                        onClear={clear}
-                      />
-                    )
-                  : undefined
-              }
-              onAdd={
-                canAdd && !adding
-                  ? () => {
-                      setSelectedId(null)
-                      setAdding({ location: null })
-                      setPlacing(true)
-                    }
-                  : undefined
-              }
+        {panelOpen && (
+          <aside className="ws-panel" aria-label="Side panel">
+            <PanelTabs
+              label="Page tools"
+              panelId="viewer-panel"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'members', label: 'Members', count: liveMembers.length },
+                { key: 'grids', label: 'Grids', count: primaryGrids },
+                { key: 'page', label: 'Page' },
+              ]}
             >
-              {teklaColours && (
-                <ColourFilter counts={colourCountsShown} active={activeColour} onPick={setColourFilter} onNext={showNextOfColour} />
+              {tab === 'members' && (
+                <MembersPanel
+                  members={liveMembers}
+                  loading={Boolean(runId) && members.isPending}
+                  error={runId && members.isError ? members.error : null}
+                  onRetry={() => void members.refetch()}
+                  filter={memberFilter}
+                  onFilter={setMemberFilter}
+                  query={memberQuery}
+                  onQuery={setMemberQuery}
+                  selectedId={selectedId}
+                  hoveredId={hoveredId}
+                  pickedIds={pickedIds}
+                  onSelect={(id) => (selectedId === id && editingId !== id ? setSelectedId(null) : selectFromList(id))}
+                  onOpen={(id) => openMember(id, true)}
+                  onHover={setHoveredId}
+                  header={teklaColours ? <ColourFilter counts={colourCountsShown} active={activeColour} onPick={setColourFilter} onNext={showNextOfColour} /> : undefined}
+                  detail={
+                    detailNode ? (
+                      <>
+                        {detailNode}
+                        {memberLinks}
+                      </>
+                    ) : undefined
+                  }
+                  empty={
+                    current.current_run ? (
+                      <p className="muted">No members found on this page.</p>
+                    ) : (
+                      <p className="muted">{canRun ? 'Run extraction on this page to read its members.' : 'This page has not been run yet.'}</p>
+                    )
+                  }
+                />
               )}
-              {current.current_run && (
-                <RunChanges
-                  pageId={pageId}
-                  runId={current.current_run.id}
-                  onShow={(id) => {
+              {tab === 'grids' && (
+                <GridsPanel
+                  key={current.id}
+                  hasRun={Boolean(current.current_run)}
+                  exportable={isPlanPage}
+                  runLoading={runLoading}
+                  runGrids={detailRun?.grids}
+                  printed={detailRun?.grid_spacings}
+                  exported={tekla}
+                  selected={shownLabel}
+                  hover={hoverGrid}
+                  // not while the grid form is open: a second form would swap it and lose the typing
+                  canEdit={gridsEditable && !gridDialog}
+                  adding={tool === 'grid'}
+                  scale={
+                    <ScalePanel
+                      run={current.current_run ? detailRun : null}
+                      page={detail}
+                      project={project.data}
+                      canEdit={canRun}
+                      onShowGrids={() => setTab('grids')}
+                    />
+                  }
+                  onSelect={showGridFromList}
+                  onHover={setHoverGrid}
+                  onEdit={editGridFromList}
+                  onDelete={(gridLabel) => editGridFromList(gridLabel, undefined, true)}
+                  onAdd={() => chooseTool(tool === 'grid' ? null : 'grid')}
+                />
+              )}
+              {tab === 'page' && (
+                <PageTab
+                  projectId={projectId}
+                  project={project.data}
+                  finalised={finalised}
+                  page={current}
+                  run={detailRun}
+                  runLoading={runLoading}
+                  canRun={canRun}
+                  members={allMembers}
+                  issues={issues.data ?? []}
+                  issuesLoading={Boolean(runId) && issues.isPending}
+                  selectedId={selectedId}
+                  onShowChange={(id) => {
                     setOldShown(null)
+                    setTab('members')
                     selectFromList(id)
                   }}
+                  onShowFlag={(id) => {
+                    setTab('members')
+                    setMemberFilter('all')
+                    selectFromList(id)
+                  }}
+                  onPickMember={selectFromList}
                   onShowOld={showOld}
-                />
-              )}
-              {current.current_run && (
-                <ReviewBar
-                  projectId={projectId}
-                  page={current}
-                  members={allMembers}
-                  canEdit={canRun}
-                  onAccepted={(open) => {
-                    const step = memberStep(
-                      open,
-                      open.map((m) => ({ ...m, review_status: 'accepted' as const })),
-                    )
-                    if (step) history.record(step)
-                    void cache.refetch()
+                  level={{
+                    picked: pickedReference,
+                    pickedLabel,
+                    gridPoints,
+                    onPick: () => beginPlacing('reference'),
+                    onChoose: (point) => {
+                      setPickedReference([point.x, point.y])
+                      setPickedLabel(point.label)
+                    },
+                    onPickedSaved: () => {
+                      setPickedReference(null)
+                      setPickedLabel(null)
+                    },
                   }}
+                  area={{ drawing: drawingArea, onDraw: () => (drawingArea ? cancelPlace() : beginPlacing('area')), proposed: proposedArea, onPropose: setProposedArea }}
                 />
               )}
-              {adding && (
-                <AddMemberForm
-                  pageId={pageId}
-                  location={adding.location}
-                  onPickLocation={() => setPlacing(true)}
-                  onAdded={(member) => {
-                    cache.append(member)
-                    history.record(addedStep(member))
-                    setAdding(null)
-                    setFamily(ALL)
-                    editFromList(member.id)
-                  }}
-                  onCancel={() => {
-                    setAdding(null)
-                    setPlacing(false)
-                  }}
-                />
-              )}
-              {selected && editingId === selected.id && !adding && (
-                <MemberEditor
-                  key={`${selected.id}:${formNonce}`}
-                  member={selected}
-                  index={allMembers.indexOf(selected) + 1}
-                  canEdit={canRun}
-                  locked={reviewLocked}
-                  onSaved={(saved) => saveMembers([saved])}
-                  onStale={() => void cache.refetch()}
-                  onClose={() => setEditingId(null)}
-                />
-              )}
-              {selected && !adding && current.status === 'added' && selected.review_status !== 'rejected' && (
-                <p className="button-row button-row--tight">
-                  <Link to={`/projects/${projectId}/abm?member=${selected.id}`}>Show in ABM</Link>
-                  <Link to={`/projects/${projectId}/wireframe?member=${selected.id}`}>Show in 3D</Link>
-                </p>
-              )}
-            </QuantitiesPanel>
-          )}
-          {tab === 'flags' && (
-            <FlagsPanel
-              issues={issues.data ?? []}
-              members={allMembers}
-              loading={Boolean(runId) && issues.isPending}
-              onShowMember={showMember}
-            />
-          )}
-          {tab === 'scale' && (
-            <ScalePanel
-              run={current.current_run ? detailRun : null}
-              page={detail}
-              project={project.data}
-              canEdit={canRun}
-              onShowGrids={() => setTab('grids')}
-            />
-          )}
-          {tab === 'grids' && (
-            <GridsPanel
-              key={current.id}
-              hasRun={Boolean(current.current_run)}
-              exportable={isPlanPage}
-              runLoading={runLoading}
-              runGrids={detailRun?.grids}
-              printed={detailRun?.grid_spacings}
-              exported={tekla}
-              selected={shownLabel}
-              // not while the grid form is open: a second form would swap it and lose the typing
-              canEdit={gridsEditable && !gridDialog}
-              adding={gridPick === 'point'}
-              onSelect={showGridFromList}
-              onEdit={editGridFromList}
-              onAdd={() => (gridPick === 'point' ? cancelPlace() : startGridPick())}
-            />
-          )}
-          {tab === 'level' && (
-            <LevelPanel
-              key={current.id}
-              projectId={projectId}
-              page={current}
-              canEdit={canRun}
-              picked={pickedReference}
-              pickedLabel={pickedLabel}
-              gridPoints={gridPoints}
-              gridPointsLoading={runLoading}
-              onPick={() => {
-                setAdding(null)
-                setPickingReference(true)
-                setPlacing(true)
-              }}
-              onChoose={(point) => {
-                setPickedReference([point.x, point.y])
-                setPickedLabel(point.label)
-              }}
-              onPickedSaved={() => {
-                setPickedReference(null)
-                setPickedLabel(null)
-              }}
-            />
-          )}
-          {tab === 'model' && <ModelPanel projectId={projectId} memberId={selectedId} onPickMember={selectFromList} />}
-          {tab === 'page' && (
-            <>
-              {finalised && project.data && <ProjectLockedNotice project={project.data} />}
-              <PagePanel key={current.id} page={current} run={current.current_run ? detailRun : null} canRun={canRun} />
-            </>
-          )}
-        </aside>
-      )}
-
-      <div className="workspace__stage">
-        <DrawingStage
-          widthPt={current.width_pt ?? 0}
-          heightPt={current.height_pt ?? 0}
-          rotation={current.rotation}
-          pdfState={pdf}
-          download={download}
-          previewUrl={previewUrl}
-          pageNumber={current.page_number}
-          docPage={1}
-          label={`Drawing: page ${current.page_number} of ${drawingSet.data.original_filename}`}
-          members={shown}
-          showLabels={showLabels}
-          teklaColours={teklaColours}
-          legend={
-            <>
-              {showLabels && (kindsPresent.length > 0 || Boolean(detailRun?.columns?.length)) && (
-                <ul className="legend" aria-label="Legend">
-                  {Boolean(detailRun?.columns?.length) && (
-                    <li>
-                      <svg width="22" height="12" aria-hidden="true">
-                        <rect x="6" y="1" width="10" height="10" className="column-overlay__key" />
-                      </svg>
-                      <span title={columnBreakdown(detailRun!.columns!)}>Column ({detailRun!.columns!.length})</span>
-                    </li>
-                  )}
-                  {!teklaColours && kindsPresent.map((kind) => (
-                    <li key={kind}>
-                      <svg width="22" height="12" aria-hidden="true">
-                        <rect x="1" y="1" width="20" height="10" rx="2" className={`member-shape member-shape--${kind}`} />
-                      </svg>
-                      {MEMBER_KINDS[kind].label}
-                      {kind === 'low' && ` (${lowCount})`}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {teklaColours && <TeklaLegend colours={teklaColours.values()} />}
-            </>
-          }
-          selectedId={selectedId}
-          hoveredId={hoveredId}
-          onMoveEnd={canRun && !reviewLocked ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
-          scaleRatio={detailRun?.scale_ratio}
-          focus={focus}
-          onSelect={selectFromDrawing}
-          onHover={setHoveredId}
-          placing={placing}
-          placingHint={
-            gridPick === 'point'
-              ? 'Click on the drawing where the grid line is (Esc to stop)'
-              : gridPick === 'slope'
-              ? 'Click a second point on the grid line to give its slope'
-              : pickingPen
-              ? 'Click a line on the drawing to see its pen (line width and colour)'
-              : boxRemoving
-              ? 'Drag a box around the false finds to remove: the columns, members and grid bubbles inside it'
-              : drawingArea
-              ? 'Drag a box around the part of the sheet to count: what is outside is not counted'
-              : findingSimilar
-              ? 'Drag a box around a column symbol Steelo missed (or click on it): every mark drawn like it becomes a column'
-              : pickingReference
-              ? gridPoints?.length
-                ? 'Click near the reference grid intersection (it snaps to the nearest one)'
-                : 'Click the reference grid intersection'
-              : undefined
-          }
-          columns={detailRun?.columns ?? undefined}
-          onColumnClick={canRun && !reviewLocked ? setRemovingColumn : undefined}
-          // not while the grid form is open: a click would swap it for another grid's and lose the typing
-          onGridClick={gridsEditable && detail && !gridDialog ? editGrid : undefined}
-          grids={detailRun?.grids ?? undefined}
-          printedGrids={printedGrids}
-          dimensionLines={detailRun?.dimension_lines}
-          showGrids={showGrids}
-          highlightGrid={shownLabel}
-          zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
-          showDimensionLines={showDimensionLines}
-          onPlace={place}
-          boxing={findingSimilar || drawingArea || boxRemoving}
-          area={(current.area as AreaBox | null | undefined) ?? null}
-          onBox={(box) => {
-            setPlacing(false)
-            if (boxRemoving) {
-              setBoxRemoving(false)
-              const [l, b, r, t] = box
-              const inside = (x: number, y: number) => l <= x && x <= r && b <= y && y <= t
-              const columns = (detailRun?.columns ?? []).filter((c) => inside(c.x, c.y)).length
-              const members = allMembers.filter((m) => {
-                if (!m.label_bbox || m.review_status === 'rejected' || m.review_status === 'unsupported') return false
-                if ((m.original as { source?: string } | null)?.source === 'column_symbol') return false
-                const [ml, mb, mr, mt] = m.label_bbox
-                return inside((ml! + mr!) / 2, (mb! + mt!) / 2)
-              }).length
-              // Grids the engine drew with a bubble or a line end in the box (those a person added stay).
-              const grids = [
-                ...new Set(
-                  (detailRun?.grids ?? [])
-                    .filter((g) => !g.person)
-                    .filter((g) => [...g.bubbles, [g.x1, g.y1], [g.x2, g.y2]].some(([x = NaN, y = NaN]) => inside(x, y)))
-                    .map((g) => g.label),
-                ),
-              ]
-              boxRemoval.reset()
-              return setBoxFound({
-                box,
-                columns,
-                members,
-                grids,
-                take: { columns: columns > 0, members: members > 0, grids: grids.length > 0 },
-              })
-            }
-            if (drawingArea) {
-              setDrawingArea(false)
-              return setProposedArea({ area: box })
-            }
-            setFindingSimilar(false)
-            setSimilar(null)
-            findSimilar.mutate({ point: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2], box })
-          }}
-          onCancelPlace={cancelPlace}
-          highlightLine={penLine}
-          marker={
-            oldHere
-              ? { point: oldHere.point, label: oldHere.label }
-              : pickedReference || current.reference_point
-              ? {
-                  point: (pickedReference ?? current.reference_point) as [number, number],
-                  label: (pickedReference ? pickedLabel : null) || current.reference_label || 'Reference',
-                }
-              : null
-          }
-          toolbar={
-            <>
-              <div className="tool-group" role="group" aria-label="View">
-                {families.length > 0 && (
-                  <div className="family-tabs" role="group" aria-label="Show section types">
-                    <button type="button" aria-pressed={activeFamily === ALL} onClick={() => setFamily(ALL)}>
-                      All <span className="family-tabs__count">{allMembers.length}</span>
-                    </button>
-                    {families.map(([f, count]) => (
-                      <button key={f} type="button" aria-pressed={activeFamily === f} onClick={() => setFamily(f)}>
-                        {f} <span className="family-tabs__count">{count}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <ShowMenu options={showOptions} />
-              </div>
-              {gridsEditable && (
-                <div className="tool-group" role="group" aria-label="History">
-                  <Button
-                    disabled={!history.undoLabel}
-                    loading={history.undoing}
-                    onClick={history.undo}
-                    title={history.undoLabel ? `Undo: ${history.undoLabel} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)'}
-                  >
-                    Undo
-                  </Button>
-                  <Button
-                    disabled={!history.redoLabel}
-                    loading={history.redoing}
-                    onClick={history.redo}
-                    title={history.redoLabel ? `Redo: ${history.redoLabel} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)'}
-                  >
-                    Redo
-                  </Button>
-                </div>
-              )}
-              {((canRun && current.current_run) || gridsEditable) && (
-                <div className="tool-group" role="group" aria-label="Edit">
-                  <span className="tool-group__label" aria-hidden="true">
-                    Edit
-                  </span>
-                  {canRun && current.current_run && (
-                    <Button
-                      aria-pressed={pickingPen}
-                      title="Click a line to see its pen, and read the project's members or grid lines by it"
-                      onClick={() => {
-                        if (pickingPen) return cancelPlace()
-                        setAdding(null)
-                        setPickingReference(false)
-                        setFindingSimilar(false)
-                        setDrawingArea(false)
-                        setBoxRemoving(false)
-                        setPickingPen(true)
-                        setPlacing(true)
-                      }}
-                    >
-                      Pens
-                    </Button>
-                  )}
-                  {gridsEditable && (
-                    <Menu.Root>
-                      <Menu.Trigger
-                        className="button button--secondary"
-                        data-active={gridPick === 'point' || undefined}
-                        title="Add grids on the drawing, or upload a grids file exported from Tekla"
-                      >
-                        {gridPick === 'point' ? 'Adding grids' : '⊞ Grids'}
-                        <span aria-hidden="true"> ▾</span>
-                      </Menu.Trigger>
-                      <Menu.Portal>
-                        <Menu.Content className="menu" align="start" sideOffset={6}>
-                          <Menu.Item
-                            className="menu__item"
-                            title="Click on the drawing where the grid line is. Click a grid line to edit or delete it."
-                            onSelect={() => (gridPick === 'point' ? cancelPlace() : startGridPick())}
-                          >
-                            {gridPick === 'point' ? 'Stop adding grids' : 'Add grids (G)'}
-                          </Menu.Item>
-                          <Menu.Item
-                            className="menu__item"
-                            title="A grids file exported from Tekla: the page's grids get its distances, exact"
-                            onSelect={() => setGridFileOpen(true)}
-                          >
-                            Upload grids…
-                          </Menu.Item>
-                          <Menu.Item
-                            className="menu__item"
-                            title="The grid distances typed on any page of the project, used on every page that draws the same grids (those pages run again)"
-                            disabled={carryDistances.isPending}
-                            onSelect={() => carryDistances.mutate()}
-                          >
-                            Use grid distances on all pages
-                          </Menu.Item>
-                        </Menu.Content>
-                      </Menu.Portal>
-                    </Menu.Root>
-                  )}
-                  <PageAreaControls
-                    page={current}
-                    canEdit={canRun}
-                    drawing={drawingArea}
-                    onDraw={() => {
-                      if (drawingArea) return cancelPlace()
-                      setAdding(null)
-                      setPickingReference(false)
-                      setFindingSimilar(false)
-                      setPickingPen(false)
-                      setBoxRemoving(false)
-                      setDrawingArea(true)
-                      setPlacing(true)
-                    }}
-                    proposed={proposedArea}
-                    onPropose={setProposedArea}
-                  />
-                  {SHOW_FIND_SIMILAR && canRun && current.current_run && (
-                    <Button
-                      aria-pressed={findingSimilar}
-                      loading={findSimilar.isPending}
-                      title="Point at a column symbol Steelo missed: every mark drawn like it becomes a column"
-                      onClick={() => {
-                        if (findingSimilar) return cancelPlace()
-                        setAdding(null)
-                        setPickingReference(false)
-                        setDrawingArea(false)
-                        setPickingPen(false)
-                        setBoxRemoving(false)
-                        setFindingSimilar(true)
-                        setPlacing(true)
-                      }}
-                    >
-                      Find similar
-                    </Button>
-                  )}
-                  {canRun && !reviewLocked && current.current_run && (
-                    <Button
-                      aria-pressed={boxRemoving}
-                      title="Drag a box round columns or members Steelo found wrongly, to remove them together"
-                      onClick={() => {
-                        if (boxRemoving) return cancelPlace()
-                        setAdding(null)
-                        setPickingReference(false)
-                        setDrawingArea(false)
-                        setPickingPen(false)
-                        setFindingSimilar(false)
-                        setBoxRemoving(true)
-                        setPlacing(true)
-                      }}
-                    >
-                      Remove in box
-                    </Button>
-                  )}
-                </div>
-              )}
-              {current.current_run && kindGroup(current) === 'plan' && (
-                <div className="tool-group" role="group" aria-label="Export">
-                  <TeklaExport projectId={projectId} pageId={current.id} />
-                </div>
-              )}
-            </>
-          }
-          status={
-            <>
-              {lastRemoved?.pageId === pageId && canRun && (
-                <Button
-                  loading={findLike.isPending}
-                  title="Find the columns on this page drawn like the one you removed"
-                  onClick={() => findLike.mutate(lastRemoved.point)}
-                >
-                  Remove all like this
-                </Button>
-              )}
-              {showTeklaColours && tekla.isFetching && !tekla.data && (
-                <span className="muted" role="status">
-                  Working out the colours…
-                </span>
-              )}
-              {showTeklaColours && tekla.error && (
-                <span className="muted" role="status">
-                  Colours not available: {toApiError(tekla.error).message}
-                </span>
-              )}
-              {findSimilar.error && (
-                <span className="field__error" role="alert">
-                  {toApiError(findSimilar.error).message}
-                </span>
-              )}
-              {similar && !setSearch.job && (
-                <span className="similar-result" role="status">
-                  {similar.result.added
-                    ? `${similar.result.added} column${similar.result.added === 1 ? '' : 's'} added on this page.`
-                    : 'No new columns: those found are already columns.'}{' '}
-                  <Button
-                    loading={setSearch.starting}
-                    onClick={() => {
-                      setSearch.start(similar.point)
-                    }}
-                  >
-                    Also on every plan of this set
-                  </Button>
-                  <Button aria-label="Dismiss" onClick={() => setSimilar(null)}>
-                    ×
-                  </Button>
-                </span>
-              )}
-              {setSearch.startError && (
-                <span className="field__error" role="alert">
-                  {setSearch.startError.message}
-                </span>
-              )}
-              {setSearch.job && (
-                <SetSimilarSearchStatus
-                  job={setSearch.job}
-                  onDismiss={() => {
-                    setSearch.dismiss()
-                    setSimilar(null)
-                  }}
-                />
-              )}
-              {runLoading && (
-                <span className="muted" role="status">
-                  Loading the drawing overlays…
-                </span>
-              )}
-            </>
-          }
-        />
-        {!current.current_run && (
-          <p className="stage__notice" role="status">
-            This page has not been processed yet.{' '}
-            {canRun
-              ? 'Open Page in the left rail and choose Run Plan.'
-              : finalised
-                ? 'The project is finalised: reopen it on the project page to run pages.'
-                : ''}
-          </p>
+            </PanelTabs>
+          </aside>
         )}
       </div>
+
+      {peekMember && peekAt && (
+        <div className="float peek" role="tooltip" style={{ left: Math.min(peekAt.x + 16, window.innerWidth - 280), top: peekAt.y + 16 }}>
+          <b>
+            {peekMember.designation || 'No section'}
+            {peekMember.mark ? ` · ${peekMember.mark}` : ''}
+          </b>
+          {peekMember.grid_refs?.start && (
+            <span className="muted">
+              {peekMember.grid_refs.start.grid_x ?? '—'}/{peekMember.grid_refs.start.grid_y ?? '—'}
+              {peekMember.grid_refs.end ? ` → ${peekMember.grid_refs.end.grid_x ?? '—'}/${peekMember.grid_refs.end.grid_y ?? '—'}` : ''}
+              {peekMember.length_display ? ` · ${peekMember.length_display}` : ''}
+            </span>
+          )}
+          {peekMember.needs_look && <span className="peek__look">{peekMember.look_reasons.map((r) => r.message).join(' ') || 'Needs a look'}</span>}
+        </div>
+      )}
+
+      {openedFrom || sheets !== 'all' ? (
+        <p className="ws-filter-note visually-hidden">
+          {openedFrom ? `${openedFrom.name} only` : `${groupLabel(sheets)} only`}{' '}
+          <button type="button" className="link-button" onClick={() => navigate(`/projects/${projectId}/pages/${pageId}`, { replace: true })}>
+            Show all pages
+          </button>
+        </p>
+      ) : null}
+
+      {scope.dialog}
+      {showKeys && <ShortcutsDialog onClose={() => setShowKeys(false)} />}
 
       <ConfirmDialog
         open={removingColumn !== null}
@@ -1329,8 +1324,7 @@ export function PageViewerPage() {
         }}
       >
         <p>
-          Steelo found a column here that isn’t one. It is taken off this page and stays off when the page runs again; if it
-          has an ABM entry, that entry is rejected. Undo brings it back.
+          Steelo found a column here that isn’t one. It is taken off this page and stays off when the page runs again; if it has an ABM entry, that entry is deleted. Undo brings it back.
         </p>
       </ConfirmDialog>
 
@@ -1341,45 +1335,28 @@ export function PageViewerPage() {
         pending={boxRemoval.isPending}
         error={boxRemoval.error ? toApiError(boxRemoval.error).message : null}
         onConfirm={() => {
-          if (boxFound && (boxFound.take.columns || boxFound.take.members || boxFound.take.grids))
-            boxRemoval.mutate({ box: boxFound.box, take: boxFound.take })
+          if (boxFound && (boxFound.take.columns || boxFound.take.members || boxFound.take.grids)) boxRemoval.mutate({ box: boxFound.box, take: boxFound.take })
         }}
         onCancel={() => setBoxFound(null)}
       >
         {boxFound && (
           <>
             <label className="checkbox">
-              <input
-                type="checkbox"
-                disabled={!boxFound.columns}
-                checked={boxFound.take.columns}
-                onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, columns: e.target.checked } })}
-              />{' '}
-              {boxFound.columns} column{boxFound.columns === 1 ? '' : 's'}
+              <input type="checkbox" disabled={!boxFound.columns} checked={boxFound.take.columns} onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, columns: e.target.checked } })} /> {boxFound.columns} column
+              {boxFound.columns === 1 ? '' : 's'}
             </label>
             <label className="checkbox">
-              <input
-                type="checkbox"
-                disabled={!boxFound.members}
-                checked={boxFound.take.members}
-                onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, members: e.target.checked } })}
-              />{' '}
-              {boxFound.members} member{boxFound.members === 1 ? '' : 's'}
+              <input type="checkbox" disabled={!boxFound.members} checked={boxFound.take.members} onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, members: e.target.checked } })} /> {boxFound.members} member
+              {boxFound.members === 1 ? '' : 's'}
             </label>
             <label className="checkbox">
-              <input
-                type="checkbox"
-                disabled={!boxFound.grids.length}
-                checked={boxFound.take.grids}
-                onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, grids: e.target.checked } })}
-              />{' '}
-              {boxFound.grids.length} grid{boxFound.grids.length === 1 ? '' : 's'}
+              <input type="checkbox" disabled={!boxFound.grids.length} checked={boxFound.take.grids} onChange={(e) => setBoxFound({ ...boxFound, take: { ...boxFound.take, grids: e.target.checked } })} /> {boxFound.grids.length} grid
+              {boxFound.grids.length === 1 ? '' : 's'}
               {boxFound.grids.length > 0 && ` (${boxFound.grids.join(', ')})`}
             </label>
             <p className="muted">
-              Columns are taken off this page and stay off when it runs again; members are rejected; grids are deleted
-              (every grid of that name on the page), as Delete does. Members you accepted, edited or added, and grids you
-              added, are kept. Undo brings it all back.
+              Columns are taken off this page and stay off when it runs again; members are deleted; grids are deleted (every grid of that name on the page), as Delete does. Members you edited or added, and grids you added, are kept. Undo
+              brings it all back.
             </p>
           </>
         )}
@@ -1401,15 +1378,7 @@ export function PageViewerPage() {
         </p>
       </ConfirmDialog>
 
-      {penPoint && project.data && (
-        <PickedPenDialog
-          project={project.data}
-          pageId={pageId}
-          point={penPoint}
-          onSend={() => setPenSent(true)}
-          onClose={() => setPenPoint(null)}
-        />
-      )}
+      {penPoint && project.data && <PickedPenDialog project={project.data} pageId={pageId} point={penPoint} onSend={() => setPenSent(true)} onClose={() => setPenPoint(null)} />}
       {gridFileOpen && detail && (
         <GridFileDialog
           page={detail}
@@ -1428,6 +1397,7 @@ export function PageViewerPage() {
           editing={gridDialog.editing}
           line={gridDialog.line}
           form={gridDialog.form}
+          startWithDelete={gridDialog.deleting}
           onForm={(form) => setGridDialog((d) => d && { ...d, form })}
           hidden={gridPick === 'slope'}
           onPickSlope={() => {
@@ -1438,38 +1408,7 @@ export function PageViewerPage() {
           onClose={() => setGridDialog(null)}
         />
       )}
-
-      {stripOpen && (
-        <aside className="workspace__strip">
-          {(openedFrom || sheets !== 'all') && (
-            <div className="page-strip__filter" role="group" aria-label="Pages shown">
-              <span>{openedFrom ? `${openedFrom.name} only` : `${groupLabel(sheets)} only`}</span>
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => navigate(`/projects/${projectId}/pages/${pageId}`, { replace: true })}
-              >
-                Show all pages
-              </button>
-            </div>
-          )}
-          <PageStrip pages={pages} currentId={pageId} setName={drawingSet.data.original_filename} onOpen={go} />
-        </aside>
-      )}
     </div>
   )
 }
 
-/** Run Plan / Run again for this page from the header, so it is there in the full drawing view too. */
-function PageRunButton({ page, canRun }: { page: DrawingPageListItem; canRun: boolean }) {
-  const { action, mutation, confirmDialog } = usePageRun(page, canRun)
-  if (!action) return null
-  return (
-    <>
-      <Button aria-label={`${action.label} — this page`} loading={mutation.isPending} onClick={action.onClick}>
-        {action.label}
-      </Button>
-      {confirmDialog}
-    </>
-  )
-}

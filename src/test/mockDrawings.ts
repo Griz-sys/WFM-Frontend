@@ -180,27 +180,13 @@ function addToAbm(page: Mutable<DrawingPage>, kinds: string[]): boolean {
   return true
 }
 
-/** A page as the lists and its detail give it: the stored page plus what the server works out
- *  (a run going now, members to look at, member counts, whether it changed since it was added). */
-function pageOut(page: DrawingPage) {
-  const members = ((runMembers[page.id] ?? []) as MockMember[]).filter((m) => m.review_status !== 'rejected')
-  const isColumn = (m: MockMember) => m.profile === 'HSS'
-  const quantity = (list: MockMember[]) => list.reduce((n, m) => n + m.quantity, 0)
-  return {
-    running: Boolean(page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)),
-    look_count: members.filter((m) => ['unreviewed', 'needs_review'].includes(m.review_status)).length,
-    beam_count: quantity(members.filter((m) => !isColumn(m))),
-    column_count: quantity(members.filter(isColumn)),
-    abm_added_at: page.status === 'added' ? '2026-12-01T09:00:00Z' : null,
-    members_changed_at: null,
-    beams_changed_at: null,
-    columns_changed_at: null,
-    abm_changed: false,
-    tekla_beams_changed: false,
-    tekla_columns_changed: false,
-    // what a test set on the stored page wins over what is worked out here
-    ...(page as Record<string, unknown>),
-  }
+/** Why a chosen page can't go to the ABM or Tekla now (the server's reason codes), or null. */
+function notAddedReason(page: DrawingPage): string | null {
+  if (page.hidden) return 'hidden'
+  if (page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)) return 'running'
+  if (page.status === 'failed') return 'failed'
+  if (!['processed', 'reviewed', 'added'].includes(page.status)) return 'not_run'
+  return null
 }
 
 /** The project's GET and, with `chosen`, the POST of tekla/: those pages only, plus the ones left out. */
@@ -225,13 +211,52 @@ function teklaFor(projectId: string, chosen: string[] | null) {
   }
 }
 
-/** Why a chosen page can't go to the ABM or Tekla now (the server's reason codes), or null. */
-function notAddedReason(page: DrawingPage): string | null {
-  if (page.hidden) return 'hidden'
-  if (page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)) return 'running'
-  if (page.status === 'failed') return 'failed'
-  if (!['processed', 'reviewed', 'added'].includes(page.status)) return 'not_run'
-  return null
+/** A member as the server gives it: what needs a look (and why), and where it is on the grids. */
+function memberOut(m: MockMember) {
+  const open = ['unreviewed', 'needs_review'].includes(m.review_status)
+  const reasons: { code: string; message: string }[] = []
+  if (open) {
+    if (!m.designation) reasons.push({ code: 'no_section', message: 'No section was read.' })
+    if (m.warnings.includes('length_not_determined')) reasons.push({ code: 'no_length', message: 'No length could be measured.' })
+    if (m.warnings.includes('low_confidence') || reasons.length === 0) reasons.push({ code: 'low_confidence', message: 'The section was read with low confidence.' })
+  }
+  const column = m.profile === 'HSS' || m.member_type === 'column'
+  const edited = m as unknown as { rotation?: string; refs?: unknown }
+  return {
+    ...m,
+    // a tube section is read as a column
+    member_type: m.member_type || (column ? 'column' : ''),
+    rotation: edited.rotation ?? '',
+    needs_look: open,
+    look_reasons: reasons,
+    grid_refs: edited.refs ?? {
+      start: { grid_x: 'A', offset_x: "2'-0\"", grid_y: '1', offset_y: "0'-0\"" },
+      end: column ? null : { grid_x: 'B', offset_x: "0'-0\"", grid_y: '1', offset_y: "0'-0\"" },
+    },
+  }
+}
+
+/** A page as the lists and its detail give it: the stored page plus what the server works out
+ *  (a run going now, members to look at, member counts, whether it changed since it was added). */
+function pageOut(page: DrawingPage) {
+  const members = ((runMembers[page.id] ?? []) as MockMember[]).filter((m) => m.review_status !== 'rejected')
+  const isColumn = (m: MockMember) => m.profile === 'HSS'
+  const quantity = (list: MockMember[]) => list.reduce((n, m) => n + m.quantity, 0)
+  return {
+    running: Boolean(page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)),
+    look_count: members.filter((m) => ['unreviewed', 'needs_review'].includes(m.review_status)).length,
+    beam_count: quantity(members.filter((m) => !isColumn(m))),
+    column_count: quantity(members.filter(isColumn)),
+    abm_added_at: page.status === 'added' ? '2026-12-01T09:00:00Z' : null,
+    members_changed_at: null,
+    beams_changed_at: null,
+    columns_changed_at: null,
+    abm_changed: false,
+    tekla_beams_changed: false,
+    tekla_columns_changed: false,
+    // what a test set on the stored page wins over what is worked out here
+    ...(page as Record<string, unknown>),
+  }
 }
 
 function pageById(id: string) {
@@ -1810,7 +1835,15 @@ export const drawingHandlers = [
     return HttpResponse.json({ ...job, run }, { status: 202 })
   }),
 
-  http.get('*/api/v1/drawing-pages/:id/members/', ({ params }) => HttpResponse.json(runMembers[params.id as string] ?? [])),
+  http.get('*/api/v1/drawing-pages/:id/members/', ({ params }) => HttpResponse.json(((runMembers[params.id as string] ?? []) as MockMember[]).map(memberOut))),
+  // Each member's line width (points); a page never run has none.
+  http.get('*/api/v1/drawing-pages/:id/thickness/', ({ params }) => {
+    const page = pageById(params.id as string)!
+    if (!page.current_run) return err(409, 'page_not_processed', 'Run the page first.')
+    const list = (runMembers[page.id] ?? []) as MockMember[]
+    const members = Object.fromEntries(list.filter((m) => m.review_status !== 'rejected').map((m) => [m.id, m.profile === 'HSS' ? 1.8 : 0.84]))
+    return HttpResponse.json({ members, widths: [0.84, 1.8] })
+  }),
   http.get('*/api/v1/drawing-pages/:id/run-changes/', ({ params }) =>
     HttpResponse.json(runChangeLog[params.id as string] ?? { previous_run: null, new: [], gone: [], changed: [], carried: [], not_carried: [] }),
   ),
@@ -1818,8 +1851,10 @@ export const drawingHandlers = [
   http.post('*/api/v1/drawing-pages/:id/members/', async ({ params, request }) => {
     const page = pageById(params.id as string)!
     if (!['processed', 'added'].includes(page.status)) return err(409, 'page_not_processed', 'Run Plan on this page before reviewing it.')
-    const body = (await request.json()) as { designation: string; length?: string; quantity: number; location?: [number, number] | null }
-    const length = parseLength(body.length ?? '')
+    const body = (await request.json()) as { designation: string; length?: string; quantity: number; location?: [number, number] | null; geometry?: number[][]; member_type?: string; mark?: string }
+    if (body.geometry && (body.member_type === 'beam' ? body.geometry.length !== 2 : body.geometry.length !== 1)) return err(400, 'validation_error', 'Some fields are invalid.', { geometry: [body.member_type === 'beam' ? 'A beam needs two points.' : 'A column needs one point.'] })
+    const placed = body.geometry && body.geometry.length === 2 ? Math.round((Math.hypot(body.geometry[1]![0]! - body.geometry[0]![0]!, body.geometry[1]![1]! - body.geometry[0]![1]!) / 72) * 96 * 254) / 10 : null
+    const length = body.length ? parseLength(body.length) : placed
     if (length === 'invalid') return err(400, 'validation_error', 'Some fields are invalid.', { length: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
     const designation = body.designation.replace(/\s+/g, '').toUpperCase()
     const m: MockMember = {
@@ -1834,19 +1869,22 @@ export const drawingHandlers = [
       length_display: display(length),
       quantity: body.quantity,
       label_bbox: body.location ? [body.location[0] - 12, body.location[1] - 6, body.location[0] + 12, body.location[1] + 6] : null,
+      geometry: (body.geometry ?? []) as never,
+      member_type: body.member_type ?? '',
+      mark: body.mark ?? '',
     } as unknown as MockMember
     weigh(m)
     ;(runMembers[page.id] ??= []).push(m)
     revise(m, 'created', {}, { designation })
     m.version = 1
-    return HttpResponse.json(m, { status: 201 })
+    return HttpResponse.json(memberOut(m), { status: 201 })
   }),
 
   http.patch('*/api/v1/members/:id/', async ({ params, request }) => {
     const found = findMember(params.id as string)!
     const m = found.member
     if (!['processed', 'added'].includes(pageById(found.pageId)!.status)) return err(409, 'page_review_complete', 'This page’s review is complete. Reopen the review to make changes.')
-    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; mark?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
+    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; mark?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string; rotation?: string; start?: Record<string, string>; end?: Record<string, string> }
     if (body.version !== m.version) return err(409, 'stale_version', 'This member was changed by someone else. Reload to see the latest values.')
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
@@ -1911,10 +1949,17 @@ export const drawingHandlers = [
       m.quantity = body.quantity
       after.quantity = m.quantity
     }
+    if (body.rotation !== undefined) (m as unknown as { rotation: string }).rotation = body.rotation
+    if (body.start || body.end) {
+      const now = memberOut(m).grid_refs as { start: Record<string, string>; end: Record<string, string> | null }
+      ;(m as unknown as { refs: unknown }).refs = { start: body.start ?? now.start, end: body.end ?? now.end }
+    }
     m.is_corrected = m.designation !== (m.original as { designation: string }).designation || m.length_mm != null || m.quantity !== 1
+    // Saving a member, even with nothing changed, accepts it: its flag clears.
+    if (m.review_status !== 'rejected') (m as { review_status: string }).review_status = 'accepted'
     weigh(m)
     revise(m, 'edited', before, after, body.reason)
-    return HttpResponse.json(m)
+    return HttpResponse.json(memberOut(m))
   }),
 
   http.post('*/api/v1/members/:id/review/', async ({ params, request }) => {
@@ -1926,7 +1971,7 @@ export const drawingHandlers = [
     const before = m.review_status
     ;(m as { review_status: string }).review_status = body.status
     revise(m, 'reviewed', { review_status: before }, { review_status: body.status }, body.reason)
-    return HttpResponse.json(m)
+    return HttpResponse.json(memberOut(m))
   }),
 
   // Several members at once: checked first (all or nothing), then each one through the
@@ -1954,7 +1999,7 @@ export const drawingHandlers = [
       }
       if (body.status) await call('POST', `${m.id}/review/`, { version: m.version, status: body.status, reason: body.reason })
     }
-    return HttpResponse.json(chosen)
+    return HttpResponse.json((chosen as MockMember[]).map(memberOut))
   }),
 
   http.post('*/api/v1/members/:id/restore/', ({ params }) => {
@@ -1964,8 +2009,10 @@ export const drawingHandlers = [
     m.length_display = ''
     m.quantity = 1
     m.is_corrected = false
+    // Restoring the original makes it need a look again.
+    ;(m as { review_status: string }).review_status = 'unreviewed'
     revise(m, 'restored', {}, { designation: m.designation })
-    return HttpResponse.json(m)
+    return HttpResponse.json(memberOut(m))
   }),
 
   http.get('*/api/v1/members/:id/history/', ({ params }) => HttpResponse.json(revisions[params.id as string] ?? [])),
@@ -2035,7 +2082,7 @@ export const drawingHandlers = [
   }),
   http.get('*/api/v1/members/:id/', ({ params }) => {
     const found = findMember(params.id as string)
-    return found ? HttpResponse.json(found.member) : err(404, 'not_found', 'Member not found.')
+    return found ? HttpResponse.json(memberOut(found.member)) : err(404, 'not_found', 'Member not found.')
   }),
   http.get('*/api/v1/projects/:id/abm/summary/', ({ params, request }) => {
     const draft = new URL(request.url).searchParams.get('draft') === 'true'

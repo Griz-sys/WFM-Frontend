@@ -51,7 +51,7 @@ export function PageAreaControls({ page, canEdit, drawing, onDraw, proposed, onP
     save.reset()
   }
 
-  if (!canEdit || !page.current_run || page.status !== 'processed') return null
+  if (!canEdit || !page.current_run || !['processed', 'reviewed', 'added'].includes(page.status)) return null
   return (
     <>
       <Button

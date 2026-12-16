@@ -37,7 +37,7 @@ describe('memberStep', () => {
   it('says what was done, to how many', () => {
     const b = member({ id: 'b' })
     expect(memberStep([member()], [member({ geometry: [[100, 100], [250, 100]], length_mm: '5000.0' })])!.label).toBe('W12X26 end moved')
-    expect(memberStep([member()], [member({ review_status: 'rejected' })])!.label).toBe('W12X26 marked rejected')
+    expect(memberStep([member()], [member({ review_status: 'rejected' })])!.label).toBe('W12X26 deleted')
     expect(memberStep([member(), b], [member({ quantity: 2 }), member({ id: 'b', quantity: 2 })])!.label).toBe('2 members edited')
   })
 })

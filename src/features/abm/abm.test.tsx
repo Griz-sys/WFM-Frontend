@@ -160,7 +160,7 @@ describe('ABM', () => {
     await userEvent.clear(quantity)
     await userEvent.type(quantity, '4')
     await userEvent.click(within(editor).getByRole('button', { name: 'Save changes' }))
-    expect(await within(editor).findByText('Changes saved')).toBeInTheDocument()
+    expect(await within(editor).findByText('Saved')).toBeInTheDocument()
 
     const summary = screen.getByLabelText('ABM summary')
     await waitFor(() => expect(within(summary).getByText('Quantity').nextSibling).toHaveTextContent('6'))
@@ -240,30 +240,34 @@ describe('Adding pages to the project', () => {
     const { project, page } = await projectWithReviewedPage({ add: false })
     renderApp(`/projects/${project.id}/pages/${page.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
-    expect(await screen.findByText(/Adding puts the 3 non-rejected members/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add to ABM' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'All' }))
-    expect(await screen.findByText('Page 1 added to the ABM')).toBeInTheDocument()
-    const link = await screen.findByRole('link', { name: 'Open ABM' })
-    expect(link).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to ABM' }))
+    const add = await screen.findByRole('dialog', { name: 'Add to ABM' })
+    expect(within(add).getByRole('radio', { name: /^This page/ })).toBeChecked()
+    await userEvent.click(within(add).getByRole('button', { name: 'Add to ABM' }))
+    expect(await screen.findByText('Added 1 page to the ABM')).toBeInTheDocument()
 
-    // Entries stay editable once the page is in the project (OD-31).
-    await userEvent.click(screen.getByRole('button', { name: 'Edit W12X26, member 1' }))
-    const editor = screen.getByRole('region', { name: /member 1$/ })
+    // Members stay editable once the page is in the ABM (OD-31), and link to their entry.
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Edit W12X26/ }))[0]!)
+    const editor = await screen.findByRole('region', { name: /W12X26/ })
     expect(within(editor).getByLabelText('Quantity')).toBeEnabled()
     expect(screen.getByRole('link', { name: 'Show in ABM' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close member details' }))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Remove from project' }))
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    expect(await screen.findByRole('link', { name: 'Open ABM' })).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from the ABM' }))
     const dialog = await screen.findByRole('dialog', { name: 'Remove page 1 from the project?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove from project' }))
-    expect(await screen.findByRole('button', { name: 'Add to ABM' })).toBeInTheDocument()
+    expect(await screen.findByText(/Not in the ABM yet/)).toBeInTheDocument()
   })
 
   it('opens the page workspace at a member linked from the ABM', async () => {
     const { project, page, members } = await projectWithReviewedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}?member=${members[1].id}`)
-    const row = await screen.findByRole('button', { name: 'W12X26, member 2. Show on drawing' })
-    expect(row).toHaveAttribute('aria-pressed', 'true')
+    // opened for editing at the linked member, which is lit on the drawing
+    expect(await screen.findByRole('region', { name: /W12X26/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close member details' }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^W12X26/ })[1]).toHaveAttribute('aria-pressed', 'true'))
   })
 })
 
