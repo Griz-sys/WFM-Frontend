@@ -22,8 +22,6 @@ export interface AbmFilters {
   quantity_min?: string
   quantity_max?: string
   include_rejected?: boolean
-  /** Every page that has been run, not only those added to the project (not a final figure). */
-  draft?: boolean
   ordering?: string
   limit?: number
   offset?: number
@@ -35,17 +33,9 @@ export async function listAbm(projectId: string, filters: AbmFilters): Promise<P
   return data
 }
 
-export async function getAbmSummary(projectId: string, draft = false): Promise<AbmSummary> {
-  const { data } = await apiClient.get<AbmSummary>(`/api/v1/projects/${projectId}/abm/summary/`, {
-    params: draft ? { draft: true } : undefined,
-  })
+export async function getAbmSummary(projectId: string): Promise<AbmSummary> {
+  const { data } = await apiClient.get<AbmSummary>(`/api/v1/projects/${projectId}/abm/summary/`)
   return data
-}
-
-/** The draft ABM (every page that has been run, before review) as an Excel workbook. */
-export async function downloadDraftAbm(projectId: string, filename: string): Promise<void> {
-  const { data } = await apiClient.get<Blob>(`/api/v1/projects/${projectId}/abm/draft-export/`, { responseType: 'blob' })
-  saveBlob(data, filename)
 }
 
 function saveBlob(data: Blob, filename: string): void {
@@ -92,12 +82,6 @@ export async function addPageToProject(pageId: string, kinds: MemberKinds = ALL_
   return data
 }
 
-/** Every processed page of the project into the ABM; pages in another engineer's batch are skipped. */
-export async function addProjectToAbm(projectId: string, kinds: MemberKinds): Promise<{ added: number; skipped: number }> {
-  const { data } = await apiClient.post<{ added: number; skipped: number }>(`/api/v1/projects/${projectId}/add-to-abm/`, { kinds })
-  return data
-}
-
 /** The chosen ``pages`` (every processed page when omitted) into the ABM. Adding a page again
  *  refreshes it: nothing is counted twice. ``not_added`` names the chosen pages left out and why. */
 export async function addToAbm(projectId: string, options: { pages?: string[]; kinds?: MemberKinds } = {}): Promise<AddedToAbm> {
@@ -118,10 +102,8 @@ export async function removePageFromProject(pageId: string, reason = ''): Promis
   return data
 }
 
-export async function getAbmTotals(projectId: string, draft = false): Promise<AbmTotals> {
-  const { data } = await apiClient.get<AbmTotals>(`/api/v1/projects/${projectId}/abm/totals/`, {
-    params: draft ? { draft: true } : undefined,
-  })
+export async function getAbmTotals(projectId: string): Promise<AbmTotals> {
+  const { data } = await apiClient.get<AbmTotals>(`/api/v1/projects/${projectId}/abm/totals/`)
   return data
 }
 

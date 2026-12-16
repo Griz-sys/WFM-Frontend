@@ -9,4 +9,3 @@ export const REVIEW_STATUS: Record<ReviewStatus, { label: string; tone: StatusTo
   unsupported: { label: 'Unsupported', tone: 'warning' },
 }
 
-export const OPEN_STATUSES: ReviewStatus[] = ['unreviewed', 'needs_review']
