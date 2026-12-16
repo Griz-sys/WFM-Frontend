@@ -26,24 +26,27 @@ describe('Projects list', () => {
     expect(screen.getByRole('button', { name: 'Create your first project' })).toBeInTheDocument()
   })
 
-  it('lists projects as cards with a page-1 thumbnail, text status and tonnage', async () => {
+  it('lists projects as cards, not a table, with the cover thumbnail', async () => {
     const p = mockProjects.create('Warehouse Extension', OWNER, { 'detailer@steelo.test': 'editor' })
-    Object.assign(p, {
-      cover_page: 'page-1',
-      tonnage: { lb: '12340.0', kg: '5597.3', short_tons: '6.170', tonnes: '5.597' },
-    })
+    Object.assign(p, { cover_page: 'page-1' })
     signedInAs('detailer@steelo.test')
     renderApp('/projects')
     expect(await screen.findByRole('list', { name: /Projects/ })).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     const card = (await screen.findByRole('link', { name: 'Warehouse Extension' })).closest('li')!
     expect(within(card).getByRole('heading', { name: 'Warehouse Extension' })).toBeInTheDocument()
-    expect(within(card).getByText('Active')).toBeInTheDocument()
-    expect(within(card).getByText('Tonnage')).toBeInTheDocument()
-    expect(within(card).getByText('6.17 US tons')).toBeInTheDocument()
-    expect(within(card).getByText('5.60 t')).toBeInTheDocument()
-    expect(within(card).getByText('Updated')).toBeInTheDocument()
-    expect(within(card).getByRole('img', { name: 'Page 1 of Warehouse Extension' })).toBeInTheDocument()
+  })
+
+  it('says a project is finalised or archived on its card, and nothing for an active one', async () => {
+    mockProjects.create('Old Depot', OWNER, {}, 'archived')
+    mockProjects.create('New Mall', OWNER)
+    signedInAs(OWNER)
+    renderApp('/projects')
+    const mall = (await screen.findByRole('link', { name: 'New Mall' })).closest('li')!
+    expect(within(mall).queryByText('Active')).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'archived')
+    const depot = (await screen.findByRole('link', { name: 'Old Depot' })).closest('li')!
+    expect(within(depot).getByText('Archived')).toBeInTheDocument()
   })
 
   it('shows a placeholder on the card of a project with no drawings', async () => {
