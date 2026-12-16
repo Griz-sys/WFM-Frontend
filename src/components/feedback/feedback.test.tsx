@@ -1,20 +1,39 @@
 import { QueryClientProvider, useMutation } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../api/errors'
 import { createTestQueryClient } from '../../test/renderApp'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Toaster } from './Toaster'
-import { notify, toastDuration, toastStore } from './toastStore'
+import { notify, toastStore } from './toastStore'
 
 describe('Toaster', () => {
-  it('closes a short success at once; details stay to be read; errors stay', () => {
+  it('closes a short success at once; details stay to be read; errors stay', async () => {
+    // setup.ts keeps toasts open in every test; this one needs the real durations
+    const { toastDuration } = await vi.importActual<typeof import('./toastStore')>('./toastStore')
     expect(toastDuration({ id: 1, tone: 'success', title: 'Level saved' })).toBe(1000)
     expect(toastDuration({ id: 2, tone: 'success', title: 'Pushed', description: '47 beams' })).toBe(4000)
     expect(toastDuration({ id: 3, tone: 'info', title: 'Nothing to place' })).toBe(4000)
     expect(toastDuration({ id: 4, tone: 'error', title: 'Failed' })).toBe(Infinity)
+  })
+
+  it('finds a toast’s text once, though Radix mirrors it in a screen-reader announcement', async () => {
+    render(<Toaster />)
+    notify.success('Saved', 'It stays in the list')
+    expect(await screen.findByText(/stays in the list/)).toBeInTheDocument()
+    // let the announcement mount (it renders on the next frame)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(screen.getByText(/stays in the list/)).toBeInTheDocument()
+  })
+
+  it('keeps a short success on screen for the whole test', async () => {
+    render(<Toaster />)
+    notify.success('Level saved')
+    await screen.findByText('Level saved')
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(screen.getByText('Level saved')).toBeInTheDocument()
   })
 
   it('shows a repeated notification once, not stacked', () => {

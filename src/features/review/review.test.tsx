@@ -763,8 +763,7 @@ describe('Add grids (as the old Wireframer)', () => {
     await screen.findByRole('table', { name: /Detected members/ })
     await gridsMenu('Use grid distances on all pages')
     expect(await screen.findByText('Grid distances used on 2 pages')).toBeInTheDocument()
-    // the toast text can also be mirrored in the screen-reader announcement
-    expect((await screen.findAllByText(/1 running again; 1 left as they are/)).length).toBeGreaterThan(0)
+    expect(await screen.findByText(/1 running again; 1 left as they are/)).toBeInTheDocument()
   })
 
   it('a label already on the page is refused', async () => {
