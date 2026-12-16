@@ -19,12 +19,14 @@ export async function listPages(drawingSetId: string): Promise<DrawingPageListIt
 export async function uploadDrawingSet(
   projectId: string,
   file: File,
-  options: { confirmDuplicate?: boolean; revises?: string | null; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+  options: { confirmDuplicate?: boolean; revises?: string | null; runWhenReady?: boolean; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
 ): Promise<DrawingSet> {
   const form = new FormData()
   form.append('file', file)
   form.append('confirm_duplicate', options.confirmDuplicate ? 'true' : 'false')
   if (options.revises) form.append('revises', options.revises)
+  // Its pages run once the set is ready; a failure there never fails the upload.
+  if (options.runWhenReady) form.append('run_when_ready', 'true')
   const { data } = await apiClient.post<DrawingSet>(`/api/v1/projects/${projectId}/drawing-sets/`, form, {
     signal: options.signal,
     timeout: 0, // large uploads: progress is shown; the user can cancel

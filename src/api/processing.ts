@@ -30,10 +30,17 @@ export async function runAllPages(drawingSetId: string, runAgain = false, outdat
 }
 
 /** Run Plan on the ticked pages: those not run yet, and with ``runAgain`` processed ones too. */
-export async function runSelectedPages(projectId: string, pageIds: string[], runAgain = false): Promise<SetRunResult> {
+export async function runSelectedPages(
+  projectId: string,
+  pageIds: string[],
+  runAgain = false,
+  /** Run pages people edited too: their fixes carry over to the new run (confirm first). */
+  discardReview = false,
+): Promise<SetRunResult> {
   const { data } = await apiClient.post<SetRunResult>(`/api/v1/projects/${projectId}/pages/run-plan/`, {
     pages: pageIds,
     run_again: runAgain,
+    discard_review: discardReview,
   })
   return data
 }

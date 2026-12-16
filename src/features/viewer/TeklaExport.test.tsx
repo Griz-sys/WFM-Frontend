@@ -38,6 +38,7 @@ beforeEach(() => {
   mocks.pushed = []
   mocks.data = {
     pages: ['p1'],
+    not_sent: [],
     file_stem: '02=Stru_p15',
     beams_csv: 'COMPONENT_ID…',
     columns_csv: 'COMPONENT_ID…',
