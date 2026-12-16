@@ -155,8 +155,9 @@ describe('Page workspace', () => {
     const project = mockProjects.create('Warehouse', OWNER)
     mockBackend.startSession(OWNER)
     await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    await fetch(`http://localhost/api/v1/drawing-pages/${mockDrawings.sets[0]!.pages[1]!.id}/run-plan/`, { method: 'POST' }) // only a page read can be opened
     renderApp(`/projects/${project.id}`)
-    await userEvent.click(await screen.findByRole('link', { name: 'Open page 2 of GA.pdf' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Open Page 2 of GA.pdf' }))
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 2 of 3/ })).toBeInTheDocument()
     expect(await screen.findByRole('img', { name: 'Drawing: page 2 of GA.pdf' })).toBeInTheDocument()
   })

@@ -1,32 +1,43 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router'
 
 import { nameSheet } from '../../api/drawings'
 import { toApiError } from '../../api/errors'
 import type { DrawingPageListItem } from '../../api/types'
+import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
-import { Dialog } from '../../components/ui/Dialog'
-import { FormAlert, TextField } from '../../components/ui/Field'
+import { Icon, type IconName } from '../../components/ui/Icon'
+import { IconButton } from '../../components/ui/IconButton'
 import { StatusBadge } from '../../components/ui/StatusBadge'
-import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
-import { PageAbmTekla } from '../abm/AbmTekla'
-import type { PageSelection } from './DrawingsSection'
-import { MoveToMenu } from './MoveToMenu'
-import { kindGroup, readGroup, SHEET_KIND_LABELS, type KindGroup } from './sheets'
-import { isActiveJob, JOB_STATUS, PAGE_STATUS } from './status'
+import type { ScopeKind } from '../abm/ScopeDialog'
+import { abmMark, isExtracted, memberCounts, pageState, teklaMark, type Mark } from './pageState'
+import type { KindGroup } from './sheets'
 import { Thumbnail } from './Thumbnail'
 import { usePageRun } from './usePageRun'
+
+/** What a card can ask its screen to do: the shared Add to ABM / Push to Tekla dialog, and delete. */
+export interface PageActions {
+  ask: (kind: ScopeKind, page: DrawingPageListItem) => void
+  /** Not given to someone who may run pages but not remove them (batches assigned to others). */
+  remove?: (page: DrawingPageListItem) => void
+}
+
+/** Ticking pages: ``pick`` is called with Shift held for a range. */
+export interface PageSelection {
+  selected: ReadonlySet<string>
+  pick: (pageId: string, range: boolean) => void
+}
 
 interface PageCardProps {
   page: DrawingPageListItem
   projectId: string
   setName: string
   canRun: boolean
-  /** Set while the person is ticking pages (to hide them). */
+  /** The sheet's number ("S-101") and its name ("Foundation plan"), as read or as a person named them. */
+  sheet: { number: string; name: string }
   selection?: PageSelection
-  /** What the sheet is called ("S302 · THIRD FLOOR FRAMING PLAN"); '' when unknown. */
-  sheetName?: string
+  actions?: PageActions
   /** In a batch: move the page one place earlier or later. */
   move?: { earlier?: () => void; later?: () => void; pending: boolean }
   /** The project page's tab it is shown under: page review then goes through that tab's pages. */
@@ -37,201 +48,185 @@ interface PageCardProps {
   inBatch?: { id: string; name: string }
 }
 
-export function PageCard({ page, projectId, setName, canRun, selection, move, tab = 'all', sheetName = '', batchId, inBatch }: PageCardProps) {
-  const [renaming, setRenaming] = useState(false)
-  // A page a person moved shows the tab it is in; otherwise the kind read from it.
-  const kind = page.sheet_kind
-    ? (SHEET_KIND_LABELS[page.sheet_kind] ?? 'Other')
-    : page.current_run?.sheet_kind
-      ? SHEET_KIND_LABELS[page.current_run.sheet_kind]
-      : undefined
+const MARK_TEXT: Record<'abm' | 'tekla', [string, string, string]> = {
+  abm: ['Not in the ABM', 'In the ABM', 'In the ABM, but the page changed since. Add it again to update.'],
+  tekla: ['Not pushed to Tekla', 'Pushed to Tekla', 'Pushed to Tekla, but the page changed since. Push again to update.'],
+}
+
+function Marker({ kind, mark, icon }: { kind: 'abm' | 'tekla'; mark: Mark; icon: IconName }) {
+  const text = MARK_TEXT[kind][mark]
+  return (
+    <span className={`mk${mark === 1 ? ' is-in' : mark === 2 ? ' is-old' : ''}`} role="img" aria-label={text} title={text}>
+      <Icon name={icon} size={17} />
+    </span>
+  )
+}
+
+export function PageCard({ page, projectId, setName, canRun, sheet, selection, actions, move, tab = 'all', batchId, inBatch }: PageCardProps) {
+  const queryClient = useQueryClient()
   const { action, mutation, confirmDialog } = usePageRun(page, canRun)
-  const pageStatus = PAGE_STATUS[page.status]
+  const state = pageState(page)
+  const extracted = isExtracted(page)
+  const picked = selection?.selected.has(page.id) ?? false
+  const abm = abmMark(page)
+  const tekla = teklaMark(page)
+  const changed = abm === 2 || tekla === 2
+  const [renaming, setRenaming] = useState(false)
+  const [draft, setDraft] = useState(sheet.name)
+  const field = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (renaming) {
+      field.current?.focus()
+      field.current?.select()
+    }
+  }, [renaming])
+  const save = useMutation({
+    mutationFn: (next: string) => nameSheet(page.id, next),
+    meta: { suppressErrorToast: true },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['drawing-set', page.drawing_set] }),
+    onError: (error) => notify.error('Could not rename the sheet', toApiError(error).message),
+  })
+  function finishRename(keep: boolean) {
+    setRenaming(false)
+    const next = draft.trim()
+    // Saved empty, the sheet goes back to the name read from the drawing.
+    if (keep && next !== sheet.name.trim()) save.mutate(next)
+    else setDraft(sheet.name)
+  }
+  function onKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') finishRename(true)
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      finishRename(false)
+    }
+  }
+
+  const openTo = `/projects/${projectId}/pages/${page.id}`
+  const query = batchId ? `?batch=${batchId}` : tab === 'all' ? '' : `?sheets=${tab}`
+  const lookQuery = `${query}${query ? '&' : '?'}look=1`
+  const label = `Page ${page.page_number}`
+  const running = state === 'running'
+  const showRun = action && (state === 'none' || state === 'failed')
+
+  const sub =
+    state === 'failed' ? (
+      <StatusBadge tone="error" label="Could not read this page" />
+    ) : running ? (
+      <StatusBadge tone="info" label="Extracting…" />
+    ) : state === 'none' ? (
+      <StatusBadge tone="neutral" label="Not run yet" />
+    ) : changed ? (
+      <StatusBadge tone="warning" label="Changed since last added" />
+    ) : (
+      <span>{memberCounts(page) || 'No members'}</span>
+    )
 
   return (
-    <li className="page-card" data-status={page.status} data-hidden={page.hidden || undefined} aria-label={`Page ${page.page_number}`}>
+    <li className={`pcard${picked ? ' is-picked' : ''}`} data-state={state} data-hidden={page.hidden || undefined} aria-label={label}>
       {selection && (
-        <label className="page-card__select">
-          <input
-            type="checkbox"
-            checked={selection.selected.has(page.id)}
-            onChange={() => selection.toggle(page.id)}
-            aria-label={`Select page ${page.page_number} of ${setName}`}
-          />
-        </label>
+        <input
+          type="checkbox"
+          className="pcard__check"
+          checked={picked}
+          onChange={() => {}}
+          onClick={(event) => selection.pick(page.id, event.shiftKey)}
+          aria-label={`Select ${sheet.number || label} of ${setName}`}
+        />
       )}
-      <Link
-        to={`/projects/${projectId}/pages/${page.id}${batchId ? `?batch=${batchId}` : tab === 'all' ? '' : `?sheets=${tab}`}`}
-        className="page-card__open"
-        aria-label={`Open page ${page.page_number} of ${setName}`}
-      >
-        <Thumbnail page={page} alt="" />
-      </Link>
-      {sheetName && (
-        <p className="page-card__sheet" title={sheetName}>
-          {sheetName}
-        </p>
+      {(canRun || actions) && (
+        <div className="pcard__quick" role="group" aria-label={`Actions for ${label}`}>
+          {extracted && canRun && action && <IconButton icon="rerun" small variant="flat" tip="left" label={`Run extraction again, ${label}`} onClick={action.onClick} />}
+          {extracted && actions && !running && (
+            <>
+              <IconButton icon="abmAdd" small variant="flat" tip="left" label={`Add ${label} to ABM`} onClick={() => actions.ask('abm', page)} />
+              <IconButton icon="tekla" small variant="flat" tip="left" label={`Push ${label} to Tekla`} onClick={() => actions.ask('tekla', page)} />
+            </>
+          )}
+          {canRun && <IconButton icon="edit" small variant="flat" tip="left" label={`Rename ${label}`} onClick={() => setRenaming(true)} />}
+          {actions?.remove && canRun && <IconButton icon="trash" small variant="flat" tip="left" label={`Delete ${label}`} onClick={() => actions.remove?.(page)} />}
+        </div>
       )}
+      <div className="pcard__media">
+      {extracted ? (
+        <Link to={`${openTo}${query}`} className="pcard__thumb" aria-label={`Open ${label} of ${setName}`}>
+          <Thumbnail page={page} alt="" />
+          {running && (
+            <span className="pcard__over">
+              <i className="ring" aria-hidden="true" />
+            </span>
+          )}
+        </Link>
+      ) : (
+        <div className="pcard__thumb is-dim">
+          <Thumbnail page={page} alt="" />
+          <span className="pcard__over">
+            {running && <i className="ring" aria-hidden="true" />}
+            {showRun && (
+              <Button loading={mutation.isPending} onClick={action.onClick}>
+                <Icon name={state === 'failed' ? 'rerun' : 'run'} size={15} />
+                {state === 'failed' ? 'Try again' : 'Run extraction'}
+              </Button>
+            )}
+          </span>
+        </div>
+      )}
+      {state === 'look' && (
+        <Link to={`${openTo}${lookQuery}`} className="pin pin--look pin--on-card" aria-label={`${page.look_count} to look at on ${label}: open at the first`} title="Open at the first member to look at">
+          <Icon name="warn" size={13} />
+          {page.look_count}
+        </Link>
+      )}
+      </div>
+      <div className="pcard__meta">
+        <div className="pcard__txt">
+          <div className="pcard__no">{sheet.number || label}</div>
+          {renaming ? (
+            <input
+              ref={field}
+              className="input pcard__rename"
+              aria-label={`Sheet name, ${label}`}
+              value={draft}
+              maxLength={200}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              onBlur={() => finishRename(true)}
+            />
+          ) : (
+            <div className="pcard__name" title={sheet.name}>
+              {sheet.name || ' '}
+            </div>
+          )}
+        </div>
+        {extracted && (
+          <div className="marks" role="group" aria-label="In the ABM and in Tekla">
+            <Marker kind="abm" mark={abm} icon="abm" />
+            <Marker kind="tekla" mark={tekla} icon="tekla" />
+          </div>
+        )}
+      </div>
+      <div className="pcard__sub">
+        {sub}
+        {page.hidden && <StatusBadge tone="neutral" label="Hidden" />}
+      </div>
       {inBatch && (
-        <p className="page-card__batch">
+        <p className="pcard__batch">
           Batch: <Link to={`/projects/${projectId}/batches/${inBatch.id}`}>{inBatch.name}</Link>
         </p>
       )}
-      {renaming && <SheetNameDialog page={page} current={sheetName} onClose={() => setRenaming(false)} />}
-      <div className="page-card__footer">
-        <span className="page-card__number">Page {page.page_number}</span>
-        {canRun && (
-          <button
-            type="button"
-            className="link-button page-card__rename"
-            onClick={() => setRenaming(true)}
-            aria-label={`Rename sheet, page ${page.page_number}`}
-            title="Rename sheet"
-          >
-            ✎
-          </button>
-        )}
-        <StatusBadge tone={pageStatus.tone} label={pageStatus.label} />
-        {canRun && (kind || page.current_run) ? (
-          <MoveToMenu
-            projectId={projectId}
-            pageIds={[page.id]}
-            current={kindGroup(page)}
-            asRead={readGroup(page)}
-            moved={Boolean(page.sheet_kind)}
-            triggerClassName="page-card__kind"
-            triggerLabel={`Move page ${page.page_number} to another tab`}
-            trigger={
-              <>
-                <StatusBadge tone="info" label={kind ?? 'Other'} />
-                {page.sheet_kind && <span className="muted"> (moved)</span>}
-                <span aria-hidden="true"> ▾</span>
-              </>
-            }
-          />
-        ) : (
-          kind && <StatusBadge tone="info" label={kind} />
-        )}
-        {page.hidden && <StatusBadge tone="neutral" label="Hidden" />}
-        {move && (
-          <span className="page-card__move">
-            <Button
-              disabled={!move.earlier || move.pending}
-              onClick={move.earlier}
-              aria-label={`Move page ${page.page_number} earlier`}
-            >
-              ◀
-            </Button>
-            <Button disabled={!move.later || move.pending} onClick={move.later} aria-label={`Move page ${page.page_number} later`}>
-              ▶
-            </Button>
-          </span>
-        )}
-      </div>
-
-      <div className="page-card__body">
-        {page.error_message && <p className="page-card__error">{page.error_message}</p>}
-        <PageSummary page={page} />
-        <PageAbmTekla page={page} projectId={projectId} canEdit={canRun} />
-        {mutation.error && <p className="page-card__error">{toApiError(mutation.error).message}</p>}
-        {action && (
-          <Button
-            variant={action.label === 'Run again' ? 'secondary' : 'primary'}
-            loading={mutation.isPending}
-            onClick={action.onClick}
-            aria-label={`${action.label} — page ${page.page_number}`}
-            className="button--block"
-          >
-            {action.label}
+      {move && (
+        <span className="page-card__move">
+          <Button disabled={!move.earlier || move.pending} onClick={move.earlier} aria-label={`Move ${label} earlier`}>
+            ◀
           </Button>
-        )}
-      </div>
+          <Button disabled={!move.later || move.pending} onClick={move.later} aria-label={`Move ${label} later`}>
+            ▶
+          </Button>
+        </span>
+      )}
+      {mutation.error && !running && <p className="page-card__error">{toApiError(mutation.error).message}</p>}
+      {page.error_message && state === 'failed' && <p className="page-card__error">{page.error_message}</p>}
       {confirmDialog}
     </li>
-  )
-}
-
-/** What a card says about a page's run: progress while it runs, else its member count. The
- *  details (drawing type, scale, engine notes, review reasons) are in page review. */
-function PageSummary({ page }: { page: DrawingPageListItem }) {
-  const job = page.latest_job
-  const run = page.current_run
-  if (job && isActiveJob(job)) {
-    return (
-      <div className="page-card__progress" aria-live="polite">
-        <div
-          className="progress"
-          role="progressbar"
-          aria-label={`Processing page ${page.page_number}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={job.progress}
-        >
-          <div className="progress__bar" style={{ width: `${job.progress}%` }} />
-        </div>
-        <span className="muted">
-          {JOB_STATUS[job.status].label}
-          {job.stage ? ` — ${job.stage}` : ''}
-        </span>
-      </div>
-    )
-  }
-  return (
-    <>
-      {job?.status === 'failed' && <p className="page-card__error">{job.error_message}</p>}
-      {run && (
-        <p className="page-card__members">
-          {run.member_count} {run.member_count === 1 ? 'member' : 'members'}
-          {job?.status === 'needs_review' && (
-            <>
-              {' '}
-              <StatusBadge tone="warning" label="Needs review" />
-            </>
-          )}
-        </p>
-      )}
-    </>
-  )
-}
-
-/** A person's name for the sheet; saving it empty goes back to the name read from the drawing. */
-function SheetNameDialog({ page, current, onClose }: { page: DrawingPageListItem; current: string; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const [name, setName] = useState(current)
-  const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
-  const save = useMutation({
-    mutationFn: () => nameSheet(page.id, name.trim()),
-    meta: { suppressErrorToast: true, successMessage: 'Sheet name saved' },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['drawing-set', page.drawing_set] })
-      onClose()
-    },
-    onError: (error) => setErrors(toFormErrors(error)),
-  })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    save.mutate()
-  }
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Sheet name">
-      <FormAlert message={errors.form} />
-      <form onSubmit={submit} noValidate>
-        <TextField
-          label="Sheet name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={errors.fields.name}
-          maxLength={200}
-          hint="Leave empty to use the name read from the drawing."
-          autoFocus
-        />
-        <div className="button-row">
-          <Button type="submit" variant="primary" loading={save.isPending}>
-            Save
-          </Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </Dialog>
   )
 }

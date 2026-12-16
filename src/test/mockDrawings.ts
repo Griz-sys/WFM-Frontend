@@ -180,6 +180,29 @@ function addToAbm(page: Mutable<DrawingPage>, kinds: string[]): boolean {
   return true
 }
 
+/** A page as the lists and its detail give it: the stored page plus what the server works out
+ *  (a run going now, members to look at, member counts, whether it changed since it was added). */
+function pageOut(page: DrawingPage) {
+  const members = ((runMembers[page.id] ?? []) as MockMember[]).filter((m) => m.review_status !== 'rejected')
+  const isColumn = (m: MockMember) => m.profile === 'HSS'
+  const quantity = (list: MockMember[]) => list.reduce((n, m) => n + m.quantity, 0)
+  return {
+    running: Boolean(page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)),
+    look_count: members.filter((m) => ['unreviewed', 'needs_review'].includes(m.review_status)).length,
+    beam_count: quantity(members.filter((m) => !isColumn(m))),
+    column_count: quantity(members.filter(isColumn)),
+    abm_added_at: page.status === 'added' ? '2026-12-01T09:00:00Z' : null,
+    members_changed_at: null,
+    beams_changed_at: null,
+    columns_changed_at: null,
+    abm_changed: false,
+    tekla_beams_changed: false,
+    tekla_columns_changed: false,
+    // what a test set on the stored page wins over what is worked out here
+    ...(page as Record<string, unknown>),
+  }
+}
+
 /** The project's GET and, with `chosen`, the POST of tekla/: those pages only, plus the ones left out. */
 function teklaFor(projectId: string, chosen: string[] | null) {
   const all = sets.filter((s) => s.set.project === projectId).flatMap((s) => s.pages)
@@ -1187,7 +1210,7 @@ export const drawingHandlers = [
   http.get('*/api/v1/drawing-pages/:id/', ({ params }) => {
     const page = sets.flatMap((s) => s.pages).find((p) => p.id === params.id)
     return page
-      ? HttpResponse.json(page)
+      ? HttpResponse.json(pageOut(page))
       : HttpResponse.json({ error: { code: 'not_found', message: 'Page not found.', details: {}, request_id: 'r' } }, { status: 404 })
   }),
 
@@ -1296,15 +1319,25 @@ export const drawingHandlers = [
     return HttpResponse.json({ removed })
   }),
   http.post('*/api/v1/projects/:id/pages/run-plan/', async ({ request }) => {
-    const { pages, run_again: again } = (await request.json()) as { pages: string[]; run_again?: boolean }
-    const states = again ? ['pending', 'failed', 'processed'] : ['pending', 'failed']
+    const { pages, run_again: again, discard_review: discard } = (await request.json()) as { pages: string[]; run_again?: boolean; discard_review?: boolean }
+    const states = again ? ['pending', 'failed', 'processed', 'reviewed', 'added'] : ['pending', 'failed']
     const result = { queued: [] as number[], running: [] as number[], skipped: [] as { page: number; reason: string }[] }
     for (const page of sets.flatMap((s) => s.pages).filter((p) => pages.includes(p.id))) {
+      if (page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)) {
+        result.running.push(page.page_number)
+        continue
+      }
       if (!states.includes(page.status)) continue
+      // Pages people edited are left alone unless asked to run them anyway (their fixes carry over).
+      const edited = ((runMembers[page.id] ?? []) as MockMember[]).some((m) => m.review_status !== 'unreviewed' || m.is_corrected)
+      if (edited && !discard) {
+        result.skipped.push({ page: page.page_number, reason: 'review_in_progress' })
+        continue
+      }
       await fetch(new URL(`/api/v1/drawing-pages/${page.id}/run-plan/`, request.url), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: request.headers.get('Authorization') ?? '' },
-        body: '{}',
+        body: JSON.stringify({ discard_review: Boolean(discard) }),
       })
       result.queued.push(page.page_number)
     }
@@ -1318,7 +1351,7 @@ export const drawingHandlers = [
   }),
 
   http.get('*/api/v1/drawing-sets/:id/pages/', ({ params }) =>
-    HttpResponse.json(sets.find((s) => s.set.id === params.id)!.pages),
+    HttpResponse.json(sets.find((s) => s.set.id === params.id)!.pages.map(pageOut)),
   ),
 
   http.post('*/api/v1/drawing-sets/:id/retry/', ({ params }) => {

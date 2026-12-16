@@ -7,7 +7,7 @@ import { notify } from '../../components/feedback/toastStore'
 import { mockBackend } from '../../test/mockBackend'
 import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
-import { createTestQueryClient } from '../../test/renderApp'
+import { createTestQueryClient, renderApp } from '../../test/renderApp'
 import { ScopeDialog } from './ScopeDialog'
 
 /** Add to ABM and Push to Tekla: one dialog for both, from a page, from the selected pages or for
@@ -128,5 +128,23 @@ describe('the Add to ABM / Push to Tekla dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Push to Tekla' }))
     expect(await screen.findByText('Not sent')).toBeInTheDocument()
     expect(screen.getByText('S-201')).toBeInTheDocument()
+  })
+
+  it('opens from the project header', async () => {
+    const { project } = await projectWithTwoPages()
+    renderApp(`/projects/${project.id}`)
+    await screen.findByRole('heading', { level: 1, name: 'Warehouse' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to ABM' }))
+    expect(await screen.findByRole('dialog', { name: 'Add to ABM' })).toBeInTheDocument()
+  })
+
+  it('offers neither to a viewer', async () => {
+    mockBackend.addUser('viewer@steelo.test', 'member', 'Vik', 'Viewer')
+    const project = mockProjects.create('Warehouse', OWNER, { 'viewer@steelo.test': 'viewer' })
+    mockBackend.startSession('viewer@steelo.test')
+    renderApp(`/projects/${project.id}`)
+    await screen.findByRole('heading', { level: 1, name: 'Warehouse' })
+    expect(screen.queryByRole('button', { name: 'Add to ABM' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Push to Tekla' })).not.toBeInTheDocument()
   })
 })
