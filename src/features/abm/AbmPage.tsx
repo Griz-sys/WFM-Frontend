@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { downloadDraftAbm, getAbmSummary, getAbmTotals, listAbm, listBeamMarks } from '../../api/abm'
+import { getAbmSummary, getAbmTotals, listAbm, listBeamMarks } from '../../api/abm'
 import { getPage } from '../../api/drawings'
 import { toApiError } from '../../api/errors'
 import { getMember } from '../../api/members'
@@ -12,12 +12,13 @@ import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { Button } from '../../components/ui/Button'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { AbmExport } from '../finalize/AbmExport'
-import { batchesQuery } from '../drawings/queries'
+import { batchesQuery, drawingSetsQuery } from '../drawings/queries'
 import { projectCan } from '../projects/useProjectPermissions'
 import { AddMemberForm } from '../review/AddMemberForm'
 import { ConnectionJump, ConnectionPanel } from '../connections/ConnectionPanel'
 import { MemberEditor } from '../review/MemberEditor'
 import type { FocusRequest } from '../viewer/DrawingStage'
+import { AbmSummaryTable } from './AbmSummaryTable'
 import { AbmTable } from './AbmTable'
 import { AbmTotalsView } from './AbmTotalsView'
 import { BeamMarks } from './BeamMarks'
@@ -34,9 +35,12 @@ import {
   toSearch,
   type FilterState,
 } from './filters'
-import { formatTonnes, formatTons, type Amounts } from './format'
+import { formatTonnes, formatTons } from './format'
+import { useAbmDownload } from './useAbmDownload'
 
 const SEARCH_DELAY_MS = 300
+
+type View = 'summary' | 'entries' | 'totals' | 'marks'
 
 // Lazy: the drawing pane needs PDF.js; the table and filters render without waiting for it.
 const AbmDrawing = lazy(() => import('./AbmDrawing').then((m) => ({ default: m.AbmDrawing })))
@@ -50,10 +54,13 @@ export function AbmPage() {
   const filters = useMemo(() => fromSearch(params), [params])
   const selectedId = params.get('member')
   const viewParam = params.get('view')
-  const view = viewParam === 'totals' || viewParam === 'marks' ? viewParam : 'entries'
-  // Draft: every page that has been run, without reviewing or adding each one (18 Oct 2026).
-  const draft = params.get('draft') === '1'
-  const [downloading, setDownloading] = useState(false)
+  // The summary table opens first; a link to an entry or with filters (from the project page) opens the entries.
+  const view: View =
+    viewParam === 'summary' || viewParam === 'entries' || viewParam === 'totals' || viewParam === 'marks'
+      ? viewParam
+      : selectedId || activeCount(filters) > 0
+        ? 'entries'
+        : 'summary'
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(() => (selectedId ? { memberId: selectedId, nonce: 1 } : null))
   const [adding, setAdding] = useState<{ pageId: string; location: [number, number] | null } | null>(null)
@@ -63,12 +70,13 @@ export function AbmPage() {
   const cameFromApp = useLocation().key !== 'default'
 
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId) })
-  const summary = useQuery({ queryKey: ['abm', projectId, 'summary', draft], queryFn: () => getAbmSummary(projectId, draft) })
+  const summary = useQuery({ queryKey: ['abm', projectId, 'summary'], queryFn: () => getAbmSummary(projectId) })
+  const drawingSets = useQuery(drawingSetsQuery(projectId))
   const batches = useQuery(batchesQuery(projectId))
-  const totals = useQuery({ queryKey: ['abm', projectId, 'totals', draft], queryFn: () => getAbmTotals(projectId, draft) })
+  const totals = useQuery({ queryKey: ['abm', projectId, 'totals'], queryFn: () => getAbmTotals(projectId) })
   // Beams the drawings name by a mark only: a tab of their own, when there are any.
   const beamMarks = useQuery({ queryKey: ['beam-marks', projectId], queryFn: () => listBeamMarks(projectId) })
-  const apiFilters = useMemo(() => ({ ...toApi(filters), draft }), [filters, draft])
+  const apiFilters = useMemo(() => toApi(filters), [filters])
   const entries = useQuery({
     queryKey: ['abm', projectId, 'entries', apiFilters],
     queryFn: () => listAbm(projectId, apiFilters),
@@ -124,36 +132,13 @@ export function AbmPage() {
     void queryClient.invalidateQueries({ queryKey: ['abm', projectId] })
     void queryClient.invalidateQueries({ queryKey: ['member', selectedId] })
   }, [queryClient, projectId, selectedId])
-  const setDraft = useCallback(
-    (on: boolean) =>
-      setParams(
-        (p) => {
-          const out = new URLSearchParams(p)
-          if (on) out.set('draft', '1')
-          else out.delete('draft')
-          out.delete('offset')
-          out.delete('page')
-          return out
-        },
-        { replace: true },
-      ),
-    [setParams],
-  )
-  const downloadDraft = useCallback(async () => {
-    setDownloading(true)
-    try {
-      await downloadDraftAbm(projectId, `${(project.data?.name ?? 'project').replace(/[^A-Za-z0-9]+/g, '-')}-ABM-draft.xlsx`)
-    } finally {
-      setDownloading(false)
-    }
-  }, [projectId, project.data?.name])
+  const download = useAbmDownload({ id: projectId, name: project.data?.name ?? 'project' })
   const setView = useCallback(
-    (next: 'entries' | 'totals' | 'marks') =>
+    (next: View) =>
       setParams(
         (p) => {
           const out = new URLSearchParams(p)
-          if (next !== 'entries') out.set('view', next)
-          else out.delete('view')
+          out.set('view', next)
           return out
         },
         { replace: true },
@@ -165,7 +150,7 @@ export function AbmPage() {
     (patch: Partial<FilterState>) =>
       setParams((p) => {
         const out = toSearch({ ...EMPTY, ordering: fromSearch(p).ordering, ...patch }, p)
-        out.delete('view')
+        out.set('view', 'entries')
         return out
       }),
     [setParams],
@@ -191,6 +176,8 @@ export function AbmPage() {
   if (!project.data || !summary.data) return <LoadingState label="Opening ABM…" />
 
   const canEdit = projectCan(project.data, 'project.edit')
+  const sets = drawingSets.data ?? []
+  const totalPages = sets.reduce((n, set) => n + set.page_count - set.pages_hidden - set.pages_removed, 0)
   const count = entries.data?.count ?? 0
   const rowNumber = inList ? filters.offset + results.indexOf(inList) + 1 : null
 
@@ -214,14 +201,16 @@ export function AbmPage() {
             <Link to={`/projects/${projectId}`}>{project.data.name}</Link>
           </nav>
           <h1>ABM</h1>
+          <p className="muted abm__subtitle">
+            {project.data.name} · whole project
+            {totalPages > 0 ? ' · ' + pages.length + ' of ' + totalPages + ' pages added' : ''}
+          </p>
         </div>
         <div className="button-row button-row--tight abm__actions">
-          {draft && pages.length > 0 && (
-            <Button loading={downloading} onClick={() => void downloadDraft()}>
-              Download draft (Excel)
-            </Button>
-          )}
-          {!draft && pages.length > 0 && <AbmExport project={project.data} />}
+          <Button variant={view === 'entries' ? 'secondary' : 'primary'} loading={download.isPending} onClick={() => download.mutate()}>
+            Download ABM
+          </Button>
+          {pages.length > 0 && <AbmExport project={project.data} />}
           {canEdit && pages.length > 0 && (
             <Button
               variant="primary"
@@ -243,34 +232,24 @@ export function AbmPage() {
             Finalised and read-only. Reopen the project from its page to make changes.
           </p>
         )}
-        <div className="abm__mode">
-          <label className="abm-switch">
-            <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
-            <span className="abm-switch__track" aria-hidden="true" />
-            <span>Show every processed page (draft, before review)</span>
-          </label>
-          {draft && (
-            <p className="abm__mode-hint" role="status">
-              Draft ABM: every page that has been run, reviewed or not. It is not a final figure; finalising uses the pages
-              added to the project.
-            </p>
-          )}
-        </div>
-        <SummaryStats summary={summary.data} totals={totals.data} draft={draft} />
+        {view === 'entries' && <SummaryStats summary={summary.data} totals={totals.data} />}
       </div>
 
       {pages.length === 0 ? (
         <NoPagesYet projectId={projectId} summary={summary.data} />
       ) : (
         <div className="abm__body">
-          <section className="abm__list" aria-label={view === 'totals' ? 'Totals' : 'Entries'}>
+          <section className="abm__list" aria-label={view === 'entries' ? 'Entries' : view === 'summary' ? 'Summary' : 'Totals'}>
             <div className="abm__toolbar">
               <div className="family-tabs abm__views" role="group" aria-label="Show">
+                <button type="button" aria-pressed={view === 'summary'} onClick={() => setView('summary')}>
+                  Summary
+                </button>
                 <button type="button" aria-pressed={view === 'entries'} onClick={() => setView('entries')}>
                   Entries
                 </button>
                 <button type="button" aria-pressed={view === 'totals'} onClick={() => setView('totals')}>
-                  Totals by section
+                  Tonnage
                 </button>
                 {(beamMarks.data?.length ?? 0) > 0 && (
                   <button type="button" aria-pressed={view === 'marks'} onClick={() => setView('marks')}>
@@ -286,6 +265,14 @@ export function AbmPage() {
             </div>
             {view === 'marks' && beamMarks.data ? (
               <BeamMarks projectId={projectId} marks={beamMarks.data} canEdit={canEdit} />
+            ) : view === 'summary' ? (
+              totals.data ? (
+                <AbmSummaryTable totals={totals.data} />
+              ) : totals.error ? (
+                <ErrorState title="Could not load the ABM" error={totals.error} onRetry={() => void totals.refetch()} />
+              ) : (
+                <LoadingState label="Calculating the ABM…" />
+              )
             ) : view === 'totals' ? (
               totals.data ? (
                 <AbmTotalsView totals={totals.data} onShow={showEntries} />
@@ -343,6 +330,7 @@ export function AbmPage() {
             )}
           </section>
 
+          {view === 'entries' && (
           <aside className="abm__side" aria-label="Selected entry and drawing">
             {(adding || selected) && (
               <div className="abm__detail">
@@ -415,19 +403,14 @@ export function AbmPage() {
               )}
             </div>
           </aside>
+          )}
         </div>
       )}
     </div>
   )
 }
 
-/** Reviewed + awaiting review: in a draft nearly nothing is reviewed yet, so this is its total. */
-function draftWeight(totals: AbmTotals): Amounts {
-  const add = (k: keyof Amounts) => String(Number(totals.reviewed.weight[k]) + Number(totals.incomplete.weight[k]))
-  return { lb: add('lb'), kg: add('kg'), short_tons: add('short_tons'), tonnes: add('tonnes') }
-}
-
-function SummaryStats({ summary, totals, draft = false }: { summary: AbmSummary; totals?: AbmTotals; draft?: boolean }) {
+function SummaryStats({ summary, totals }: { summary: AbmSummary; totals?: AbmTotals }) {
   const counts: [string, number][] = [
     ['Entries', summary.entries],
     ['Quantity', summary.quantity],
@@ -440,7 +423,7 @@ function SummaryStats({ summary, totals, draft = false }: { summary: AbmSummary;
     ['Manual', summary.manual],
     ['Removed', summary.rejected],
   ]
-  const weight = totals ? (draft ? draftWeight(totals) : totals.reviewed.weight) : null
+  const weight = totals ? totals.reviewed.weight : null
   const accepted = summary.entries ? Math.round((summary.accepted / summary.entries) * 100) : 0
   const pages = `${summary.pages.length} ${summary.pages.length === 1 ? 'page' : 'pages'}`
   return (
@@ -448,14 +431,10 @@ function SummaryStats({ summary, totals, draft = false }: { summary: AbmSummary;
       <dl className="abm-stats" aria-label="ABM summary">
         {weight && totals && (
           <div className="abm-stats__tonnage" title={formatTonnes(weight)}>
-            <dt>{draft ? 'Draft tonnage' : 'Reviewed tonnage'}</dt>
+            <dt>Reviewed tonnage</dt>
             <dd>
               {formatTons(weight)}
-              {draft ? (
-                <span className="abm-stats__flag"> · not reviewed</span>
-              ) : (
-                !totals.complete && <span className="abm-stats__flag"> · not complete</span>
-              )}
+              {!totals.complete && <span className="abm-stats__flag"> · not complete</span>}
             </dd>
           </div>
         )}

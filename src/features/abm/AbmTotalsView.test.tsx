@@ -12,7 +12,7 @@ const totals = {
   units: { length: '', weight: '', tonnage: '', unit_weight: '' },
   section_dataset: 'AISC Shapes Database v16.0',
   reviewed: { entries: 1, quantity: 1, weight: { lb: '520.0', kg: '235.9', short_tons: '0.260', tonnes: '0.236' } },
-  incomplete: { entries: 0, quantity: 0, weight: zero, reasons: { awaiting_review: 0 } },
+  incomplete: { entries: 0, quantity: 0, weight: zero, reasons: { needs_look: 0 } },
   not_weighed: { entries: 0, quantity: 0, reasons: { no_length: count, not_in_section_data: count, unsupported: count } },
   not_in_tonnage: { entries: 2, quantity: 2, length_mm: '25603.2', families: ['K', 'KCS', 'LH', 'DLH', 'JG'] },
   estimate_all_weighed: { lb: '520.0', kg: '235.9', short_tons: '0.260', tonnes: '0.236' },

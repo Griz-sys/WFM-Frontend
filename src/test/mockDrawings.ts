@@ -669,7 +669,7 @@ function summaryFor(projectId: string) {
     const dataset = mockProjects.sectionDataset
     const pages = sets.filter((x) => x.set.project === projectId).flatMap((x) => x.pages.map((p) => ({ p, x })))
     const count = (status: string) => pages.filter(({ p }) => p.status === status).length
-    const reasonOf = (status: string) => ({ failed: 'failed', processed: 'not_reviewed', reviewed: 'not_added' })[status]
+    const reasonOf = (status: string) => ({ failed: 'failed', processed: 'not_added', reviewed: 'not_added' })[status]
     const attention = pages
       .filter(({ p }) => reasonOf(p.status))
       .map(({ p, x }) => ({
@@ -678,7 +678,7 @@ function summaryFor(projectId: string) {
         drawing_set: { id: x.set.id, original_filename: x.set.original_filename },
         status: p.status,
         reason: reasonOf(p.status)!,
-        message: p.status === 'failed' ? p.error_message || 'Processing failed.' : p.status === 'processed' ? 'Processed; its members are not reviewed yet.' : 'Reviewed but not added to the project.',
+        message: p.status === 'failed' ? p.error_message || 'Processing failed.' : 'Run, but not added to the ABM yet.',
       }))
     const entries = abmMembers(projectId, false)
     const lb = (list: AbmMock[]) => list.reduce((n, e) => n + (e.weight ? Number(e.weight.lb) : 0), 0)
@@ -687,7 +687,7 @@ function summaryFor(projectId: string) {
     const exceptions: { code: string; count: number; message: string }[] = []
     if (!dataset) exceptions.push({ code: 'no_section_data', count: 1, message: 'No approved section data, so nothing can be weighed.' })
     const add = (code: string, list: AbmMock[], text: string) => list.length && exceptions.push({ code, count: list.length, message: `${list.length} ${text}` })
-    add('entries_awaiting_review', awaiting, 'entries are awaiting review.')
+    add('entries_needs_look', awaiting, 'entries need a look.')
     add('entries_no_length', entries.filter((e) => !e.weight && e.section), 'entries have no length.')
     add('entries_not_in_section_data', entries.filter((e) => !e.weight && !e.section && e.match_status !== 'unsupported'), 'entries are not in the section data (check the section).')
     add('entries_unsupported', entries.filter((e) => e.match_status === 'unsupported'), 'entries are of an unsupported section type and are not weighed.')
@@ -699,7 +699,7 @@ function summaryFor(projectId: string) {
       drawing_sets: sets.filter((x) => x.set.project === projectId).length,
       pages_requiring_attention: {
         count: attention.length,
-        by_reason: { failed: count('failed'), needs_review: 0, not_reviewed: count('processed'), not_added: count('reviewed') },
+        by_reason: { failed: count('failed'), needs_review: 0, not_added: count('processed') + count('reviewed') },
         pages: attention,
       },
       exceptions,
@@ -2563,6 +2563,11 @@ export const drawingHandlers = [
     if (row) row.sections = [body.designation.toUpperCase()]
     return HttpResponse.json({ mark: body.mark, updated: row?.beams ?? 0, locked: 0 })
   }),
+  // The ABM of the pages added (409 when none is), not a draft.
+  http.get('*/api/v1/projects/:id/abm/export/', ({ params }) => {
+    if (!abmMembers(params.id as string, false).length) return err(409, 'abm_empty', 'No page has been added to the ABM yet.')
+    return new HttpResponse(new Uint8Array([80, 75, 3, 4]).buffer, { headers: { 'Content-Type': 'application/octet-stream' } })
+  }),
   http.get('*/api/v1/projects/:id/abm/totals/', ({ params, request }) => {
     const entries = abmMembers(params.id as string, false, new URL(request.url).searchParams.get('draft') === 'true')
     const lb = (list: AbmMock[]) => list.reduce((n, e) => n + (e.weight ? Number(e.weight.lb) : 0), 0)
@@ -2577,7 +2582,7 @@ export const drawingHandlers = [
       units: { length: 'feet-inches', weight: 'lb and kg', tonnage: 'US tons (2,000 lb) and metric tonnes (1,000 kg)', unit_weight: 'lb/ft and kg/m' },
       section_dataset: 'AISC Shapes Database v16.0',
       reviewed: { ...count(reviewed), weight: amounts(lb(reviewed)) },
-      incomplete: { ...count(incomplete), weight: amounts(lb(incomplete)), reasons: { awaiting_review: incomplete.length } },
+      incomplete: { ...count(incomplete), weight: amounts(lb(incomplete)), reasons: { needs_look: incomplete.length } },
       not_weighed: {
         ...count([...unsupported, ...noSection, ...noLength]),
         reasons: { no_length: count(noLength), not_in_section_data: count(noSection), unsupported: count(unsupported) },
@@ -2587,6 +2592,28 @@ export const drawingHandlers = [
       connection_material: { lines: connectionLines.length, weight: amounts(connectionLb()), unweighed: connectionLines.filter((l) => !l.weight).length },
       estimate_with_connections: amounts(lb(reviewed) + lb(incomplete) + connectionLb()),
       complete: incomplete.length + unsupported.length + noSection.length + noLength.length === 0,
+      needs_look: count(entries.filter((e) => e.review_status !== 'accepted')),
+      groups_by_type: designations.flatMap((d) =>
+        (['beam', 'column'] as const).flatMap((type) => {
+          const list = entries.filter((e) => e.designation === d && (e.profile === 'HSS' ? 'column' : 'beam') === type)
+          if (!list.length) return []
+          const measured = list.filter((e) => e.length_mm != null)
+          const weighed = list.filter((e) => e.weight)
+          return [
+            {
+              profile: list[0]!.profile,
+              designation: d,
+              type,
+              entries: list.length,
+              quantity: list.reduce((n, e) => n + e.quantity, 0),
+              total_length_mm: measured.length ? measured.reduce((n, e) => n + Number(e.length_mm) * e.quantity, 0).toFixed(1) : null,
+              unit_weight_lb_per_ft: list[0]!.section?.weight_lb_per_ft ?? null,
+              unit_weight_kg_per_m: list[0]!.section?.weight_kg_per_m ?? null,
+              weight: weighed.length ? amounts(lb(weighed)) : null,
+            },
+          ]
+        }),
+      ),
       groups: designations.map((d) => {
         const list = entries.filter((e) => e.designation === d)
         const r = list.filter((e) => reviewed.includes(e))

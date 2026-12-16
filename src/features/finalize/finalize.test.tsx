@@ -91,12 +91,11 @@ describe('Finalising a project', () => {
     expect(await screen.findByText('Finalised as version 1')).toBeInTheDocument()
   })
 
-  it('does not offer finalising with nothing in the ABM; the next step says what to do', async () => {
+  it('does not offer finalising with nothing in the ABM', async () => {
     const p = await project({ add: false })
     renderApp(`/projects/${p.id}`)
     const card = await screen.findByRole('region', { name: 'Project review' })
-    const next = await within(card).findByRole('group', { name: 'Next step' })
-    expect(within(next).getByText('Review 1 processed page')).toBeInTheDocument()
+    await within(card).findByText('In progress')
     expect(within(card).queryByRole('button', { name: 'Finalise…' })).not.toBeInTheDocument()
   })
 
