@@ -516,11 +516,12 @@ export function PageViewerPage() {
       if (!detail) return
       // a drawn copy of a label the person placed elsewhere is that copy, not their record
       const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
+      const at: [number, number] = record ? [record.x, record.y] : point
       setGridDialog({
-        point: record ? [record.x, record.y] : point,
+        point: at,
         editing: label,
         line: [line.x1, line.y1, line.x2, line.y2],
-        form: initialForm(detail, detailRun?.grids ?? [], label),
+        form: initialForm(detail, detailRun?.grids ?? [], label, at),
       })
     },
     [detail, detailRun],

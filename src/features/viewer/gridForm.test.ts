@@ -126,8 +126,62 @@ describe('a new grid opens with the closest grid of its group as reference', () 
     expect(referencesFor([v1, v2, h1], BLANK_GRID_FORM, 'V1', 0).map((g) => g.label)).toEqual(['V2'])
   })
 
-  it('never prefills a grid being edited', () => {
-    expect(initialForm(page(0), [v1, v2], 'V1', [310, 500])).toMatchObject({ label: 'V1', reference: '', distance: '' })
+  it('opens an edited grid measured from the nearest other grid, never from itself', () => {
+    // V1 sits at x = 100 and V2 at x = 400: 300 pt is 400" = 33'-4", on V2's left
+    expect(initialForm(page(0), [v1, v2], 'V1', [100, 500])).toMatchObject({
+      label: 'V1',
+      orientation: 'vertical',
+      reference: 'V2',
+      distance: `33' 4"`,
+      direction: '-',
+    })
+  })
+
+  it('opens an edited grid with no point as it is', () => {
+    expect(initialForm(page(0), [v1, v2], 'V1')).toMatchObject({ label: 'V1', reference: '', distance: '' })
+  })
+
+  describe('a grid saved with a reference keeps it', () => {
+    const record = (reference: string) => ({
+      grids: [
+        {
+          label: 'V1',
+          orientation: 'vertical',
+          x: 100,
+          y: 500,
+          slope: null,
+          real_angle: null,
+          reference,
+          distance_text: reference ? `-10' 0"` : '',
+          distance_in: reference ? -120 : null,
+          base: false,
+          replaces: null,
+        },
+      ],
+    })
+
+    it('shows the stored distance and side, not a new measurement', () => {
+      expect(initialForm(page(0, record('V2')), [v1, v2], 'V1', [100, 500])).toMatchObject({ reference: 'V2', distance: `10' 0"`, direction: '-' })
+    })
+
+    it('measures a saved grid that has no reference', () => {
+      expect(initialForm(page(0, record('')), [v1, v2], 'V1', [100, 500])).toMatchObject({ reference: 'V2', distance: `33' 4"`, direction: '-' })
+    })
+  })
+
+  it('keeps the reference a drawn grid was given on another page', () => {
+    const carried = { ...v1, from_page: 3, reference: 'V2', distance_text: `-10' 0"` } as GridLine
+    expect(initialForm(page(0), [carried, v2], 'V1', [100, 500])).toMatchObject({ reference: 'V2', distance: `10' 0"` })
+  })
+
+  it('opens an edited diagonal in its slope group, measured from the nearest grid of it', () => {
+    const d1 = grid('D1', 0, 0, 1000, 1000, 'diagonal')
+    const d2 = grid('D2', 0, 500, 1000, 1500, 'diagonal')
+    const steep = grid('S1', 0, 1000, 1000, 0, 'diagonal')
+    const form = initialForm(page(0), [d1, d2, steep], 'D1', [500, 500])
+    // D1 lies on the lower side of D2: not S1, which is another slope
+    expect(form).toMatchObject({ orientation: 'diagonal', group: '1', reference: 'D2', direction: '+' })
+    expect(form.distance).not.toBe('')
   })
 })
 
