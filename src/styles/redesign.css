@@ -1,0 +1,137 @@
+/* The 11 Dec 2026 redesign: icon buttons, pills, cards, the review strip and the drawing page.
+   Loaded after neumorphism.css and built on its tokens, so the dark theme comes with it. */
+
+:root {
+  /* States a page or project can be in: always shown with text or an icon as well */
+  --state-clear: #2e9d5b;
+  --state-look: #c2410c;
+  --state-look-soft: #e08a1e;
+  --state-running: var(--color-primary);
+  --state-failed: #c62828;
+  --state-none: #b4bcc9;
+  --color-manual: #6d28d9;
+  --color-manual-bg: #e6dcfb;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --state-clear: #4cc183;
+    --state-look: #fb923c;
+    --state-look-soft: #f0a24a;
+    --state-failed: #f08a8a;
+    --state-none: #5b6573;
+    --color-manual: #c4a8ff;
+    --color-manual-bg: #2f2547;
+  }
+}
+
+/* ---- Icon buttons, with their name as a tip ---- */
+.ibtn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-bg);
+  box-shadow: var(--neu-raised-xs);
+  cursor: pointer;
+  color: var(--color-text);
+  flex: none;
+  text-decoration: none;
+  padding: 0;
+}
+.ibtn:hover:not(:disabled) { box-shadow: var(--neu-raised-sm); color: var(--color-primary); }
+.ibtn:active:not(:disabled), .ibtn.is-on { box-shadow: var(--neu-inset-sm); color: var(--color-primary); }
+.ibtn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ibtn:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.ibtn--primary { background: var(--gradient-primary); color: var(--color-on-primary); }
+.ibtn--primary:hover:not(:disabled) { color: var(--color-on-primary); }
+.ibtn--danger:hover:not(:disabled) { color: var(--color-error); }
+.ibtn--sm { width: 32px; height: 32px; border-radius: 8px; }
+.ibtn--flat { box-shadow: none; background: transparent; }
+.ibtn--flat:hover:not(:disabled) { box-shadow: none; background: var(--color-surface-raised); }
+.ibtn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #1c2330;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s 0.25s;
+  z-index: 60;
+}
+.ibtn[data-tip]:hover::after, .ibtn[data-tip]:focus-visible::after { opacity: 1; }
+.ibtn[data-tip-pos='left']::after { left: auto; right: 0; transform: none; }
+.ibtn[data-tip-pos='right']::after { left: 0; transform: none; }
+.ibtn[data-tip-pos='up']::after { top: auto; bottom: calc(100% + 8px); }
+.toolgroup { display: inline-flex; gap: 6px; padding: 5px; border-radius: 14px; box-shadow: var(--neu-inset-sm); }
+.toolgroup .ibtn { box-shadow: none; background: transparent; width: 36px; height: 36px; }
+.toolgroup .ibtn:hover:not(:disabled) { background: var(--color-surface-raised); box-shadow: var(--neu-raised-xs); }
+.toolgroup .ibtn.is-on { background: var(--color-surface-raised); box-shadow: var(--neu-raised-xs); color: var(--color-primary); }
+.rd-sep { width: 1px; align-self: stretch; background: var(--color-border); margin: 4px 2px; }
+
+/* ---- Pills: a row of exclusive choices with counts ---- */
+.pills { display: inline-flex; flex-wrap: wrap; padding: 4px; border-radius: 999px; box-shadow: var(--neu-inset-sm); gap: 2px; }
+.pills button {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+}
+.pills button[aria-pressed='true'] { background: var(--color-surface-raised); box-shadow: var(--neu-raised-xs); color: var(--color-primary); }
+.pills button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 1px; }
+.pills .n { font-weight: 500; opacity: 0.75; }
+.search-field { position: relative; display: block; }
+.search-field .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
+.search-field input { padding-left: 34px; width: 100%; }
+
+/* ---- Avatars and state bars ---- */
+.avatar-dot { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; color: #fff; font-size: 0.66rem; font-weight: 700; flex: none; }
+.state-bar { height: 6px; border-radius: 999px; box-shadow: var(--neu-inset-sm); overflow: hidden; display: flex; }
+.state-bar--lg { height: 8px; }
+.state-bar i { display: block; height: 100%; }
+.state-bar [data-state='clear'] { background: var(--state-clear); }
+.state-bar [data-state='look'] { background: var(--state-look-soft); }
+.state-bar [data-state='running'] { background: var(--state-running); }
+.state-bar [data-state='failed'] { background: var(--state-failed); }
+.state-bar [data-state='none'] { background: var(--state-none); }
+.state-key { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.72rem; color: var(--color-text-muted); font-weight: 500; }
+.state-key span { display: inline-flex; align-items: center; gap: 5px; }
+.state-key i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.state-key [data-state='clear'] { background: var(--state-clear); }
+.state-key [data-state='look'] { background: var(--state-look-soft); }
+.state-key [data-state='running'] { background: var(--state-running); }
+.state-key [data-state='failed'] { background: var(--state-failed); }
+.state-key [data-state='none'] { background: var(--state-none); }
+
+/* ---- Pins on a thumbnail: members to look at, extracting ---- */
+.pin { position: absolute; bottom: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; border: 0; font-family: inherit; }
+.pin--look { left: 8px; background: var(--state-look); color: #fff; }
+.pin--run { right: 8px; background: var(--color-primary); color: var(--color-on-primary); font-weight: 600; }
+button.pin { cursor: pointer; }
+.spin { width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: rd-spin 0.9s linear infinite; }
+@keyframes rd-spin { to { transform: rotate(360deg); } }
+
+/* ---- Dropping files anywhere on the page ---- */
+.drop-overlay { position: fixed; inset: 16px; border: 3px dashed var(--color-primary); border-radius: 24px; background: color-mix(in srgb, var(--color-primary-soft) 88%, transparent); display: grid; place-items: center; z-index: 90; font-size: 1.2rem; font-weight: 700; color: var(--color-primary); text-align: center; pointer-events: none; }
+.drop-overlay .icon { display: block; margin: 0 auto 8px; }
+
