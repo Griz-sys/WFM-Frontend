@@ -651,7 +651,7 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
     // the export is asked again: grid 2 joins grid 1, and the drawing prints 19'-0" between them
     const all = await within(panel).findByRole('table', { name: 'All spacings' })
-    expect(within(all).getByText(/^Differs: printed 19'-0"/)).toBeInTheDocument()
+    expect(within(all).getByText(/^Differs: 19'-0"/)).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: 'Add grids' })).toBeInTheDocument()
     await userEvent.click(within(panel).getByRole('button', { name: 'X grids' }))
     expect(within(panel).getByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
