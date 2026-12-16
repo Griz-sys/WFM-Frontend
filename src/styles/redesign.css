@@ -135,3 +135,21 @@ button.pin { cursor: pointer; }
 .drop-overlay { position: fixed; inset: 16px; border: 3px dashed var(--color-primary); border-radius: 24px; background: color-mix(in srgb, var(--color-primary-soft) 88%, transparent); display: grid; place-items: center; z-index: 90; font-size: 1.2rem; font-weight: 700; color: var(--color-primary); text-align: center; pointer-events: none; }
 .drop-overlay .icon { display: block; margin: 0 auto 8px; }
 
+/* ---- Add to ABM / Push to Tekla dialog ---- */
+.scope { display: flex; flex-direction: column; gap: 16px; }
+.scope__group { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.scope__group--row { grid-template-columns: repeat(3, 1fr); }
+.scope__group legend { font-size: 0.74rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0 6px; grid-column: 1 / -1; }
+.scope__choice { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: var(--radius); box-shadow: var(--neu-raised-xs); cursor: pointer; font-weight: 500; }
+.scope__choice:has(input:checked) { box-shadow: var(--neu-inset-sm); color: var(--color-primary); }
+.scope__choice:has(input:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.scope__note { display: flex; gap: 10px; padding: 11px 14px; border-radius: var(--radius); background: var(--color-primary-soft); color: var(--color-text); font-size: 0.86rem; margin: 0; }
+.scope__left-title { font-weight: 600; margin: 0 0 6px; }
+.scope__left { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+@media (max-width: 520px) { .scope__group--row { grid-template-columns: 1fr; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+  .ibtn[data-tip]::after { transition: none; }
+}
+

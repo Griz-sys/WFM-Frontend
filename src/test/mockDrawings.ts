@@ -180,6 +180,37 @@ function addToAbm(page: Mutable<DrawingPage>, kinds: string[]): boolean {
   return true
 }
 
+/** The project's GET and, with `chosen`, the POST of tekla/: those pages only, plus the ones left out. */
+function teklaFor(projectId: string, chosen: string[] | null) {
+  const all = sets.filter((s) => s.set.project === projectId).flatMap((s) => s.pages)
+  const picked = chosen ? all.filter((p) => chosen.includes(p.id)) : all
+  const sent = picked.filter((p) => p.current_run && !notAddedReason(p))
+  return {
+    pages: sent.map((p) => p.id),
+    not_sent: chosen ? picked.filter((p) => !sent.includes(p)).map((p) => ({ id: p.id, reason: notAddedReason(p) === 'hidden' ? 'not_run' : (notAddedReason(p) ?? 'not_run') })) : [],
+    file_stem: 'Warehouse',
+    beams_csv: '',
+    columns_csv: '',
+    grids_csv: '',
+    payload: { grids: {}, beams: [{ profile: 'W12X26' }], columns: [{ profile: 'W10X33' }] },
+    classes: {},
+    counts: { beams: sent.length, columns: sent.length, grids: 0, skipped: 0 },
+    skipped: [],
+    elevation_assumed: false,
+    reference_assumed: false,
+    grid_spacing: { from_table: [], order_differs: [] },
+  }
+}
+
+/** Why a chosen page can't go to the ABM or Tekla now (the server's reason codes), or null. */
+function notAddedReason(page: DrawingPage): string | null {
+  if (page.hidden) return 'hidden'
+  if (page.latest_job && ['queued', 'processing'].includes(page.latest_job.status)) return 'running'
+  if (page.status === 'failed') return 'failed'
+  if (!['processed', 'reviewed', 'added'].includes(page.status)) return 'not_run'
+  return null
+}
+
 function pageById(id: string) {
   return sets.flatMap((s) => s.pages).find((p) => p.id === id) as Mutable<DrawingPage> | undefined
 }
@@ -1936,26 +1967,21 @@ export const drawingHandlers = [
     return HttpResponse.json(page)
   }),
   http.post('*/api/v1/projects/:id/add-to-abm/', async ({ params, request }) => {
-    const { kinds = ['beams', 'columns'] } = ((await request.json().catch(() => ({}))) ?? {}) as { kinds?: string[] }
-    const pages = sets.filter((s) => s.set.project === params.id).flatMap((s) => s.pages) as Mutable<DrawingPage>[]
-    return HttpResponse.json({ added: pages.filter((p) => addToAbm(p, kinds)).length, skipped: 0 })
+    const { kinds = ['beams', 'columns'], pages: chosen } = ((await request.json().catch(() => ({}))) ?? {}) as { kinds?: string[]; pages?: string[] }
+    const all = sets.filter((s) => s.set.project === params.id).flatMap((s) => s.pages) as Mutable<DrawingPage>[]
+    if (chosen?.some((id) => !all.some((p) => p.id === id))) return err(400, 'validation_error', 'Some pages are not in this project.', { pages: ['Not in this project.'] })
+    const result = { added: 0, skipped: 0, not_added: [] as { id: string; reason: string }[] }
+    for (const page of chosen ? all.filter((p) => chosen.includes(p.id)) : all.filter((p) => ['processed', 'reviewed', 'added'].includes(p.status))) {
+      const reason = notAddedReason(page)
+      if (reason) result.not_added.push({ id: page.id, reason })
+      else if (addToAbm(page, kinds)) result.added += 1
+    }
+    return HttpResponse.json(result)
   }),
-  http.get('*/api/v1/projects/:id/tekla/', ({ params }) => {
-    const pages = sets.filter((s) => s.set.project === params.id).flatMap((s) => s.pages).filter((p) => p.current_run)
-    return HttpResponse.json({
-      pages: pages.map((p) => p.id),
-      file_stem: 'Warehouse',
-      beams_csv: '',
-      columns_csv: '',
-      grids_csv: '',
-      payload: { grids: {}, beams: [{ profile: 'W12X26' }], columns: [{ profile: 'W10X33' }] },
-      classes: {},
-      counts: { beams: pages.length, columns: pages.length, grids: 0, skipped: 0 },
-      skipped: [],
-      elevation_assumed: false,
-      reference_assumed: false,
-      grid_spacing: { from_table: [], order_differs: [] },
-    })
+  http.get('*/api/v1/projects/:id/tekla/', ({ params }) => HttpResponse.json(teklaFor(params.id as string, null))),
+  http.post('*/api/v1/projects/:id/tekla/', async ({ params, request }) => {
+    const { pages } = (await request.json()) as { pages: string[] }
+    return HttpResponse.json(teklaFor(params.id as string, pages))
   }),
   http.post('*/api/v1/projects/:id/tekla-pushed/', async ({ request }) => {
     const { pages, kinds } = (await request.json()) as { pages: string[]; kinds: string[] }
