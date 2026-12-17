@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { DrawingPage, ExtractedMember, ExtractionIssue, MemberRevision, ReviewStatus, RunChanges } from './types'
+import type { DrawingPage, ExtractedMember, ExtractionIssue, ManualMemberRequest, MemberRevision, ReviewStatus, RunChanges } from './types'
 
 export async function listPageMembers(pageId: string): Promise<ExtractedMember[]> {
   const { data } = await apiClient.get<ExtractedMember[]>(`/api/v1/drawing-pages/${pageId}/members/`)
@@ -29,6 +29,9 @@ export interface MemberChanges {
   camber?: string
   /** The member's line moved on the drawing, [[x, y], [x, y]] in PDF points: the length follows. */
   geometry?: number[][]
+  /** A manual member only: the box round its printed label, [left, bottom, right, top] in PDF
+   *  points. Null takes the box away. */
+  label_bbox?: number[] | null
 }
 
 export async function editMember(id: string, version: number, changes: MemberChanges, reason = '') {
@@ -69,10 +72,7 @@ export async function memberHistory(id: string): Promise<MemberRevision[]> {
   return data
 }
 
-export async function addManualMember(
-  pageId: string,
-  input: MemberChanges & { location?: [number, number] | null; reason?: string },
-) {
+export async function addManualMember(pageId: string, input: ManualMemberRequest) {
   const { data } = await apiClient.post<ExtractedMember>(`/api/v1/drawing-pages/${pageId}/members/`, input)
   return data
 }

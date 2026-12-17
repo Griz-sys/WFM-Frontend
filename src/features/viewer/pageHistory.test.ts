@@ -93,6 +93,20 @@ describe('planReversal', () => {
     expect(() => undoOf([unnamed], [member({ member_type: 'column' })])).toThrow(/had no size/)
   })
 
+  it('refuses to take a picked line away again: the API has no empty line', () => {
+    const step = memberStep([member({ geometry: [] })], [member({ version: 2 })])!
+    expect(step.label).toBe('W12X26 ends picked')
+    expect(() => planReversal(step, [member({ version: 2 })])).toThrow(CannotReverse)
+    expect(() => planReversal(step, [member({ version: 2 })])).toThrow(/had no line before/)
+  })
+
+  it('puts a label box back as it was, or takes it away', () => {
+    const step = memberStep([member({ label_bbox: null })], [member({ label_bbox: [1, 2, 3, 4], version: 2 })])!
+    expect(step.label).toBe('W12X26 label boxed')
+    const [group] = planReversal(step, [member({ label_bbox: [1, 2, 3, 4], version: 2 })]).groups
+    expect(group).toMatchObject({ changes: { label_bbox: null }, single: true })
+  })
+
   it('says when a column height no longer follows the levels', () => {
     const column = member({ member_type: 'column', warnings: ['length_from_levels'] })
     expect(undoOf([column], [member({ member_type: 'column', length_mm: '4000.0' })]).note).toMatch(/no longer follow/)

@@ -1,23 +1,27 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { downloadDraftAbm, getAbmSummary, getAbmTotals, listAbm, listBeamMarks } from '../../api/abm'
 import { getPage } from '../../api/drawings'
 import { toApiError } from '../../api/errors'
-import { getMember } from '../../api/members'
+import { editMember, getMember, type MemberChanges } from '../../api/members'
 import { getProject } from '../../api/projects'
 import type { AbmEntry, AbmSummary, AbmTotals, ExtractedMember, PageBatch } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { Button } from '../../components/ui/Button'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
+import { notify } from '../../components/feedback/toastStore'
 import { AbmExport } from '../finalize/AbmExport'
 import { batchesQuery } from '../drawings/queries'
 import { projectCan } from '../projects/useProjectPermissions'
-import { AddMemberForm } from '../review/AddMemberForm'
+import { AddMemberForm, type PickKind } from '../review/AddMemberForm'
 import { ConnectionJump, ConnectionPanel } from '../connections/ConnectionPanel'
 import { MemberEditor } from '../review/MemberEditor'
-import type { FocusRequest } from '../viewer/DrawingStage'
+import { ENDS_PICKED, LABEL_BOXED, type MemberPick, pickedEnds } from '../review/memberPick'
+import { MEMBER_CHANGE } from '../review/useMemberCache'
+import type { Point } from '../viewer/snapEnd'
+import type { Box, FocusRequest } from '../viewer/DrawingStage'
 import { AbmTable } from './AbmTable'
 import { AbmTotalsView } from './AbmTotalsView'
 import { BeamMarks } from './BeamMarks'
@@ -56,8 +60,18 @@ export function AbmPage() {
   const [downloading, setDownloading] = useState(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(() => (selectedId ? { memberId: selectedId, nonce: 1 } : null))
-  const [adding, setAdding] = useState<{ pageId: string; location: [number, number] | null } | null>(null)
+  const [adding, setAdding] = useState<{ pageId: string; kind: PickKind; location: [number, number] | null; line: [Point, Point] | null; box: Box | null } | null>(null)
   const [placing, setPlacing] = useState(false)
+  // Two ends or a label box being picked: for the add form, or for the entry open in the editor.
+  const [memberPick, setMemberPick] = useState<MemberPick | null>(null)
+  const labelPick = memberPick?.what === 'label'
+  // Goes up when ends are set from the drawing, so the edit form is remade with the new length
+  const [formNonce, setFormNonce] = useState(0)
+  // Another entry ends the picking.
+  if (memberPick && !(memberPick.target === 'add' ? adding : !adding && memberPick.target === selectedId)) {
+    setMemberPick(null)
+    setPlacing(false)
+  }
   const navigate = useNavigate()
   // Opened from another screen of the app: Back returns there; opened directly, to the project.
   const cameFromApp = useLocation().key !== 'default'
@@ -170,11 +184,36 @@ export function AbmPage() {
       }),
     [setParams],
   )
-  const cancelPlace = useCallback(() => setPlacing(false), [])
+  const cancelPlace = useCallback(() => {
+    setPlacing(false)
+    setMemberPick(null)
+  }, [])
+  /** Waits for a column's point, a member's two ends or the box round its label. */
+  const startPick = useCallback((what: PickKind | 'label', target: string) => {
+    setPlacing(true)
+    setMemberPick(what === 'point' ? null : { what, target })
+  }, [])
   const place = useCallback((location: [number, number]) => {
+    if (labelPick) return // a label is boxed by dragging: a click picks nothing
     setPlacing(false)
     setAdding((a) => (a ? { ...a, location } : a))
-  }, [])
+  }, [labelPick])
+  // Ends picked, or one dragged, on the drawing.
+  const setEnds = useMutation({
+    mutationKey: MEMBER_CHANGE,
+    mutationFn: ({ member, changes, reason }: { member: ExtractedMember; changes: MemberChanges; reason: string }) =>
+      editMember(member.id, member.version, changes, reason),
+    onSuccess: async (saved, { reason }) => {
+      changed(saved)
+      await queryClient.invalidateQueries({ queryKey: ['abm', projectId] }) // the form is remade from the new entry
+      setFormNonce((n) => n + 1)
+      if (reason === LABEL_BOXED) return void notify.success('Label boxed')
+      notify.success(reason === ENDS_PICKED ? 'Ends set' : 'End moved', saved.length_display ? `Length now ${saved.length_display}` : undefined)
+      // An entry with no label box has no outline on the drawing: ask for it next.
+      if (reason === ENDS_PICKED && !saved.label_bbox) startPick('label', saved.id)
+    },
+    onError: refetchAll,
+  })
 
   if (project.error || summary.error) {
     const error = project.error ?? summary.error
@@ -228,7 +267,8 @@ export function AbmPage() {
               disabled={Boolean(adding)}
               onClick={() => {
                 select(null)
-                setAdding({ pageId: drawingPageId ?? pages[0]!.id, location: null })
+                cancelPlace()
+                setAdding({ pageId: drawingPageId ?? pages[0]!.id, kind: 'line', location: null, line: null, box: null })
               }}
             >
               + Add entry
@@ -351,23 +391,32 @@ export function AbmPage() {
                     <SelectField
                       label="Add to page"
                       value={adding.pageId}
-                      onChange={(e) => setAdding({ pageId: e.target.value, location: null })}
+                      onChange={(e) => {
+                        cancelPlace()
+                        setAdding({ pageId: e.target.value, kind: 'line', location: null, line: null, box: null })
+                      }}
                       options={pages.map((p) => ({ value: p.id, label: `Page ${p.page_number} · ${p.drawing_set.original_filename}` }))}
                     />
                     <AddMemberForm
                       key={adding.pageId}
                       pageId={adding.pageId}
                       location={adding.location}
-                      onPickLocation={() => setPlacing(true)}
+                      line={adding.line}
+                      box={adding.box}
+                      onPick={(what) => startPick(what, 'add')}
+                      onKind={(kind) => {
+                        setAdding((a) => a && { ...a, kind })
+                        if (placing) startPick(kind, 'add')
+                      }}
                       onAdded={(member) => {
                         setAdding(null)
-                        setPlacing(false)
+                        cancelPlace()
                         changed(member)
                         select(member.id, true)
                       }}
                       onCancel={() => {
                         setAdding(null)
-                        setPlacing(false)
+                        cancelPlace()
                       }}
                     />
                   </>
@@ -376,7 +425,7 @@ export function AbmPage() {
                     <>
                       {inList && <ConnectionJump projectId={projectId} member={selected} />}
                       <MemberEditor
-                        key={selected.id}
+                        key={`${selected.id}:${formNonce}`}
                         member={selected}
                         index={rowNumber ?? 0}
                         subtitle={rowNumber ? `entry ${rowNumber}` : inList ? undefined : 'not in the current list'}
@@ -385,6 +434,8 @@ export function AbmPage() {
                         onSaved={changed}
                         onStale={refetchAll}
                         onClose={() => select(null)}
+                        onPickEnds={() => startPick('line', selected.id)}
+                        onBoxLabel={() => startPick('label', selected.id)}
                       />
                       {inList && <ConnectionPanel projectId={projectId} member={selected} canEdit={canEdit} />}
                       {!inList && selected.review_status === 'rejected' && (
@@ -410,6 +461,33 @@ export function AbmPage() {
                     placing={placing}
                     onPlace={place}
                     onCancelPlace={cancelPlace}
+                    pickingLine={memberPick?.what === 'line' ? memberPick.target : null}
+                    onPickLine={(line) => {
+                      cancelPlace()
+                      if (memberPick?.target === 'add') {
+                        setAdding((a) => a && { ...a, line })
+                        if (!adding?.box) startPick('label', 'add')
+                        return
+                      }
+                      if (selected && selected.id === memberPick?.target)
+                        setEnds.mutate({ member: selected, changes: pickedEnds(selected, line), reason: ENDS_PICKED })
+                    }}
+                    previewLine={adding?.kind === 'line' && memberPick?.what !== 'line' ? adding.line : null}
+                    boxing={labelPick}
+                    onBox={(box) => {
+                      if (box[2] - box[0] < 1 || box[3] - box[1] < 1) return // a stroke, not a box: drag again
+                      cancelPlace()
+                      if (memberPick?.target === 'add') return setAdding((a) => a && { ...a, box })
+                      if (selected && selected.id === memberPick?.target)
+                        setEnds.mutate({ member: selected, changes: { label_bbox: box }, reason: LABEL_BOXED })
+                    }}
+                    previewBox={adding?.kind === 'line' && !labelPick ? adding.box : null}
+                    placingHint={labelPick ? 'Drag a box round the member’s printed label, or skip it if none is printed' : undefined}
+                    onMoveEnd={
+                      canEdit && !adding && drawingPage.data?.status !== 'reviewed'
+                        ? (member, geometry) => setEnds.mutate({ member, changes: { geometry }, reason: 'End moved on the drawing' })
+                        : undefined
+                    }
                   />
                 </Suspense>
               )}

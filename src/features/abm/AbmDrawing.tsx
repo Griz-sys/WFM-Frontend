@@ -4,8 +4,10 @@ import { Link } from 'react-router'
 
 import { getPage } from '../../api/drawings'
 import { listPageMembers } from '../../api/members'
+import type { ExtractedMember } from '../../api/types'
 import { LoadingState } from '../../components/feedback/States'
-import { DrawingStage, type FocusRequest } from '../viewer/DrawingStage'
+import { type Box, DrawingStage, type FocusRequest } from '../viewer/DrawingStage'
+import type { Point } from '../viewer/snapEnd'
 import { usePagePdf } from '../viewer/usePagePdf'
 
 interface AbmDrawingProps {
@@ -20,6 +22,14 @@ interface AbmDrawingProps {
   placing?: boolean
   onPlace?: (point: [number, number]) => void
   onCancelPlace?: () => void
+  pickingLine?: string | null
+  onPickLine?: (line: [Point, Point]) => void
+  previewLine?: [Point, Point] | null
+  boxing?: boolean
+  onBox?: (box: Box) => void
+  previewBox?: Box | null
+  placingHint?: string
+  onMoveEnd?: (member: ExtractedMember, geometry: number[][]) => void
 }
 
 /** The source drawing of the selected ABM entry, with that page's members outlined. Shares
@@ -61,6 +71,16 @@ export function AbmDrawing(props: AbmDrawingProps) {
       placing={props.placing}
       onPlace={props.onPlace}
       onCancelPlace={props.onCancelPlace}
+      pickingLine={props.pickingLine}
+      onPickLine={props.onPickLine}
+      previewLine={props.previewLine}
+      boxing={props.boxing}
+      onBox={props.onBox}
+      previewBox={props.previewBox}
+      placingHint={props.placingHint}
+      onMoveEnd={props.onMoveEnd}
+      grids={current.current_run?.grids ?? undefined}
+      scaleRatio={current.current_run?.scale_ratio}
       toolbar={
         <>
           <strong className="abm-drawing__title">

@@ -809,6 +809,12 @@ a.button { text-decoration: none; justify-content: center; }
 .member-span circle { fill: #7c3aed; stroke: #fff; stroke-width: 1.5; }
 .member-span .member-span__handle { pointer-events: all; cursor: grab; }
 .member-span__snap { fill: #7c3aed; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+/* A line being picked, and a picked one not saved yet: over the member shapes, never in the way of a click. */
+.line-pick, .line-preview, .box-preview { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 3; }
+.line-pick line, .line-preview line { stroke: #7c3aed; stroke-width: 2.5; stroke-dasharray: 4 4; }
+.box-preview rect { fill: rgb(124 58 237 / 12%); stroke: #7c3aed; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.line-pick circle, .line-preview circle { fill: #7c3aed; stroke: #fff; stroke-width: 1.5; }
+.line-pick text { fill: #7c3aed; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 /* The workspace fills the window exactly: no page scroll, no empty band below it. */
 .app-shell:has(.workspace) { height: 100vh; min-height: 0; overflow: hidden; }
 .app-main:has(.workspace) { flex: 1; min-height: 0; overflow: hidden; }

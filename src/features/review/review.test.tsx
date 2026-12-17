@@ -454,32 +454,170 @@ describe('Undoing manual changes', () => {
 })
 
 describe('Adding a missed member', () => {
-  it('places it on the drawing and adds it to the list', async () => {
-    const { container } = await openProcessedPage()
+  const drawing = () => screen.getByRole('img', { name: /Drawing/ })
+  /** A click on the drawing that snaps to nothing (Alt), at these screen pixels. */
+  const clickAt = (clientX: number, clientY: number) => fireEvent.click(drawing(), { clientX, clientY, altKey: true })
+  /** A box dragged on the drawing with the mouse (and the click the browser sends after it). */
+  function drawBox(from: [number, number], to: [number, number]) {
+    const at = ([clientX, clientY]: [number, number]) => ({ pointerType: 'mouse', button: 0, clientX, clientY })
+    fireEvent.pointerDown(drawing(), at(from))
+    fireEvent.pointerMove(drawing(), at(to))
+    fireEvent.pointerUp(drawing(), at(to))
+    fireEvent.click(drawing(), at(to))
+  }
+  const boxHint = () => screen.queryByText(/Drag a box round the member’s printed label/)
+  const addForm = () => screen.getByRole('region', { name: 'Add a missed member' })
+  const lineNotice = () => within(editor()).queryByText(/No line on the drawing/)
+
+  /** The bodies sent to the API, which the mock backend still answers. */
+  function sent(method: 'post' | 'patch', path: string) {
+    const bodies: Record<string, unknown>[] = []
+    server.use(
+      http[method](path, async ({ request }) => {
+        bodies.push((await request.clone().json()) as Record<string, unknown>)
+      }),
+    )
+    return bodies
+  }
+
+  async function startAdding() {
+    const view = await openProcessedPage()
     await screen.findByRole('table', { name: /Detected members/ })
     await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
-    expect(screen.getByText('Click the drawing where the member is · Esc to cancel')).toBeInTheDocument()
+    return view
+  }
 
-    await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
-    const form = await screen.findByRole('region', { name: 'Add a missed member' })
-    expect(within(form).getByText(/Location picked on the drawing/)).toBeInTheDocument()
-    await userEvent.type(within(form).getByLabelText('Section'), 'w10x12')
-    await userEvent.type(within(form).getByLabelText('Length'), "12'-6\"")
-    await userEvent.click(within(form).getByRole('button', { name: 'Add member' }))
+  it('picks two ends on the drawing and sends the line', async () => {
+    const bodies = sent('post', '*/api/v1/drawing-pages/:id/members/')
+    const { container } = await startAdding()
+    expect(screen.getByText('Click the first end of the member · Esc to cancel')).toBeInTheDocument()
+
+    clickAt(10, 20)
+    expect(screen.getByText(/Click the second end/)).toBeInTheDocument()
+    clickAt(10, 20) // the same point again is no second end
+    expect(screen.getByText(/Click the second end/)).toBeInTheDocument()
+    clickAt(40, 20)
+    expect(within(addForm()).getByText(/Ends picked on the drawing/)).toBeInTheDocument()
+    expect(screen.queryByText(/Click the (first|second) end/)).not.toBeInTheDocument()
+    expect(container.querySelector('.line-preview line')).toBeInTheDocument()
+
+    // Then a box round the printed label, so that the beam's highlight holds it.
+    expect(boxHint()).toBeInTheDocument()
+    clickAt(70, 20) // a plain click draws no box
+    expect(boxHint()).toBeInTheDocument()
+    drawBox([10, 20], [40, 30])
+    expect(boxHint()).not.toBeInTheDocument()
+    expect(within(addForm()).getByText(/Label boxed on the drawing/)).toBeInTheDocument()
+    expect(within(addForm()).getByText(/Ends picked on the drawing/)).toBeInTheDocument()
+    expect(container.querySelector('.box-preview rect')).toBeInTheDocument()
+
+    await userEvent.type(within(addForm()).getByLabelText('Section'), 'w10x12')
+    await userEvent.click(within(addForm()).getByRole('button', { name: 'Add member' }))
 
     const row = (await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })).closest('tr')!
     expect(within(row).getByText('Manual')).toBeInTheDocument()
     expect(within(row).getByText('Accepted')).toBeInTheDocument()
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0]).toMatchObject({ member_type: '', geometry: [[600, 1084], [900, 1084]], label_bbox: [600, 984, 900, 1084] })
+    expect(bodies[0]).not.toHaveProperty('location')
+    // Its label box and the selected member's line are drawn.
     await waitFor(() => expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(4))
+    expect(container.querySelector('.member-span line')).toBeInTheDocument()
+    expect(container.querySelector('.line-preview')).not.toBeInTheDocument()
+    expect(container.querySelector('.box-preview')).not.toBeInTheDocument()
+    expect(lineNotice()).not.toBeInTheDocument()
   })
 
-  it('Esc cancels placing', async () => {
-    await openProcessedPage()
-    await screen.findByRole('table', { name: /Detected members/ })
-    await userEvent.click(screen.getByRole('button', { name: '+ Add member' }))
+  it('places a column at one point', async () => {
+    const bodies = sent('post', '*/api/v1/drawing-pages/:id/members/')
+    await startAdding()
+    await userEvent.selectOptions(within(addForm()).getByLabelText('Type'), 'column')
+    expect(screen.getByText('Click the drawing where the member is · Esc to cancel')).toBeInTheDocument()
+
+    clickAt(10, 20)
+    expect(within(addForm()).getByText(/Location picked on the drawing/)).toBeInTheDocument()
+    await userEvent.type(within(addForm()).getByLabelText('Section'), 'W10X12')
+    await userEvent.click(within(addForm()).getByRole('button', { name: 'Add member' }))
+
+    await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })
+    expect(bodies[0]).toMatchObject({ member_type: 'column', location: [600, 1084] })
+    expect(bodies[0]).not.toHaveProperty('geometry')
+    expect(bodies[0]).not.toHaveProperty('label_bbox')
+    expect(lineNotice()).not.toBeInTheDocument()
+  })
+
+  it('sets the ends of a beam added without them, keeping the typed length', async () => {
+    const bodies = sent('patch', '*/api/v1/members/:id/')
+    const { container } = await startAdding()
     await userEvent.keyboard('{Escape}')
-    expect(screen.queryByText(/Click the drawing where the member is/)).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Add a missed member' })).toHaveTextContent('No location on the drawing yet')
+    await userEvent.type(within(addForm()).getByLabelText('Section'), 'W10X12')
+    await userEvent.type(within(addForm()).getByLabelText('Length'), "12'-6\"")
+    await userEvent.click(within(addForm()).getByRole('button', { name: 'Add member' }))
+    await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })
+    expect(lineNotice()).toBeInTheDocument()
+
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Pick its ends on the drawing' }))
+    clickAt(10, 20)
+    clickAt(40, 20)
+
+    await waitFor(() => expect(lineNotice()).not.toBeInTheDocument())
+    // The drawing is zoomed to 150% on the member just added.
+    expect(bodies).toEqual([
+      { version: 1, reason: 'Ends picked on the drawing', geometry: [[506.7, 1270.7], [526.7, 1270.7]], length: '3810 mm' },
+    ])
+    expect(within(editor()).getByLabelText('Length')).toHaveValue("12'-6\"")
+    expect(container.querySelector('.member-span line')).toBeInTheDocument()
+
+    // It had no label box, so one is asked for next.
+    await waitFor(() => expect(boxHint()).toBeInTheDocument())
+    expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(3)
+    drawBox([10, 20], [40, 30])
+    await waitFor(() => expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(4))
+    expect(bodies[1]).toEqual({ version: 2, reason: 'Label boxed on the drawing', label_bbox: [506.7, 1264, 526.7, 1270.7] })
+
+    // Undo takes the box away again. A line cannot be taken away by an edit, so the next Undo
+    // says how to remove it instead.
+    const undo = () => screen.getByRole('button', { name: 'Undo' })
+    await userEvent.click(undo())
+    await waitFor(() => expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(3))
+    await userEvent.click(undo())
+    expect(await screen.findByText(/had no line before/)).toBeInTheDocument()
+
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Restore as added' }))
+    await waitFor(() => expect(lineNotice()).toBeInTheDocument())
+  })
+
+  it('boxes the printed label of a beam from the editor, or leaves the small box', async () => {
+    const bodies = sent('post', '*/api/v1/drawing-pages/:id/members/')
+    const patched = sent('patch', '*/api/v1/members/:id/')
+    await startAdding()
+    clickAt(10, 20)
+    clickAt(40, 20)
+    await userEvent.keyboard('{Escape}') // nothing printed to box
+    expect(boxHint()).not.toBeInTheDocument()
+    expect(addForm()).toHaveTextContent('No label boxed yet')
+    await userEvent.type(within(addForm()).getByLabelText('Section'), 'W10X12')
+    await userEvent.click(within(addForm()).getByRole('button', { name: 'Add member' }))
+    await screen.findByRole('button', { name: 'W10X12, member 4. Show on drawing' })
+    expect(bodies[0]).not.toHaveProperty('label_bbox')
+
+    await userEvent.click(within(editor()).getByRole('button', { name: 'Box its printed label' }))
+    drawBox([10, 20], [40, 30])
+    await waitFor(() => expect(patched[0]).toMatchObject({ label_bbox: [506.7, 1264, 526.7, 1270.7] }))
+    expect(await within(editor()).findByText('Corrected')).toBeInTheDocument()
+  })
+
+  it('Esc cancels picking', async () => {
+    await startAdding()
+    clickAt(10, 20)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByText(/Click the (first|second) end/)).not.toBeInTheDocument()
+    expect(addForm()).toHaveTextContent('No ends picked yet')
+    expect(addForm()).toHaveTextContent('won’t appear in the 3D wireframe')
+
+    // Picking again starts from the first end.
+    await userEvent.click(within(addForm()).getByRole('button', { name: 'Pick its ends on the drawing' }))
+    expect(screen.getByText(/Click the first end/)).toBeInTheDocument()
   })
 })
 

@@ -19,3 +19,11 @@ export function toFormErrors(error: unknown): FormErrors {
   }
   return { fields: {}, form: apiError.message }
 }
+
+/** Every message in one field's errors. The backend nests them where the field is a list: the
+ *  errors of one point of ``geometry`` come keyed by its index. */
+export function messages(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (typeof value !== 'object' || !value) return []
+  return Object.values(value).flatMap(messages)
+}
