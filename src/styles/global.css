@@ -174,6 +174,7 @@ a.button { text-decoration: none; justify-content: center; }
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 600;
+  white-space: pre-line;
 }
 .status-badge--success { color: var(--color-success); background: var(--color-success-bg); }
 .status-badge--error { color: var(--color-error); background: var(--color-error-bg); }
@@ -808,6 +809,12 @@ a.button { text-decoration: none; justify-content: center; }
 .member-span circle { fill: #7c3aed; stroke: #fff; stroke-width: 1.5; }
 .member-span .member-span__handle { pointer-events: all; cursor: grab; }
 .member-span__snap { fill: #7c3aed; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+/* A line being picked, and a picked one not saved yet: over the member shapes, never in the way of a click. */
+.line-pick, .line-preview, .box-preview { position: absolute; inset: 0; overflow: visible; pointer-events: none; z-index: 3; }
+.line-pick line, .line-preview line { stroke: #7c3aed; stroke-width: 2.5; stroke-dasharray: 4 4; }
+.box-preview rect { fill: rgb(124 58 237 / 12%); stroke: #7c3aed; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.line-pick circle, .line-preview circle { fill: #7c3aed; stroke: #fff; stroke-width: 1.5; }
+.line-pick text { fill: #7c3aed; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 /* The workspace fills the window exactly: no page scroll, no empty band below it. */
 .app-shell:has(.workspace) { height: 100vh; min-height: 0; overflow: hidden; }
 .app-main:has(.workspace) { flex: 1; min-height: 0; overflow: hidden; }
@@ -1035,6 +1042,26 @@ a.button { text-decoration: none; justify-content: center; }
 .grid-overlay line.grid-overlay__halo { stroke: #facc15; stroke-width: 12; stroke-opacity: 0.6; stroke-dasharray: none; stroke-linecap: round; }
 .grid-overlay--editable line.grid-overlay__hit { stroke: transparent; stroke-width: 12; stroke-dasharray: none; pointer-events: stroke; cursor: pointer; }
 .grid-overlay--editable line.grid-overlay__hit:hover, .grid-overlay--editable line.grid-overlay__hit:focus { stroke: rgba(124, 58, 237, 0.25); outline: none; }
+
+/* Grid labels docked at the edge of the drawing area while their bubbles are scrolled out of
+   view. The layer covers the scroll area; its font size (set inline) follows the zoom. */
+.grid-dock { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; }
+.grid-dock__label { position: absolute; display: block; padding: 0.1em 0.4em; border: 1px solid #0e7490; border-radius: 999px; background: color-mix(in srgb, #fff 92%, transparent); color: #0e7490; font: 700 1em/1.3 system-ui, sans-serif; white-space: nowrap; }
+.grid-dock__label[data-side="top"], .grid-dock__label[data-side="bottom"] { transform: translateX(-50%); }
+.grid-dock__label[data-side="left"], .grid-dock__label[data-side="right"] { transform: translateY(-50%); }
+/* The offset from the edge is set inline. A label in a later row hangs from its own line by a
+   stem as long as its offset (--stem), reaching back to the edge past the rows before it. */
+.grid-dock__label[data-row]::before { content: ""; position: absolute; background: currentColor; }
+.grid-dock__label[data-row][data-side="top"]::before { left: 50%; bottom: 100%; width: 1px; height: var(--stem); }
+.grid-dock__label[data-row][data-side="bottom"]::before { left: 50%; top: 100%; width: 1px; height: var(--stem); }
+.grid-dock__label[data-row][data-side="left"]::before { top: 50%; right: 100%; height: 1px; width: var(--stem); }
+.grid-dock__label[data-row][data-side="right"]::before { top: 50%; left: 100%; height: 1px; width: var(--stem); }
+.grid-dock__label[data-confirmed="false"] { border-color: #0891b2; color: #0891b2; }
+.grid-dock__label[data-person="true"] { border-color: #7c3aed; color: #7c3aed; }
+.grid-dock__label[data-highlighted="true"] { border-color: #dc2626; color: #dc2626; box-shadow: 0 0 0 3px rgb(250 204 21 / 60%); }
+button.grid-dock__label { pointer-events: all; cursor: pointer; }
+button.grid-dock__label:hover { border-color: #7c3aed; }
+button.grid-dock__label:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
 .grid-form .pill-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
 .pill-group__label { width: 100%; font-weight: 600; font-size: 0.9rem; }
 .pill { padding: var(--space-1) var(--space-3); border: 1px solid var(--color-border); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }

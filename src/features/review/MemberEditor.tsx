@@ -22,6 +22,10 @@ interface MemberEditorProps {
   onSaved: (member: ExtractedMember) => void
   onStale: () => void
   onClose: () => void
+  /** Starts picking the two ends, on the drawing, of a member added without them. */
+  onPickEnds?: () => void
+  /** Starts boxing, on the drawing, the printed label of a member added by hand. */
+  onBoxLabel?: () => void
   /** Shown after the section in the title (default "member N"). */
   subtitle?: string
 }
@@ -55,15 +59,15 @@ const ACTION_LABELS: Record<string, string> = {
 }
 
 function describe(values: Record<string, unknown>): string {
-  // A moved line (its ends dragged on the drawing) is said, not listed as page points.
+  // A moved line or label box is said, not listed as page points.
   return Object.entries(values)
-    .filter(([k]) => k !== 'geometry')
+    .filter(([k]) => k !== 'geometry' && k !== 'label_bbox')
     .map(([k, v]) => `${k.replace('_mm', '').replace('_', ' ')}: ${v ?? '—'}`)
     .join(', ')
 }
 
 /** Correct one member and record a review decision. Original values are always shown. */
-export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale, onClose, subtitle }: MemberEditorProps) {
+export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale, onClose, onPickEnds, onBoxLabel, subtitle }: MemberEditorProps) {
   const original = member.original as { designation?: string; length_mm?: number | null; quantity?: number }
   const [form, setForm] = useState({
     designation: member.designation,
@@ -166,6 +170,9 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
     setForm((f) => ({ ...f, [field]: e.target.value }))
   }
   const status = REVIEW_STATUS[member.review_status]
+  // Only a member a person added: a column stands at one point, with no line or label to pick.
+  const handAdded = member.origin === 'manual' && !isColumnMember(member)
+  const lineless = handAdded && member.geometry.length < 2
 
   return (
     <section className="member-editor" aria-labelledby="member-editor-title">
@@ -208,6 +215,23 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
         )}
       </p>
       {locked && <p className="notice notice--compact">This page’s review is complete. Reopen the review to change members.</p>}
+      {lineless && (
+        <p className="notice notice--compact">
+          No line on the drawing: it won’t appear in the 3D wireframe until its ends are set.{' '}
+          {editable && onPickEnds && (
+            <button type="button" className="link-button" onClick={onPickEnds} disabled={busy}>
+              Pick its ends on the drawing
+            </button>
+          )}
+        </p>
+      )}
+      {handAdded && editable && onBoxLabel && (
+        <p className="member-editor__meta">
+          <button type="button" className="link-button" onClick={onBoxLabel} disabled={busy}>
+            Box its printed label
+          </button>
+        </p>
+      )}
       <FormAlert message={errors.form} />
       {statusNote && (
         <p className="member-editor__note" role="status">
@@ -268,9 +292,9 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
               <Button type="submit" variant="primary" loading={save.isPending}>
                 Save changes
               </Button>
-              {member.is_corrected && member.origin === 'automated' && (
+              {member.is_corrected && (
                 <Button onClick={() => restore.mutate()} disabled={busy}>
-                  Restore original
+                  {member.origin === 'manual' ? 'Restore as added' : 'Restore original'}
                 </Button>
               )}
             </div>
@@ -308,6 +332,7 @@ export function MemberEditor({ member, index, canEdit, locked, onSaved, onStale,
                   {describe(rev.before) && <>{describe(rev.before)} → </>}
                   {describe(rev.after)}
                   {'geometry' in rev.after && rev.action === 'edited' && <> · ends moved on the drawing</>}
+                  {'label_bbox' in rev.after && rev.action === 'edited' && <> · label boxed on the drawing</>}
                 </div>
               )}
               {rev.reason && <div>“{rev.reason}”</div>}

@@ -236,6 +236,15 @@ function display(mm: number | null): string {
   return `${Math.floor(inches / 12)}'-${inches % 12}"`
 }
 
+/** A line's real length in millimetres at the mock pages' 1/8" = 1'-0". */
+function measure(line: number[][]): number {
+  const [[ax, ay], [bx, by]] = line as [[number, number], [number, number]]
+  return Math.round((Math.hypot(bx - ax, by - ay) / 72) * 96 * 254) / 10
+}
+
+/** The label box of a member added by a person: 24 × 12 pt about a point. */
+const labelBox = (at: number[] | null) => (at ? [at[0]! - 12, at[1]! - 6, at[0]! + 12, at[1]! + 6] : null)
+
 /** A camber as typed (3/4", 1 1/2", 0.75): millimetres, and shown to the nearest 1/16". */
 function camber(typed: string): { mm: string; display: string } {
   const inches = typed.split(' ').reduce((sum, part) => {
@@ -1754,8 +1763,16 @@ export const drawingHandlers = [
   http.post('*/api/v1/drawing-pages/:id/members/', async ({ params, request }) => {
     const page = pageById(params.id as string)!
     if (!['processed', 'added'].includes(page.status)) return err(409, 'page_not_processed', 'Run Plan on this page before reviewing it.')
-    const body = (await request.json()) as { designation: string; length?: string; quantity: number; location?: [number, number] | null }
-    const length = parseLength(body.length ?? '')
+    const body = (await request.json()) as { designation: string; mark?: string; member_type?: string; length?: string; quantity: number; location?: [number, number] | null; geometry?: number[][] | null; label_bbox?: number[] }
+    const line = body.geometry
+    if (line !== undefined) {
+      const refuse = (message: string) => err(400, 'validation_error', 'Some fields are invalid.', { geometry: [message] })
+      if (line?.length !== 2) return refuse('Ensure this field has at least 2 elements.')
+      if (line.some(([x = NaN, y = NaN]) => !(x >= 0 && x <= page.width_pt! && y >= 0 && y <= page.height_pt!))) return refuse("The member's ends must be on the page.")
+      if (body.member_type?.toLowerCase().startsWith('col')) return refuse('A column stands at one point: pick its location instead.')
+    }
+    const typed = parseLength(body.length ?? '')
+    const length = typed === null && line ? measure(line) : typed
     if (length === 'invalid') return err(400, 'validation_error', 'Some fields are invalid.', { length: ['Use feet and inches (24\'-3"), inches (291"), or millimetres (7391 mm).'] })
     const designation = body.designation.replace(/\s+/g, '').toUpperCase()
     const m: MockMember = {
@@ -1765,12 +1782,16 @@ export const drawingHandlers = [
       review_status: 'accepted',
       confidence: 1,
       low_confidence: false,
+      mark: body.mark ?? '',
+      member_type: body.member_type ?? '',
       warnings: length == null ? ['length_not_determined'] : [],
       length_mm: length as never,
       length_display: display(length),
       quantity: body.quantity,
-      label_bbox: body.location ? [body.location[0] - 12, body.location[1] - 6, body.location[0] + 12, body.location[1] + 6] : null,
+      geometry: line ?? [],
+      label_bbox: body.label_bbox ?? labelBox(body.location ?? (line ? [(line[0]![0]! + line[1]![0]!) / 2, (line[0]![1]! + line[1]![1]!) / 2] : null)),
     } as unknown as MockMember
+    m.original = { designation, length_mm: length, quantity: body.quantity, geometry: line ?? [], label_bbox: m.label_bbox } as never
     weigh(m)
     ;(runMembers[page.id] ??= []).push(m)
     revise(m, 'created', {}, { designation })
@@ -1782,7 +1803,7 @@ export const drawingHandlers = [
     const found = findMember(params.id as string)!
     const m = found.member
     if (!['processed', 'added'].includes(pageById(found.pageId)!.status)) return err(409, 'page_review_complete', 'This page’s review is complete. Reopen the review to make changes.')
-    const body = (await request.json()) as { version: number; geometry?: number[][]; designation?: string; mark?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
+    const body = (await request.json()) as { version: number; geometry?: number[][]; label_bbox?: number[] | null; designation?: string; mark?: string; member_type?: string; length?: string; quantity?: number; studs?: string; camber?: string; reason?: string }
     if (body.version !== m.version) return err(409, 'stale_version', 'This member was changed by someone else. Reload to see the latest values.')
     const before: Record<string, unknown> = {}
     const after: Record<string, unknown> = {}
@@ -1829,13 +1850,18 @@ export const drawingHandlers = [
       before.geometry = m.geometry
       m.geometry = body.geometry as never
       if (body.length === undefined) {
-        const [[ax, ay], [bx, by]] = body.geometry as [[number, number], [number, number]]
-        const length = Math.round((Math.hypot(bx - ax, by - ay) / 72) * 96 * 254) / 10
+        const length = measure(body.geometry)
         ;(m as { length_mm: unknown }).length_mm = length.toFixed(1)
         m.length_display = display(length)
         m.warnings = m.warnings.filter((w) => w !== 'length_not_determined')
       }
       after.geometry = m.geometry
+    }
+    if (body.label_bbox !== undefined) {
+      if (m.origin !== 'manual') return err(400, 'validation_error', 'Some fields are invalid.', { label_bbox: ['This field cannot be changed.'] })
+      before.label_bbox = m.label_bbox
+      m.label_bbox = body.label_bbox as never
+      after.label_bbox = m.label_bbox
     }
     if (body.member_type !== undefined) {
       before.member_type = m.member_type
@@ -1847,7 +1873,7 @@ export const drawingHandlers = [
       m.quantity = body.quantity
       after.quantity = m.quantity
     }
-    m.is_corrected = m.designation !== (m.original as { designation: string }).designation || m.length_mm != null || m.quantity !== 1
+    m.is_corrected = body.geometry !== undefined || body.label_bbox !== undefined || m.designation !== (m.original as { designation: string }).designation || m.length_mm != null || m.quantity !== 1
     weigh(m)
     revise(m, 'edited', before, after, body.reason)
     return HttpResponse.json(m)
@@ -1895,10 +1921,13 @@ export const drawingHandlers = [
 
   http.post('*/api/v1/members/:id/restore/', ({ params }) => {
     const m = findMember(params.id as string)!.member
-    m.designation = (m.original as { designation: string }).designation
-    ;(m as { length_mm: unknown }).length_mm = null
-    m.length_display = ''
-    m.quantity = 1
+    const original = m.original as { designation: string; length_mm?: number | null; quantity?: number; geometry?: number[][]; label_bbox?: number[] | null }
+    m.designation = original.designation
+    ;(m as { length_mm: unknown }).length_mm = original.length_mm ?? null
+    m.length_display = display(original.length_mm ?? null)
+    m.quantity = original.quantity ?? 1
+    if (original.geometry) m.geometry = original.geometry as never
+    if (original.label_bbox !== undefined) m.label_bbox = original.label_bbox as never
     m.is_corrected = false
     revise(m, 'restored', {}, { designation: m.designation })
     return HttpResponse.json(m)

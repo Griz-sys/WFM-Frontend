@@ -14,6 +14,7 @@ interface MemberValues {
   studs_text: string
   camber_mm: number | null
   geometry: number[][]
+  label_bbox: number[] | null
   review_status: ReviewStatus
 }
 
@@ -56,7 +57,7 @@ export type PageStep =
 /** Thrown when a step can never be reversed, with the reason to show. */
 export class CannotReverse extends Error {}
 
-const FIELDS = ['designation', 'mark', 'member_type', 'length_mm', 'quantity', 'studs_text', 'camber_mm', 'geometry', 'review_status'] as const
+const FIELDS = ['designation', 'mark', 'member_type', 'length_mm', 'quantity', 'studs_text', 'camber_mm', 'geometry', 'label_bbox', 'review_status'] as const
 const FROM_LEVELS = 'length_from_levels'
 const MM_PER_INCH = 25.4
 /** The most members the bulk endpoint takes in one request. */
@@ -73,6 +74,7 @@ const valuesOf = (m: ExtractedMember): MemberValues => ({
   studs_text: m.studs_text,
   camber_mm: toNumber(m.camber_mm),
   geometry: m.geometry,
+  label_bbox: m.label_bbox,
   review_status: m.review_status,
 })
 
@@ -88,6 +90,8 @@ function describe(changes: MemberChange[]): string {
   const [status] = statuses
   let what = 'edited'
   if (changed.size === 1 && status && statuses.size === 1) what = `marked ${REVIEW_STATUS[status].label.toLowerCase()}`
+  else if (changed.size === 1 && changed.has('label_bbox')) what = 'label boxed'
+  else if (changed.has('geometry') && changes.every((c) => c.target.geometry?.length === 0)) what = 'ends picked'
   else if (changed.size === 2 && changed.has('geometry')) what = 'end moved' // the line and its length
   return `${changes.length === 1 ? changes[0]!.name : `${changes.length} members`} ${what}`
 }
@@ -152,7 +156,7 @@ export interface ReversalGroup {
   members: { id: string; version: number }[]
   changes: MemberChanges
   status: ReviewStatus | undefined
-  /** The bulk endpoint takes neither a mark nor a line, so these are saved one by one. */
+  /** The bulk endpoint takes no mark, line or label box, so these are saved one by one. */
   single: boolean
 }
 
@@ -167,6 +171,7 @@ function toChanges(values: Partial<MemberValues>): MemberChanges {
   if (values.studs_text !== undefined) changes.studs = values.studs_text
   if (values.camber_mm !== undefined) changes.camber = values.camber_mm === null ? '' : (values.camber_mm / MM_PER_INCH).toFixed(5)
   if (values.geometry !== undefined) changes.geometry = values.geometry
+  if (values.label_bbox !== undefined) changes.label_bbox = values.label_bbox
   return changes
 }
 
@@ -188,6 +193,8 @@ export function planReversal(step: MemberStep, listed: ExtractedMember[]): { gro
     if (!open.length) continue
     if (open.includes('designation') && !change.target.designation)
       throw new CannotReverse(`${change.name} had no size before, and a section cannot be blank again. Edit it to correct the section.`)
+    if (open.includes('geometry') && change.target.geometry?.length === 0)
+      throw new CannotReverse(`${change.name} had no line before, and a line cannot be taken away. Use Restore as added to remove it.`)
     if (open.includes('geometry') && !open.includes('length_mm')) open.push('length_mm')
     const values = pick({ ...current, ...change.target }, open)
     if (change.fromLevels.target && values.length_mm != null) offLevels = true
@@ -197,7 +204,7 @@ export function planReversal(step: MemberStep, listed: ExtractedMember[]): { gro
     const batches = groups.get(key) ?? []
     let batch = batches.at(-1)
     if (!batch || batch.members.length === BULK_LIMIT) {
-      batch = { members: [], changes, status: values.review_status, single: 'mark' in changes || 'geometry' in changes }
+      batch = { members: [], changes, status: values.review_status, single: 'mark' in changes || 'geometry' in changes || 'label_bbox' in changes }
       groups.set(key, [...batches, batch])
     }
     batch.members.push({ id: m.id, version: m.version })

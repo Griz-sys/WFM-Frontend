@@ -66,7 +66,13 @@ describe('Grids panel: all spacings', () => {
     setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\""), printed(['3', '2'], 5486.4, "18'-0\"")] })
     const rows = within(screen.getByRole('table', { name: 'All spacings' })).getAllByRole('row')
     expect(within(rows[1]!).getByText("Matches 19'-0\"")).toBeInTheDocument()
-    expect(within(rows[2]!).getByText("Differs: printed 18'-0\"")).toBeInTheDocument()
+    expect(within(rows[2]!).getByText("Differs 18'-0\"")).toBeInTheDocument()
+  })
+
+  it('puts the printed value of a spacing that does not match on its own line', () => {
+    setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\""), printed(['3', '2'], 5486.4, "18'-0\"")] })
+    const rows = within(screen.getByRole('table', { name: 'All spacings' })).getAllByRole('row')
+    expect(within(rows[2]!).getByText("Differs 18'-0\"").textContent).toMatch(/Differs\n18'-0"$/)
   })
 
   it('shows a grid on the drawing from either end of a pair', async () => {
@@ -128,7 +134,7 @@ describe('Grids panel: one direction', () => {
     setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\""), printed(['2', '3'], 5486.4, "18'-0\"")] })
     await showing('X grids')
     expect(within(rowOf('2')).getByText("Matches 19'-0\"")).toBeInTheDocument()
-    expect(within(rowOf('3')).getByText("Differs: printed 18'-0\"")).toBeInTheDocument()
+    expect(within(rowOf('3')).getByText("Differs 18'-0\"")).toBeInTheDocument()
     expect(within(rowOf('1')).queryByText('No dimension found')).toBeNull()
   })
 

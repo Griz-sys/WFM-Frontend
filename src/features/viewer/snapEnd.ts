@@ -9,6 +9,9 @@ export interface Snap {
   label: string | null
 }
 
+/** How near (screen px) an end being placed must come to snap to something. */
+export const SNAP_PX = 12
+
 /** Lines closer than this to the angle of a locked member are not snapped to. Detected lines are
  *  slightly off, so a beam drawn along a grid would cross it at an arbitrary point. */
 const MIN_CROSSING_SIN = Math.sin((3 * Math.PI) / 180)
@@ -29,6 +32,21 @@ export function snapEnd(
     tolerance,
     along,
   })
+}
+
+/** Where a click lands while the two ends of a new line are picked: snapped as a dragged end is.
+ *  With Shift, the second end is held level with or above ``first`` (whichever is nearer), since a
+ *  new line has no angle of its own to keep. Alt: no snapping. */
+export function pickEnd(
+  at: Point,
+  { first, grids, members, scale, shift, alt }: { first?: Point | null; grids: GridLine[]; members: ExtractedMember[]; scale: number; shift: boolean; alt: boolean },
+): Snap {
+  let along: [Point, Point] | undefined
+  if (first && shift) {
+    const level = Math.abs(at[0] - first[0]) >= Math.abs(at[1] - first[1])
+    along = [first, level ? [first[0] + 1, first[1]] : [first[0], first[1] + 1]]
+  }
+  return snapEnd(at, { grids, members, tolerance: alt ? 0 : SNAP_PX / scale, along })
 }
 
 export interface SnapLine {

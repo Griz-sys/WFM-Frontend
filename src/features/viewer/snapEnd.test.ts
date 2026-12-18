@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ExtractedMember, GridLine } from '../../api/types'
-import { snapEnd } from './snapEnd'
+import { pickEnd, snapEnd } from './snapEnd'
 
 const grid = (label: string, x1: number, y1: number, x2: number, y2: number): GridLine =>
   ({ label, x1, y1, x2, y2, angle: 0, orientation: x1 === x2 ? 'vertical' : 'horizontal', drawn: true, bubbles: [], person: false, secondary: false, reference: '', distance_text: '' }) as GridLine
@@ -72,5 +72,26 @@ describe('snapEnd with the angle locked', () => {
 
   it('only follows the line when the tolerance is 0 (Shift + Alt)', () => {
     expectSnap(snapEnd([305, 150], { ...options, grids: [grid('D', 300, 0, 300, 20)], tolerance: 0 }), [304, 152], 'Angle locked')
+  })
+})
+
+describe('pickEnd: the ends of a new line', () => {
+  const options = { grids, members: [], scale: 1, shift: false, alt: false }
+
+  it('snaps as a dragged end does, within 12 screen px at the zoom shown', () => {
+    expect(pickEnd([104, 197], options)).toEqual({ point: [100, 200], label: 'B / 3' })
+    expect(pickEnd([104, 197], { ...options, scale: 6 })).toEqual({ point: [104, 197], label: null })
+  })
+
+  it('places the end freely with Alt', () => {
+    expect(pickEnd([104, 197], { ...options, alt: true })).toEqual({ point: [104, 197], label: null })
+  })
+
+  it('holds the second end square to the first with Shift, across or up the page', () => {
+    const first: [number, number] = [500, 500]
+    expect(pickEnd([700, 530], { ...options, first, shift: true })).toEqual({ point: [700, 500], label: 'Angle locked' })
+    expect(pickEnd([530, 700], { ...options, first, shift: true })).toEqual({ point: [500, 700], label: 'Angle locked' })
+    // The first end has nothing to be square to.
+    expect(pickEnd([700, 530], { ...options, shift: true })).toEqual({ point: [700, 530], label: null })
   })
 })

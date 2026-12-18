@@ -217,7 +217,7 @@ function PrintedBadge({ printed }: { printed: PrintedMatch | null }) {
   return printed.scaled ? (
     <StatusBadge tone="warning" label={`Scaled (printed ${printed.text} disagrees)`} />
   ) : (
-    <StatusBadge tone="warning" label={`Differs: printed ${printed.text}`} />
+    <StatusBadge tone="warning" label={`Differs\n${printed.text}`} />
   )
 }
 

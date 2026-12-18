@@ -218,44 +218,62 @@ export function withNearestReference(form: GridForm, { grids, point, editing, ro
   return measuredFrom(form, nearest, point, rotation, scaleRatio)
 }
 
+/** The slope group (as the form holds it) that a diagonal of PDF slope ``slope`` belongs to, or ''. */
+function groupOf(grids: GridLine[], slope: number | null): string {
+  if (slope === null) return ''
+  const group = slopeGroups(grids).find((g) => Math.abs(g.slope - slope) <= SLOPE_TOLERANCE)
+  return group ? String(group.slope) : ''
+}
+
 /** What the dialog opens with: a new grid at the point (measured from the closest grid), or the
- *  grid being edited (as seen). */
+ *  grid being edited (as seen), measured the same way unless it already has a reference. */
 export function initialForm(page: DrawingPage, grids: GridLine[], editing: string | null, point?: [number, number]): GridForm {
   const blank = BLANK_GRID_FORM
   const rotation = page.rotation
+  const scaleRatio = page.current_run?.scale_ratio ?? null
   if (!editing) {
-    return point
-      ? withNearestReference(blank, { grids, point, editing, rotation, scaleRatio: page.current_run?.scale_ratio ?? null })
-      : blank
+    return point ? withNearestReference(blank, { grids, point, editing, rotation, scaleRatio }) : blank
+  }
+  // A diagonal is measured within its slope group, so it opens in the group its own slope matches.
+  const measured = (form: GridForm, slope: number | null): GridForm => {
+    if (form.reference || !point) return form
+    const diagonal = form.orientation === 'diagonal'
+    return withNearestReference(diagonal ? { ...form, group: groupOf(grids, slope) } : form, { grids, point, editing, rotation, scaleRatio })
   }
   const record = gridEditsOf(page.grid_edits).grids.find((r) => r.label === editing)
   if (record) {
     const inches = record.distance_in
     const orientation = seenOrientation(record.orientation, rotation)
-    return {
-      ...blank,
-      label: record.label,
-      orientation,
-      base: record.base,
-      slope: record.slope === null ? '' : String(seenSlope(record.slope, rotation)),
-      realAngle: record.real_angle === null ? '' : String(record.real_angle),
-      reference: record.reference,
-      distance: (record.distance_text || '').replace(/^-/, ''),
-      direction: seenDirection(inches !== null && inches < 0 ? '-' : '+', orientation, rotation),
-    }
+    return measured(
+      {
+        ...blank,
+        label: record.label,
+        orientation,
+        base: record.base,
+        slope: record.slope === null ? '' : String(seenSlope(record.slope, rotation)),
+        realAngle: record.real_angle === null ? '' : String(record.real_angle),
+        reference: record.reference,
+        distance: (record.distance_text || '').replace(/^-/, ''),
+        direction: seenDirection(inches !== null && inches < 0 ? '-' : '+', orientation, rotation),
+      },
+      record.slope,
+    )
   }
   const drawn = grids.find((g) => g.label === editing)
   if (!drawn) return { ...blank, label: editing }
   const slope = slopeOf(drawn)
   const diagonal = kindOf(drawn) === 'diagonal'
-  return {
-    ...blank,
-    label: drawn.label,
-    orientation: seenOrientation(kindOf(drawn), rotation),
-    slope: diagonal && slope !== null ? String(seenSlope(slope, rotation)) : '',
-    // A distance typed on another page and used here: shown, so it can be changed for this page.
-    ...(drawn.from_page != null && drawn.reference
-      ? { reference: drawn.reference, distance: (drawn.distance_text || '').replace(/^-/, '') }
-      : {}),
-  }
+  return measured(
+    {
+      ...blank,
+      label: drawn.label,
+      orientation: seenOrientation(kindOf(drawn), rotation),
+      slope: diagonal && slope !== null ? String(seenSlope(slope, rotation)) : '',
+      // A distance typed on another page and used here: shown, so it can be changed for this page.
+      ...(drawn.from_page != null && drawn.reference
+        ? { reference: drawn.reference, distance: (drawn.distance_text || '').replace(/^-/, '') }
+        : {}),
+    },
+    slope,
+  )
 }

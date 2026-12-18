@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http } from 'msw'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { mockBackend } from '../../test/mockBackend'
 import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
 import { preloadRoutes, renderApp } from '../../test/renderApp'
+import { server } from '../../test/server'
 
 vi.mock('../viewer/pdf', () => ({ loadPdf: async () => ({ numPages: 2 }) }))
 vi.mock('../viewer/PdfPageCanvas', async () => {
@@ -19,6 +21,7 @@ vi.mock('../viewer/PdfPageCanvas', async () => {
           height: 1684 * zoom,
           convertToViewportRectangle: ([l, b, r, t]: number[]) => [l! * zoom, (1684 - b!) * zoom, r! * zoom, (1684 - t!) * zoom],
           convertToViewportPoint: (x: number, y: number) => [x * zoom, (1684 - y) * zoom],
+          convertToPdfPoint: (x: number, y: number) => [x / zoom, 1684 - y / zoom],
         })
       }, [zoom, onViewport])
       return <div role="img" aria-label={label} data-zoom={zoom} />
@@ -191,6 +194,48 @@ describe('ABM', () => {
     const manual = await within(table).findByRole('button', { name: /^W10X12, entry 4/ })
     await waitFor(() => expect(manual).toHaveAttribute('aria-pressed', 'true'))
     expect(within(manual.closest('tr')!).getByText('Manual')).toBeInTheDocument()
+  })
+
+  /** Opens the ABM with "Add entry" pressed; ``sent`` collects what the drawing's picks send. */
+  async function addingEntry(method: 'post' | 'patch', path: string) {
+    const sent: Record<string, unknown>[] = []
+    server.use(
+      http[method](path, async ({ request }) => {
+        sent.push((await request.clone().json()) as Record<string, unknown>)
+      }),
+    )
+    const { table } = await openAbm()
+    await userEvent.click(screen.getByRole('button', { name: '+ Add entry' }))
+    return { sent, table }
+  }
+
+  const clickDrawing = async (clientX: number) =>
+    fireEvent.click(await screen.findByRole('img', { name: /Drawing/ }), { clientX, clientY: 20, altKey: true })
+
+  async function pickEnds() {
+    await userEvent.click(screen.getByRole('button', { name: 'Pick its ends on the drawing' }))
+    await clickDrawing(10)
+    await clickDrawing(40)
+  }
+
+  it('picks the two ends of a missed beam while adding it', async () => {
+    const { sent, table } = await addingEntry('post', '*/api/v1/drawing-pages/:id/members/')
+    await pickEnds()
+    await userEvent.type(screen.getByLabelText('Section'), 'W10X12')
+    await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
+    await within(table).findByRole('button', { name: /^W10X12, entry 4/ })
+    expect(sent[0]!.geometry).toHaveLength(2)
+  })
+
+  it('picks the two ends of a beam added without them', async () => {
+    const { sent } = await addingEntry('patch', '*/api/v1/members/:id/')
+    await userEvent.type(screen.getByLabelText('Section'), 'W10X15')
+    await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
+    await screen.findByText(/No line on the drawing/)
+    await pickEnds()
+    await waitFor(() => expect(screen.queryByText(/No line on the drawing/)).not.toBeInTheDocument())
+    expect(sent[0]!.geometry).toHaveLength(2)
+    expect(sent[0]).not.toHaveProperty('length')
   })
 
   it('explains how pages get into the ABM when there are none', async () => {

@@ -1,11 +1,10 @@
 import { type CSSProperties, memo, type MouseEvent, type PointerEvent, useMemo, useState } from 'react'
 
 import type { ExtractedMember, GridLine } from '../../api/types'
-import { signedFeetInchesSixteenths } from '../abm/format'
-import { toViewportRect } from './geometry'
+import { spanText, toViewportRect } from './geometry'
 import { memberKind } from './memberAppearance'
 import type { PageViewport } from './pdf'
-import { type Point, type Snap, snapEnd } from './snapEnd'
+import { type Point, type Snap, SNAP_PX, snapEnd } from './snapEnd'
 import { TEKLA_COLOURS, type TeklaColour } from './teklaColours'
 
 interface MemberOverlayProps {
@@ -25,8 +24,6 @@ interface MemberOverlayProps {
   /** The page's scale (real ÷ drawing): the length is shown while an end is dragged. */
   scaleRatio?: number | null
 }
-
-const SNAP_PX = 12 // how near (screen px) a dragged end must come to snap to something
 
 /**
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
@@ -107,8 +104,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
   const dragText = (() => {
     if (!dragging || !selected) return null
     const other = selected.geometry[dragging.end === 0 ? 1 : 0] as [number, number]
-    const [x, y] = dragging.snap.point
-    const length = scaleRatio ? signedFeetInchesSixteenths(String(((Math.hypot(x - other[0], y - other[1]) / 72) * scaleRatio * 25.4).toFixed(1))) : null
+    const length = spanText(other, dragging.snap.point, scaleRatio)
     return [dragging.snap.label ?? 'Free', length].filter(Boolean).join(' · ')
   })()
 

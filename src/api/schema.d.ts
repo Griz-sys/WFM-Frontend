@@ -3465,6 +3465,10 @@ export interface components {
             quantity: number;
             /** @description [x, y] in PDF points (unrotated page space) where the member is */
             location?: number[] | null;
+            /** @description The member's line on the drawing: [[x, y], [x, y]] in PDF points. Its length follows at the page's scale unless a length is given. A column takes a location instead. */
+            geometry?: number[][];
+            /** @description The box round the member's printed label, [left, bottom, right, top] in PDF points. Without one, a small box is put at the location. Not for a column. */
+            label_bbox?: number[] | null;
             /** @default  */
             reason: string;
         };
@@ -4013,6 +4017,8 @@ export interface components {
             camber?: string | null;
             /** @description The member's line moved on the drawing: [[x, y], [x, y]] in PDF points. Its length follows at the page's scale unless a length is given too. */
             geometry?: number[][];
+            /** @description A manual member only: the box round its printed label, [left, bottom, right, top] in PDF points. Null takes the box away. */
+            label_bbox?: number[] | null;
             /** @default  */
             reason: string;
         };

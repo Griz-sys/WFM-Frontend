@@ -20,7 +20,7 @@ import { GridDialog } from './GridDialog'
 import { GridFileDialog } from './GridFileDialog'
 import { BLANK_GRID_FORM, initialForm, presetDistance, slopeBetween, type GridForm } from './gridForm'
 import type { GridPreset } from './exportedGrids'
-import { editMember, listPageIssues, listPageMembers } from '../../api/members'
+import { editMember, type MemberChanges, listPageIssues, listPageMembers } from '../../api/members'
 import { getProject } from '../../api/projects'
 import type { ColumnSymbol, DrawingPageListItem, ExtractedMember, GridLine, RunChangeMember } from '../../api/types'
 import { getPageTekla } from '../../api/wireframe'
@@ -38,9 +38,12 @@ import { ProjectLockedNotice } from '../finalize/ProjectLockedNotice'
 import { lineOf, penAtQuery } from '../projects/penAt'
 import { PickedPenDialog } from '../projects/ProjectPens'
 import { projectCan } from '../projects/useProjectPermissions'
-import { AddMemberForm } from '../review/AddMemberForm'
+import { AddMemberForm, type PickKind } from '../review/AddMemberForm'
 import { BulkReviewBar } from '../review/BulkReviewBar'
 import { MemberEditor } from '../review/MemberEditor'
+import { ENDS_PICKED, LABEL_BOXED, type MemberPick, pickedEnds } from '../review/memberPick'
+import type { Point } from './snapEnd'
+import type { Box } from './DrawingStage'
 import { ReviewBar } from '../review/ReviewBar'
 import { RunChanges } from '../review/RunChanges'
 import { MEMBER_CHANGE, useMemberCache } from '../review/useMemberCache'
@@ -135,9 +138,11 @@ export function PageViewerPage() {
   const [formNonce, setFormNonce] = useState(0)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(() => (linkedMember ? { memberId: linkedMember, nonce: 1 } : null))
-  // Adding a missed member: null = not adding; location null = not picked yet.
-  const [adding, setAdding] = useState<{ location: [number, number] | null } | null>(null)
+  // Adding a missed member: null = not adding; a location (a column), line or box null = not picked yet.
+  const [adding, setAdding] = useState<{ kind: PickKind; location: [number, number] | null; line: [Point, Point] | null; box: Box | null } | null>(null)
   const [placing, setPlacing] = useState(false)
+  // Two ends or a label box being picked: for the add form, or for the member open in the editor.
+  const [memberPick, setMemberPick] = useState<MemberPick | null>(null)
   // Picking the reference grid point (Level panel) uses the same click-on-drawing mode.
   const [pickingReference, setPickingReference] = useState(false)
   const [pickedReference, setPickedReference] = useState<[number, number] | null>(null)
@@ -194,6 +199,15 @@ export function PageViewerPage() {
   const [likeFound, setLikeFound] = useState<[number, number][] | null>(null)
   const [similarFound, setSimilar] = useState<{ pageId: string; point: [number, number]; result: FindSimilarResult } | null>(null)
   const similar = similarFound?.pageId === pageId ? similarFound : null  // shown on its own page only
+  // Another tool, or another member, ends the picking.
+  const toolPick = Boolean(gridPick || pickingPen || boxRemoving || drawingArea || findingSimilar || pickingReference)
+  const pickWanted =
+    memberPick?.target === 'add' ? Boolean(adding) : !adding && memberPick?.target === selectedId && memberPick?.target === editingId
+  if (memberPick && (toolPick || !pickWanted)) {
+    setMemberPick(null)
+    if (!toolPick) setPlacing(false)
+  }
+  const labelPick = memberPick?.what === 'label'
   const queryClient = useQueryClient()
 
   const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId) })
@@ -296,6 +310,7 @@ export function PageViewerPage() {
   const selected = allMembers.find((m) => m.id === selectedId) ?? null
   const cancelPlace = useCallback(() => {
     setPlacing(false)
+    setMemberPick(null)
     setPickingReference(false)
     setFindingSimilar(false)
     setDrawingArea(false)
@@ -304,6 +319,15 @@ export function PageViewerPage() {
     setBoxRemoving(false)
     setGridPick(null)
   }, [])
+  /** Waits for a column's point, a member's two ends or the box round its label. */
+  const startPick = useCallback(
+    (what: PickKind | 'label', target: string) => {
+      cancelPlace()
+      setPlacing(true)
+      if (what !== 'point') setMemberPick({ what, target })
+    },
+    [cancelPlace],
+  )
   // After Find similar added columns: the pages' columns, their members (new ABM entries) and
   // the set's pages change. The set's PDF does not: invalidating it would download and parse
   // the drawing again.
@@ -355,12 +379,15 @@ export function PageViewerPage() {
   // Team, 10 Dec 2026: a member end dragged on the drawing; the length follows at the page's scale.
   const moveEnd = useMutation({
     mutationKey: MEMBER_CHANGE,
-    mutationFn: ({ member, geometry }: { member: ExtractedMember; geometry: number[][] }) =>
-      editMember(member.id, member.version, { geometry }, 'End moved on the drawing'),
-    onSuccess: (member) => {
+    mutationFn: ({ member, changes, reason }: { member: ExtractedMember; changes: MemberChanges; reason: string }) =>
+      editMember(member.id, member.version, changes, reason),
+    onSuccess: (member, { reason }) => {
       saveMembers([member])
       setFormNonce((n) => n + 1)
-      notify.success('End moved', member.length_display ? `Length now ${member.length_display}` : undefined)
+      if (reason === LABEL_BOXED) return void notify.success('Label boxed')
+      notify.success(reason === ENDS_PICKED ? 'Ends set' : 'End moved', member.length_display ? `Length now ${member.length_display}` : undefined)
+      // A member with no label box has no outline on the drawing: ask for it next.
+      if (reason === ENDS_PICKED && !member.label_bbox) startPick('label', member.id)
     },
     onError: () => void refetchMembers(),
   })
@@ -416,6 +443,7 @@ export function PageViewerPage() {
   const pageRotation = current?.rotation ?? 0
   const place = useCallback(
     (location: [number, number]) => {
+      if (labelPick) return // a label is boxed by dragging: a click picks nothing
       setPlacing(false)
       if (gridPick === 'slope') {
         setGridPick(null)
@@ -453,11 +481,11 @@ export function PageViewerPage() {
         setPanelOpen(true)
         return
       }
-      setAdding({ location })
+      setAdding((a) => (a ? { ...a, location } : { kind: 'line', location, line: null, box: null }))
       setTab('quantities')
       setPanelOpen(true)
     },
-    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation, detail, detailRun],
+    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation, detail, detailRun, labelPick],
   )
 
   // Selecting in the list zooms the drawing to the member; selecting on the drawing opens
@@ -516,11 +544,12 @@ export function PageViewerPage() {
       if (!detail) return
       // a drawn copy of a label the person placed elsewhere is that copy, not their record
       const record = line.person ? gridEditsOf(detail.grid_edits).grids.find((r) => r.label === label) : undefined
+      const at: [number, number] = record ? [record.x, record.y] : point
       setGridDialog({
-        point: record ? [record.x, record.y] : point,
+        point: at,
         editing: label,
         line: [line.x1, line.y1, line.x2, line.y2],
-        form: initialForm(detail, detailRun?.grids ?? [], label),
+        form: initialForm(detail, detailRun?.grids ?? [], label, at),
       })
     },
     [detail, detailRun],
@@ -628,6 +657,7 @@ export function PageViewerPage() {
     setHoveredId(null)
     setAdding(null)
     setPlacing(false)
+    setMemberPick(null)
     setPickingReference(false)
     setPickedReference(null)
     setPickedLabel(null)
@@ -800,9 +830,10 @@ export function PageViewerPage() {
               onAdd={
                 canAdd && !adding
                   ? () => {
+                      cancelPlace()
                       setSelectedId(null)
-                      setAdding({ location: null })
-                      setPlacing(true)
+                      setAdding({ kind: 'line', location: null, line: null, box: null })
+                      startPick('line', 'add')
                     }
                   : undefined
               }
@@ -841,17 +872,24 @@ export function PageViewerPage() {
                 <AddMemberForm
                   pageId={pageId}
                   location={adding.location}
-                  onPickLocation={() => setPlacing(true)}
+                  line={adding.line}
+                  box={adding.box}
+                  onPick={(what) => startPick(what, 'add')}
+                  onKind={(kind) => {
+                    setAdding((a) => a && { ...a, kind })
+                    if (placing) startPick(kind, 'add')
+                  }}
                   onAdded={(member) => {
                     cache.append(member)
                     history.record(addedStep(member))
                     setAdding(null)
+                    cancelPlace()
                     setFamily(ALL)
                     editFromList(member.id)
                   }}
                   onCancel={() => {
                     setAdding(null)
-                    setPlacing(false)
+                    cancelPlace()
                   }}
                 />
               )}
@@ -865,6 +903,8 @@ export function PageViewerPage() {
                   onSaved={(saved) => saveMembers([saved])}
                   onStale={() => void cache.refetch()}
                   onClose={() => setEditingId(null)}
+                  onPickEnds={() => startPick('line', selected.id)}
+                  onBoxLabel={() => startPick('label', selected.id)}
                 />
               )}
               {selected && !adding && current.status === 'added' && selected.review_status !== 'rejected' && (
@@ -987,7 +1027,20 @@ export function PageViewerPage() {
           }
           selectedId={selectedId}
           hoveredId={hoveredId}
-          onMoveEnd={canRun && !reviewLocked ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
+          onMoveEnd={canRun && !reviewLocked ? (member, geometry) => moveEnd.mutate({ member, changes: { geometry }, reason: 'End moved on the drawing' }) : undefined}
+          pickingLine={memberPick?.what === 'line' ? memberPick.target : null}
+          onPickLine={(line) => {
+            cancelPlace()
+            if (memberPick?.target === 'add') {
+              setAdding((a) => a && { ...a, line })
+              if (!adding?.box) startPick('label', 'add')
+              return
+            }
+            const member = allMembers.find((m) => m.id === memberPick?.target)
+            if (member) moveEnd.mutate({ member, changes: pickedEnds(member, line), reason: ENDS_PICKED })
+          }}
+          previewLine={adding?.kind === 'line' && memberPick?.what !== 'line' ? adding.line : null}
+          previewBox={adding?.kind === 'line' && !labelPick ? adding.box : null}
           scaleRatio={detailRun?.scale_ratio}
           focus={focus}
           onSelect={selectFromDrawing}
@@ -1000,6 +1053,8 @@ export function PageViewerPage() {
               ? 'Click a second point on the grid line to give its slope'
               : pickingPen
               ? 'Click a line on the drawing to see its pen (line width and colour)'
+              : labelPick
+              ? 'Drag a box round the member’s printed label, or skip it if none is printed'
               : boxRemoving
               ? 'Drag a box around the false finds to remove: the columns, members and grid bubbles inside it'
               : drawingArea
@@ -1024,9 +1079,17 @@ export function PageViewerPage() {
           zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
           showDimensionLines={showDimensionLines}
           onPlace={place}
-          boxing={findingSimilar || drawingArea || boxRemoving}
+          boxing={findingSimilar || drawingArea || boxRemoving || labelPick}
           area={(current.area as AreaBox | null | undefined) ?? null}
           onBox={(box) => {
+            if (memberPick?.what === 'label') {
+              if (box[2] - box[0] < 1 || box[3] - box[1] < 1) return // a stroke, not a box: drag again
+              cancelPlace()
+              if (memberPick.target === 'add') return setAdding((a) => a && { ...a, box })
+              const member = allMembers.find((m) => m.id === memberPick.target)
+              if (member) moveEnd.mutate({ member, changes: { label_bbox: box }, reason: LABEL_BOXED })
+              return
+            }
             setPlacing(false)
             if (boxRemoving) {
               setBoxRemoving(false)

@@ -88,6 +88,7 @@ export type JobStatus = Schemas['JobStatusEnum']
 export type PageKind = Schemas['PageKindEnum']
 
 export type ExtractedMember = Schemas['ExtractedMember']
+export type ManualMemberRequest = Schemas['ManualMemberRequest']
 export type ExtractionIssue = Schemas['ExtractionIssue']
 
 export type ReviewStatus = Schemas['ReviewStatusEnum']

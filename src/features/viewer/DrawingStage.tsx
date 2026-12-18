@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
 
 import type { ColumnSymbol, DimensionLine, ExtractedMember, GridLine } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { Button } from '../../components/ui/Button'
 import { describeColumn } from './columnSymbols'
-import { toViewportRect } from './geometry'
-import { gridsBox } from './grids'
+import { spanText, toViewportRect } from './geometry'
+import { DockedGridLabels } from './DockedGridLabels'
+import { arcScreenPoints } from './gridLabelDock'
+import { gridsBox, isConfirmedGrid } from './grids'
 import { MemberOverlay } from './MemberOverlay'
 import type { loadPdf, PageViewport } from './pdf'
 import { PdfPageCanvas } from './PdfPageCanvas'
+import { pickEnd, type Point, type Snap } from './snapEnd'
 import type { TeklaColour } from './teklaColours'
 
 const ZOOM_STEPS = [0.1, 0.15, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4]
@@ -28,7 +31,7 @@ function nextZoom(z: number, direction: 1 | -1) {
 type Fit = 'width' | 'page' | null
 
 /** [left, bottom, right, top] of part of the sheet, PDF points. */
-type Box = [number, number, number, number]
+export type Box = [number, number, number, number]
 
 /** Zoom to a box of the sheet; a new ``nonce`` asks again for the same box. */
 export interface ZoomRequest {
@@ -78,6 +81,14 @@ interface DrawingStageProps {
    *  ([left, bottom, right, top]); a plain click still reports a point (``onPlace``). */
   boxing?: boolean
   onBox?: (box: [number, number, number, number]) => void
+  /** While placing: two clicks give a member's two ends (snapping as a dragged end does), not one
+   *  point. The value names the pick, so that another pick starts at its own first end. */
+  pickingLine?: string | null
+  onPickLine?: (line: [Point, Point]) => void
+  /** A picked line that is not saved yet, drawn on the drawing. */
+  previewLine?: [Point, Point] | null
+  /** A label box that is not saved yet, drawn on the drawing. */
+  previewBox?: Box | null
   onCancelPlace?: () => void
   /** The part of the sheet counted ([left, bottom, right, top], PDF points): outside is dimmed. */
   area?: [number, number, number, number] | null
@@ -199,7 +210,8 @@ export function DrawingStage(props: DrawingStageProps) {
   // Zoom to a box of the sheet (PDF points), then centre on it once the page has re-rendered at
   // that zoom: Fit plan (the plan's grids, not the title block and notes) and a grid shown from
   // the Grids tab (``zoomTo``).
-  const planBox = useMemo(() => gridsBox(props.grids), [props.grids])
+  // Only where grids can be shown: elsewhere (the ABM) they are given for snapping alone.
+  const planBox = useMemo(() => (props.showGrids === undefined ? null : gridsBox(props.grids)), [props.showGrids, props.grids])
   const [boxRequest, setBoxRequest] = useState<{ box: Box; nonce: number } | null>(null)
   const handledBox = useRef(0)
   const zoomToBox = useCallback(
@@ -249,12 +261,30 @@ export function DrawingStage(props: DrawingStageProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [placing, onCancelPlace])
 
-  const placeAt = (event: React.MouseEvent) => {
+  const pickKey = placing && props.pickingLine ? `${pageNumber}:${props.pickingLine}` : null
+  const [picked, setPicked] = useState<{ key: string; point: Point } | null>(null)
+  if (picked && picked.key !== pickKey) setPicked(null) // a pick that ended leaves no first end
+  const firstEnd = picked && picked.key === pickKey ? picked.point : null
+
+  const pdfAt = (event: React.MouseEvent): Point | null => {
     const layer = layerRef.current
-    if (!layer || !viewport) return
+    if (!layer || !viewport) return null
     const box = layer.getBoundingClientRect()
-    const [x, y] = viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top) as [number, number]
-    onPlace?.([Math.round(x * 10) / 10, Math.round(y * 10) / 10])
+    return viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top) as Point
+  }
+  const placeAt = (event: React.MouseEvent) => {
+    const at = pdfAt(event)
+    if (at) onPlace?.([tenth(at[0]), tenth(at[1])])
+  }
+  const pickAt = (event: React.MouseEvent) => {
+    const at = pdfAt(event)
+    if (!at || !viewport || !pickKey) return
+    const snap = pickEnd(at, { first: firstEnd, grids: props.grids ?? [], members, scale: viewport.scale, shift: event.shiftKey, alt: event.altKey })
+    const end: Point = [tenth(snap.point[0]), tenth(snap.point[1])]
+    if (!firstEnd) return setPicked({ key: pickKey, point: end })
+    if (Math.hypot(end[0] - firstEnd[0], end[1] - firstEnd[1]) * viewport.scale < 1) return // the same point: no line yet
+    setPicked(null)
+    props.onPickLine?.([firstEnd, end])
   }
 
   const step = (direction: 1 | -1) => {
@@ -402,7 +432,8 @@ export function DrawingStage(props: DrawingStageProps) {
           onClickCapture(event)
           if (placing && !event.defaultPrevented) {
             event.stopPropagation()
-            placeAt(event)
+            if (pickKey) pickAt(event)
+            else placeAt(event)
           }
         }}
         onClick={() => props.onSelect(null)}
@@ -415,7 +446,12 @@ export function DrawingStage(props: DrawingStageProps) {
         )}
         {placing && (
           <p className="stage__placing" role="status">
-            {props.placingHint ?? 'Click the drawing where the member is'} · Esc to cancel
+            {pickKey
+              ? firstEnd
+                ? 'Click the second end (Shift: square to the page, Alt: no snapping)'
+                : 'Click the first end of the member'
+              : (props.placingHint ?? 'Click the drawing where the member is')}{' '}
+            · Esc to cancel
           </p>
         )}
         {pdfState.isPending && !props.previewUrl && <LoadingState label={downloadLabel(download)} />}
@@ -485,10 +521,37 @@ export function DrawingStage(props: DrawingStageProps) {
             {props.highlightLine && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
               <PenLineOverlay viewport={viewport} line={props.highlightLine} />
             )}
+            {props.previewLine && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
+              <PreviewLine viewport={viewport} line={props.previewLine} />
+            )}
+            {props.previewBox && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
+              <PreviewBox viewport={viewport} box={props.previewBox} />
+            )}
+            {pickKey && viewport && Math.abs(viewport.scale - zoom) < 0.001 && (
+              <LinePick
+                layerRef={layerRef}
+                viewport={viewport}
+                first={firstEnd}
+                grids={props.grids}
+                members={members}
+                scaleRatio={props.scaleRatio}
+              />
+            )}
             {band && <div className="stage__band" style={band} aria-hidden="true" />}
           </div>
         )}
       </div>
+      {gridsShown.length > 0 && viewport && pdfState.data && Math.abs(viewport.scale - zoom) < 0.001 && (
+        <DockedGridLabels
+          scrollRef={scrollRef}
+          layerRef={layerRef}
+          viewport={viewport}
+          grids={gridsShown}
+          printed={props.printedGrids}
+          highlight={props.highlightGrid ?? null}
+          onGridClick={placing ? undefined : props.onGridClick}
+        />
+      )}
       {props.legend && <div className="stage__legend">{props.legend}</div>}
     </section>
   )
@@ -527,6 +590,75 @@ function PointMarker({ viewport, point, label }: { viewport: PageViewport; point
 }
 
 const tenth = (v: number) => Math.round(v * 10) / 10
+
+/** A member's line picked on the drawing and not saved yet. */
+function PreviewLine({ viewport, line }: { viewport: PageViewport; line: [Point, Point] }) {
+  const [x1, y1] = viewport.convertToViewportPoint(...line[0]) as [number, number]
+  const [x2, y2] = viewport.convertToViewportPoint(...line[1]) as [number, number]
+  return (
+    <svg className="line-preview" width={viewport.width} height={viewport.height} aria-hidden="true">
+      <line x1={x1} y1={y1} x2={x2} y2={y2} />
+      <circle cx={x1} cy={y1} r={5} />
+      <circle cx={x2} cy={y2} r={5} />
+    </svg>
+  )
+}
+
+/** A member's label box drawn on the drawing and not saved yet. */
+function PreviewBox({ viewport, box }: { viewport: PageViewport; box: Box }) {
+  return (
+    <svg className="box-preview" width={viewport.width} height={viewport.height} aria-hidden="true">
+      <rect {...toViewportRect(viewport, box)} rx={2} />
+    </svg>
+  )
+}
+
+/** While two ends are picked: where the next click would land, and the line from the first end to
+ *  there. Its own component, so that moving the pointer re-renders only this. */
+function LinePick({
+  layerRef,
+  viewport,
+  first,
+  grids,
+  members,
+  scaleRatio,
+}: {
+  layerRef: RefObject<HTMLDivElement | null>
+  viewport: PageViewport
+  first: Point | null
+  grids?: GridLine[] | null
+  members: ExtractedMember[]
+  scaleRatio?: number | null
+}) {
+  const [hover, setHover] = useState<Snap | null>(null)
+  useEffect(() => {
+    const layer = layerRef.current
+    if (!layer) return
+    const move = (event: globalThis.PointerEvent) => {
+      const box = layer.getBoundingClientRect()
+      const at = viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top) as Point
+      setHover(pickEnd(at, { first, grids: grids ?? [], members, scale: viewport.scale, shift: event.shiftKey, alt: event.altKey }))
+    }
+    layer.addEventListener('pointermove', move)
+    return () => layer.removeEventListener('pointermove', move)
+  }, [layerRef, viewport, first, grids, members])
+
+  const start = first && (viewport.convertToViewportPoint(...first) as [number, number])
+  const end = hover && (viewport.convertToViewportPoint(...hover.point) as [number, number])
+  const text = hover && [hover.label, first && spanText(first, hover.point, scaleRatio)].filter(Boolean).join(' · ')
+  return (
+    <svg className="line-pick" width={viewport.width} height={viewport.height} aria-hidden="true">
+      {start && end && <line x1={start[0]} y1={start[1]} x2={end[0]} y2={end[1]} />}
+      {start && <circle cx={start[0]} cy={start[1]} r={5} />}
+      {end && <circle cx={end[0]} cy={end[1]} r={5} />}
+      {end && text && (
+        <text x={end[0] + 10} y={end[1] - 10}>
+          {text}
+        </text>
+      )}
+    </svg>
+  )
+}
 
 /** The line a pen was read from: a wide halo under a solid stroke. Decorative only, since the
  *  pen dialog names the pen in text. */
@@ -655,7 +787,7 @@ function GridOverlay({
             data-drawn={g.drawn}
             data-secondary={g.secondary ? 'true' : undefined}
             data-person={g.person ? 'true' : undefined}
-            data-confirmed={g.person || g.from_page != null || printed?.has(g.label) ? 'true' : 'false'}
+            data-confirmed={isConfirmedGrid(g, printed) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
           >
             {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}
@@ -728,10 +860,7 @@ function GridOverlay({
 
 /** A curved grid line (OD-33) as screen points along its arc. */
 function arcPoints(viewport: PageViewport, arc: { cx: number; cy: number; r: number; a0: number; a1: number }): string {
-  const steps = Math.max(8, Math.ceil(((arc.a1 - arc.a0) * 180) / Math.PI / 3))
-  return Array.from({ length: steps + 1 }, (_, i) => {
-    const a = arc.a0 + ((arc.a1 - arc.a0) * i) / steps
-    const [x, y] = viewport.convertToViewportPoint(arc.cx + arc.r * Math.cos(a), arc.cy + arc.r * Math.sin(a)) as [number, number]
-    return `${x},${y}`
-  }).join(' ')
+  return arcScreenPoints(viewport, arc)
+    .map(([x, y]) => `${x},${y}`)
+    .join(' ')
 }
