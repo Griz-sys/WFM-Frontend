@@ -365,6 +365,23 @@ describe('Page workspace', () => {
     expect(screen.getByRole('button', { name: 'W12X26, member 2. Show on drawing' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('steps to the member below or above with the arrow keys, showing it on the drawing', async () => {
+    const { container } = await openViewer()
+    const table = await runPlan()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    const row = (name: string) => within(table).getByRole('button', { name })
+    await userEvent.click(row('W12X26, member 2. Show on drawing'))
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(row('HSS6X6X1/4, member 3. Show on drawing')).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(shapes(container)[2]).toHaveAttribute('data-selected', 'true'))
+    expect(screen.getByRole('img', { name: /Drawing/ })).toHaveAttribute('data-zoom', '1.5')
+
+    await userEvent.keyboard('{ArrowUp}')
+    expect(row('W12X26, member 2. Show on drawing')).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(shapes(container)[1]).toHaveAttribute('data-selected', 'true'))
+  })
+
   it("moves a member's end by dragging it, snapping to the grid (team, 10 Dec 2026)", async () => {
     const { container } = await openViewer()
     const table = await runPlan()
