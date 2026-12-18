@@ -40,6 +40,13 @@ describe('memberStep', () => {
     expect(memberStep([member()], [member({ review_status: 'rejected' })])!.label).toBe('W12X26 deleted')
     expect(memberStep([member(), b], [member({ quantity: 2 }), member({ id: 'b', quantity: 2 })])!.label).toBe('2 members edited')
   })
+
+  it('calls a deleted member that is accepted again brought back, not saved', () => {
+    const deleted = member({ review_status: 'rejected' })
+    expect(memberStep([deleted], [member({ review_status: 'accepted', version: 2 })])!.label).toBe('W12X26 brought back')
+    expect(memberStep([deleted, member({ id: 'b', review_status: 'rejected' })], [member({ review_status: 'accepted' }), member({ id: 'b', review_status: 'accepted' })])!.label).toBe('2 members brought back')
+    expect(memberStep([member({ review_status: 'needs_review' })], [member({ review_status: 'accepted' })])!.label).toBe('W12X26 saved')
+  })
 })
 
 describe('planReversal', () => {

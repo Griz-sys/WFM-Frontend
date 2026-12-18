@@ -33,10 +33,14 @@ interface MembersPanelProps {
   detail?: ReactNode
   /** Said under the list when the page has no members (not run, or none found). */
   empty: ReactNode
+  /** Puts a deleted member back (its button on the Rejected list). Left out when the person cannot edit. */
+  onBringBack?: (m: ExtractedMember) => void
+  /** The member being brought back: its button waits. */
+  bringingBackId?: string | null
 }
 
 /** The page's members: filter, search, and a row for each. */
-export function MembersPanel({ members, loading, error, onRetry, filter, onFilter, query, onQuery, selectedId, hoveredId, pickedIds, onSelect, onOpen, onHover, header, detail, empty }: MembersPanelProps) {
+export function MembersPanel({ members, loading, error, onRetry, filter, onFilter, query, onQuery, selectedId, hoveredId, pickedIds, onSelect, onOpen, onHover, header, detail, empty, onBringBack, bringingBackId }: MembersPanelProps) {
   const shown = members.filter((m) => memberShown(m, filter, query))
   const selectedRow = useRef<HTMLLIElement | null>(null)
   const list = useRef<HTMLUListElement | null>(null)
@@ -57,6 +61,9 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
   }, [selectedId])
   if (detail) return <div className="viewer-members viewer-members--detail">{detail}</div>
   const count = (f: MemberFilter) => members.filter((m) => memberShown(m, f, '')).length
+  const deleted = filter === 'rejected'
+  // A deleted member is not on the page, so a page that has only those has no members to list.
+  const hasLive = members.some((m) => m.review_status !== 'rejected')
 
   return (
     <div className="viewer-members">
@@ -73,18 +80,67 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
           { key: 'beam', label: 'Beams', count: count('beam') },
           { key: 'column', label: 'Columns', count: count('column') },
           { key: 'look', label: 'Needs a look', count: count('look'), icon: 'warn' },
+          { key: 'rejected', label: 'Rejected', count: count('rejected') },
         ]}
       />
       {header}
       {loading && <LoadingState label="Loading members…" />}
       {error && !loading && <ErrorState title="Could not load the members" error={error} onRetry={onRetry} />}
-      {!loading && !error && members.length === 0 && <div className="viewer-members__empty">{empty}</div>}
-      {!loading && members.length > 0 && shown.length === 0 && <p className="muted viewer-members__empty">No members match.</p>}
+      {!loading && !error && !hasLive && !deleted && <div className="viewer-members__empty">{empty}</div>}
+      {!loading && !error && shown.length === 0 && (deleted || hasLive) && (
+        <p className="muted viewer-members__empty">{deleted && !query.trim() ? 'No deleted members on this page.' : 'No members match.'}</p>
+      )}
       <ul ref={list} className="members-list" aria-label="Members">
         {shown.map((m) => {
           const ref = memberRef(m)
           const selected = m.id === selectedId
           const name = m.designation || 'No section'
+          const body = (
+            <>
+              <Icon name={isColumnMember(m) ? 'column' : 'beam'} size={18} />
+              <span className="mrow__txt">
+                <b>{name}</b>
+                <span className="muted">
+                  {m.mark || '—'}
+                  {(weightPerFoot(m) ?? matchNote(m) ?? (m.match_status === 'unsupported' ? MATCH_LABELS.unsupported : null)) && (
+                    <> · {weightPerFoot(m) ?? matchNote(m) ?? MATCH_LABELS.unsupported}</>
+                  )}
+                </span>
+              </span>
+              {ref && <span className="mrow__ref">{ref}</span>}
+              {(m.origin === 'manual' || m.is_corrected) && (
+                <span className="mrow__dot" title="Edited by hand">
+                  <span className="visually-hidden">Edited by hand</span>
+                </span>
+              )}
+              {m.needs_look && (
+                <span className="mrow__warn" title={m.look_reasons.map((r) => r.message).join(' ')}>
+                  <Icon name="warn" size={16} />
+                  <span className="visually-hidden">Needs a look: {m.look_reasons.map((r) => r.message).join(' ')}</span>
+                </span>
+              )}
+            </>
+          )
+          // A deleted member is not on the drawing: its row cannot be lit, centred on or opened.
+          if (deleted) {
+            return (
+              <li key={m.id} className="mrow" data-member-id={m.id}>
+                <div className="mrow__main mrow__main--static">{body}</div>
+                {onBringBack && (
+                  <IconButton
+                    icon="undo"
+                    small
+                    variant="flat"
+                    tip="left"
+                    label={`Bring back ${name}${m.mark ? ` ${m.mark}` : ''}`}
+                    className="mrow__back"
+                    disabled={bringingBackId === m.id}
+                    onClick={() => onBringBack(m)}
+                  />
+                )}
+              </li>
+            )
+          }
           return (
             <li
               key={m.id}
@@ -106,28 +162,7 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
                 }}
                 onDoubleClick={() => onOpen(m.id)}
               >
-                <Icon name={isColumnMember(m) ? 'column' : 'beam'} size={18} />
-                <span className="mrow__txt">
-                  <b>{name}</b>
-                  <span className="muted">
-                    {m.mark || '—'}
-                    {(weightPerFoot(m) ?? matchNote(m) ?? (m.match_status === 'unsupported' ? MATCH_LABELS.unsupported : null)) && (
-                      <> · {weightPerFoot(m) ?? matchNote(m) ?? MATCH_LABELS.unsupported}</>
-                    )}
-                  </span>
-                </span>
-                {ref && <span className="mrow__ref">{ref}</span>}
-                {(m.origin === 'manual' || m.is_corrected) && (
-                  <span className="mrow__dot" title="Edited by hand">
-                    <span className="visually-hidden">Edited by hand</span>
-                  </span>
-                )}
-                {m.needs_look && (
-                  <span className="mrow__warn" title={m.look_reasons.map((r) => r.message).join(' ')}>
-                    <Icon name="warn" size={16} />
-                    <span className="visually-hidden">Needs a look: {m.look_reasons.map((r) => r.message).join(' ')}</span>
-                  </span>
-                )}
+                {body}
               </button>
               <IconButton icon="edit" small variant="flat" tip="left" label={`Edit ${name}${m.mark ? ` ${m.mark}` : ''}`} className="mrow__edit" onClick={() => onOpen(m.id)} />
             </li>

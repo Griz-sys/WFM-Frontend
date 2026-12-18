@@ -927,6 +927,10 @@ export const mockDrawings = {
   failPages(filename: string, pages: number[]) {
     failingPages[filename] = pages
   },
+  /** A page's members as the server holds them, to set up a case (a column read from its symbol …). */
+  members(pageId: string) {
+    return (runMembers[pageId] ?? []) as MockMember[]
+  },
   get sets() {
     return sets
   },

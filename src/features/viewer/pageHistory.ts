@@ -88,8 +88,9 @@ function describe(changes: MemberChange[]): string {
   const [status] = statuses
   // Saving a member also accepts it, so the status is not what was changed unless it is all that was.
   const fields = [...changed].filter((f) => f !== 'review_status')
+  const wereDeleted = changes.every((c) => c.target.review_status === 'rejected')
   let what = 'edited'
-  if (fields.length === 0 && status && statuses.size === 1) what = status === 'rejected' ? 'deleted' : status === 'accepted' ? 'saved' : `marked ${REVIEW_STATUS[status].label.toLowerCase()}`
+  if (fields.length === 0 && status && statuses.size === 1) what = wereDeleted ? 'brought back' : status === 'rejected' ? 'deleted' : status === 'accepted' ? 'saved' : `marked ${REVIEW_STATUS[status].label.toLowerCase()}`
   else if (fields.length === 2 && fields.includes('geometry')) what = 'end moved' // the line and its length
   return `${changes.length === 1 ? changes[0]!.name : `${changes.length} members`} ${what}`
 }

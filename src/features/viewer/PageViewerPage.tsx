@@ -48,7 +48,7 @@ import { gridsBox } from './grids'
 import { isColumnMember } from './memberAppearance'
 import { MembersPanel } from './MembersPanel'
 import { PanelTabs } from './PanelTabs'
-import type { MemberFilter } from './memberList'
+import { columnSymbolPoint, type MemberFilter } from './memberList'
 import { NewMemberCard } from './NewMemberCard'
 import { addedStep, memberStep, type BoxTake } from './pageHistory'
 import type { AreaBox } from './PageAreaControls'
@@ -406,6 +406,40 @@ export function PageViewerPage() {
     },
     onError: (error) => {
       notify.error('Could not delete', toApiError(error).message)
+      void refetchMembers()
+    },
+  })
+  // Bring back from the Rejected list. A column removed on the drawing is restored through its
+  // column (so a later run keeps it); one deleted with Del, or one the server finds no removed
+  // column for, goes back by its status alone.
+  const bringBack = useMutation({
+    mutationKey: MEMBER_CHANGE,
+    mutationFn: async (m: ExtractedMember): Promise<{ column: Point } | { saved: ExtractedMember }> => {
+      const point = columnSymbolPoint(m)
+      if (point) {
+        try {
+          await removeColumn(pageId, point, true)
+          return { column: point }
+        } catch (error) {
+          if (toApiError(error).code !== 'no_column_here') throw error
+        }
+      }
+      return { saved: await reviewMember(m.id, m.version, 'accepted') }
+    },
+    meta: { suppressErrorToast: true },
+    onSuccess: (result, m) => {
+      if ('column' in result) {
+        history.record({ kind: 'columns', label: 'Column brought back', points: [result.column], removed: false })
+        refreshColumns()
+      } else {
+        saveMembers([result.saved])
+      }
+      setMemberFilter('all')
+      selectFromList(m.id)
+      notify.success('Member brought back', 'Undo with Ctrl+Z')
+    },
+    onError: (error) => {
+      notify.error('Could not bring it back', toApiError(error).message)
       void refetchMembers()
     },
   })
@@ -1166,7 +1200,7 @@ export function PageViewerPage() {
             >
               {tab === 'members' && (
                 <MembersPanel
-                  members={liveMembers}
+                  members={allMembers}
                   loading={Boolean(runId) && members.isPending}
                   error={runId && members.isError ? members.error : null}
                   onRetry={() => void members.refetch()}
@@ -1180,6 +1214,8 @@ export function PageViewerPage() {
                   onSelect={(id) => (selectedId === id && editingId !== id ? setSelectedId(null) : selectFromList(id))}
                   onOpen={(id) => openMember(id, true)}
                   onHover={setHoveredId}
+                  onBringBack={canRun && current.current_run ? (m) => bringBack.mutate(m) : undefined}
+                  bringingBackId={bringBack.isPending ? bringBack.variables.id : null}
                   header={teklaColours ? <ColourFilter counts={colourCountsShown} active={activeColour} onPick={setColourFilter} onNext={showNextOfColour} /> : undefined}
                   detail={
                     detailNode ? (

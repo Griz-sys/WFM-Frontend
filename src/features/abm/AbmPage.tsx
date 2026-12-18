@@ -376,7 +376,7 @@ export function AbmPage() {
                       />
                       {inList && <ConnectionPanel projectId={projectId} member={selected} canEdit={canEdit} />}
                       {!inList && selected.review_status === 'rejected' && (
-                        <p className="muted">Rejected members are not in the ABM. Accept it to bring it back.</p>
+                        <p className="muted">Rejected members are not in the ABM. Bring it back from the Rejected filter on its page’s Members tab.</p>
                       )}
                     </>
                   )

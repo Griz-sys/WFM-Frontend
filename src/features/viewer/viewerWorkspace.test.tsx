@@ -34,18 +34,20 @@ beforeAll(() => preloadRoutes('/projects/p/pages/p'))
 const OWNER = 'estimator@steelo.test'
 
 /** Page 1 of a one-page set, run: three members (two W12X26 beams and an HSS column), all to look at. */
-async function openProcessedPage(role: 'owner' | 'viewer' = 'owner') {
+async function openProcessedPage(role: 'owner' | 'viewer' = 'owner', prepare?: (pageId: string) => void) {
   mockBackend.addUser('viewer@steelo.test', 'member', 'Vik', 'Viewer')
   const project = mockProjects.create('Warehouse', OWNER, { 'viewer@steelo.test': 'viewer' })
   mockBackend.startSession(OWNER)
   await acceptUpload(project.id, new File(['%PDF-1.7 pages:2'], 'GA.pdf'))
   const [page] = mockDrawings.sets[0]!.pages
   await fetch(`http://localhost/api/v1/drawing-pages/${page!.id}/run-plan/`, { method: 'POST' })
+  prepare?.(page!.id)
   if (role === 'viewer') mockBackend.startSession('viewer@steelo.test')
   const view = renderApp(`/projects/${project.id}/pages/${page!.id}`)
   await screen.findByRole('heading', { level: 1, name: /^Page 1 of 2/ })
   await screen.findByRole('list', { name: 'Members' })
-  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Members' })).getAllByRole('listitem')).toHaveLength(3))
+  const listed = mockDrawings.members(page!.id).filter((m) => m.review_status !== 'rejected').length
+  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Members' })).queryAllByRole('listitem')).toHaveLength(listed))
   return { project, page: page!, ...view }
 }
 
@@ -311,6 +313,114 @@ describe('Editing a member', () => {
     await userEvent.click(shapes(container)[0]!)
     await userEvent.keyboard('{Delete}')
     await waitFor(() => expect(shapes(container)).toHaveLength(2))
+  })
+
+  describe('the Rejected filter', () => {
+    const pills = () => screen.getByRole('group', { name: 'Show members' })
+    const deleteFirstBeam = async (container: HTMLElement) => {
+      await waitFor(() => expect(shapes(container)).toHaveLength(3))
+      await userEvent.click(shapes(container)[0]!)
+      await userEvent.keyboard('{Delete}')
+      await waitFor(() => expect(shapes(container)).toHaveLength(2))
+    }
+
+    it('lists the deleted members, and Bring back returns one to the list and the drawing', async () => {
+      const { container } = await openProcessedPage()
+      await deleteFirstBeam(container)
+      expect(within(pills()).getByRole('button', { name: /^All 2/ })).toBeInTheDocument()
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 1/ }))
+      expect(rows()).toHaveLength(1)
+      // a deleted member is not on the drawing, so its row opens nothing
+      expect(within(rows()[0]!).queryByRole('button', { name: /^W12X26/ })).not.toBeInTheDocument()
+      await userEvent.click(within(rows()[0]!).getByRole('button', { name: /^Bring back W12X26/ }))
+      expect(await screen.findByText('Member brought back')).toBeInTheDocument()
+      await waitFor(() => expect(shapes(container)).toHaveLength(3))
+      expect(within(pills()).getByRole('button', { name: /^All 3/ })).toHaveAttribute('aria-pressed', 'true')
+      expect(rows()).toHaveLength(3)
+    })
+
+    it('says so when nothing was deleted', async () => {
+      await openProcessedPage()
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 0/ }))
+      expect(screen.getByText('No deleted members on this page.')).toBeInTheDocument()
+    })
+
+    it('Ctrl+Z deletes a member again after it was brought back', async () => {
+      const { container } = await openProcessedPage()
+      await deleteFirstBeam(container)
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 1/ }))
+      await userEvent.click(within(rows()[0]!).getByRole('button', { name: /^Bring back/ }))
+      await waitFor(() => expect(shapes(container)).toHaveLength(3))
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(shapes(container)).toHaveLength(2))
+    })
+
+    /** The page's HSS column, read from its symbol and deleted, as the server holds it before the viewer loads. */
+    const deletedSymbolColumn = (pageId: string) => {
+      const column = mockDrawings.members(pageId).find((m) => m.profile === 'HSS')!
+      Object.assign(column.original, { source: 'column_symbol', symbol: { x: 500, y: 600 } })
+      Object.assign(column, { review_status: 'rejected' })
+      return column
+    }
+
+    it('leaves out the members the engine rejected itself', async () => {
+      await openProcessedPage('owner', (pageId) => Object.assign(mockDrawings.members(pageId)[0]!, { review_status: 'rejected', warnings: ['reference_view'] }))
+      expect(within(pills()).getByRole('button', { name: /^Rejected 0/ })).toBeInTheDocument()
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected/ }))
+      expect(within(screen.getByRole('list', { name: 'Members' })).queryAllByRole('listitem')).toHaveLength(0)
+      expect(screen.getByText('No deleted members on this page.')).toBeInTheDocument()
+    })
+
+    it('brings a removed column back through the column undo, not a status change', async () => {
+      let column!: ReturnType<typeof deletedSymbolColumn>
+      const { container } = await openProcessedPage('owner', (pageId) => (column = deletedSymbolColumn(pageId)))
+      const removals: unknown[] = []
+      const reviews: unknown[] = []
+      server.use(
+        http.post('*/api/v1/drawing-pages/:id/columns/remove/', async ({ request }) => {
+          removals.push(await request.json())
+          Object.assign(column, { review_status: 'unreviewed', version: column.version + 1 })
+          return HttpResponse.json({ removed: 0 })
+        }),
+        http.post('*/api/v1/members/:id/review/', async ({ request }) => {
+          reviews.push(await request.json())
+          return HttpResponse.json({}, { status: 500 })
+        }),
+      )
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 1/ }))
+      await userEvent.click(within(rows()[0]!).getByRole('button', { name: /^Bring back/ }))
+      await waitFor(() => expect(removals).toEqual([{ x: 500, y: 600, undo: true }]))
+      await waitFor(() => expect(shapes(container)).toHaveLength(3))
+      expect(reviews).toEqual([])
+    })
+
+    it('falls back to accepting the member when no column was removed there', async () => {
+      let column!: ReturnType<typeof deletedSymbolColumn>
+      const { container } = await openProcessedPage('owner', (pageId) => (column = deletedSymbolColumn(pageId)))
+      const reviews: unknown[] = []
+      server.use(
+        http.post('*/api/v1/drawing-pages/:id/columns/remove/', () =>
+          HttpResponse.json({ error: { code: 'no_column_here', message: 'No removed column there.' } }, { status: 404 }),
+        ),
+        http.post('*/api/v1/members/:id/review/', async ({ request }) => {
+          const body = (await request.json()) as { status: string }
+          reviews.push(body.status)
+          Object.assign(column, { review_status: body.status, version: column.version + 1 })
+          return HttpResponse.json(column)
+        }),
+      )
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 1/ }))
+      await userEvent.click(within(rows()[0]!).getByRole('button', { name: /^Bring back/ }))
+      await waitFor(() => expect(reviews).toEqual(['accepted']))
+      await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    })
+
+    it('offers no Bring back to a viewer', async () => {
+      await openProcessedPage('viewer', (pageId) => Object.assign(mockDrawings.members(pageId)[0]!, { review_status: 'rejected' }))
+      await userEvent.click(within(pills()).getByRole('button', { name: /^Rejected 1/ }))
+      expect(rows()).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: /^Bring back/ })).not.toBeInTheDocument()
+    })
   })
 
   it('offers no editing to a viewer', async () => {
