@@ -4,13 +4,14 @@ import { useState, type FormEvent } from 'react'
 import { toApiError } from '../../../api/errors'
 import { setScale, type SetScaleResult } from '../../../api/processing'
 import type { DrawingPage, ExtractionRun, Project } from '../../../api/types'
-import { LoadingState } from '../../../components/feedback/States'
 import { notify } from '../../../components/feedback/toastStore'
 import { Button } from '../../../components/ui/Button'
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
 import { Dialog } from '../../../components/ui/Dialog'
 import { FormAlert, TextField } from '../../../components/ui/Field'
+import { IconButton } from '../../../components/ui/IconButton'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
+import type { StatusTone } from '../../../components/ui/StatusIcon'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../../lib/formErrors'
 
 /** Scales people pick from (they can type any other). */
@@ -36,82 +37,61 @@ interface ScalePanelProps {
   page?: DrawingPage
   project?: Project
   canEdit?: boolean
-  /** Opens the Grids tab, where the printed grid spacing is listed. */
-  onShowGrids?: () => void
 }
 
-/** Whether the scale is settled: set by a person, marked on the drawing, confirmed by its printed
- *  dimensions, or the only one on the sheet. Otherwise it is to be checked (the field says so). */
-function scaleIsConfirmed(run: ExtractionRun, setBy: string): boolean {
-  const notToScale = !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
-  if (setBy === 'page' || setBy === 'project' || notToScale) return true
-  if (!run.scale_text) return false
-  const verdict = run.scale_check?.verdict
-  if (verdict === 'disagrees') return false
-  return verdict === 'confirmed' || run.scale_confidence === null || run.scale_confidence >= 0.7
-}
-
-/** The page's scale as a field to change, lit green when it is settled and amber when it is to be
- *  checked; how it was read and checked is folded away. */
-export function ScalePanel({ run, page, project, canEdit = false, onShowGrids }: ScalePanelProps) {
+/** The page's scale on one line: a badge coloured by how far it is settled, and a button to change
+ *  it. How it was read and checked is in the badge's tip and in the dialog. */
+export function ScalePanel({ run, page, project, canEdit = false }: ScalePanelProps) {
   const [changing, setChanging] = useState(false)
-  const setBy = run?.summary?.scale_set_by ?? ''
-  const confirmed = run ? scaleIsConfirmed(run, setBy) : null
   return (
-    <section className="scale-field" aria-labelledby="scale-field-title" data-confirmed={confirmed === null ? undefined : String(confirmed)}>
-      <h3 id="scale-field-title">Scale</h3>
-      {run === undefined && <LoadingState label="Loading the scale…" />}
-      {run === null && <p className="muted">Run Plan on this page to read its scale.</p>}
-      {run && <ScaleValue run={run} setBy={setBy} />}
-      {project?.scale && setBy !== 'project' && (
-        <p className="muted">Project scale: {project.scale} (for pages whose own scale isn’t clear)</p>
-      )}
-      {canEdit && page && project && (
-        <div className="button-row">
-          <Button onClick={() => setChanging(true)}>Change</Button>
-          {page.scale && <ClearPageScale project={project} page={page} />}
-        </div>
-      )}
-      {run && <ScaleDetails run={run} onShowGrids={onShowGrids} />}
+    <section className="scale-line" aria-label="Scale">
+      {run === undefined && <span className="muted">Loading the scale…</span>}
+      {run === null && <span className="muted">Run Plan on this page to read its scale.</span>}
+      {run && <ScaleBadge run={run} />}
+      {canEdit && page && project && <IconButton icon="edit" small label="Change the scale" onClick={() => setChanging(true)} />}
       {changing && page && project && <ChangeScaleDialog project={project} page={page} run={run} onClose={() => setChanging(false)} />}
     </section>
   )
 }
 
-function ScaleValue({ run, setBy }: { run: ExtractionRun; setBy: string }) {
-  const check = run.scale_check ?? null
-  // The engine read "not to scale" on the sheet (``review_reasons``): say so, not just "not found".
-  const notToScale = !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
+/** A scale the engine read "not to scale" for (``review_reasons``): say so, not just "not found". */
+function isNotToScale(run: ExtractionRun): boolean {
+  return !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
+}
+
+/** Settled when set by a person, marked on the drawing, confirmed by its printed dimensions, or the
+ *  only one on the sheet. Otherwise it is to be checked. */
+function scaleStatus(run: ExtractionRun): { tone: StatusTone; label: string; settled: boolean } {
+  const setBy = run.summary?.scale_set_by ?? ''
+  if (setBy === 'page') return { tone: 'info', label: 'Set by you', settled: true }
+  if (setBy === 'project') return { tone: 'info', label: 'Project scale', settled: true }
+  if (isNotToScale(run)) return { tone: 'info', label: 'Marked on the drawing', settled: true }
+  if (!run.scale_text) return { tone: 'warning', label: 'Check', settled: false }
+  const verdict = run.scale_check?.verdict
+  if (verdict === 'confirmed') return { tone: 'success', label: 'Confirmed by dimensions', settled: true }
+  if (verdict === 'disagrees') return { tone: 'error', label: 'Dimensions disagree', settled: false }
+  if (run.scale_confidence !== null && run.scale_confidence < 0.7) return { tone: 'warning', label: 'Confirm', settled: false }
+  return { tone: 'success', label: 'Single scale on sheet', settled: true }
+}
+
+function ScaleBadge({ run }: { run: ExtractionRun }) {
+  const { tone, label, settled } = scaleStatus(run)
+  const value = run.scale_text || (isNotToScale(run) ? 'Not to scale' : 'Not found')
+  const check = run.scale_check && !isNotToScale(run) ? describeCheck(run.scale_check, run.scale_text) : undefined
   return (
-    <p className="scale-value">
-      {run.scale_text || (notToScale ? 'Not to scale' : 'Not found')}{' '}
-      {setBy === 'page' ? (
-        <StatusBadge tone="info" label="Set by you" />
-      ) : setBy === 'project' ? (
-        <StatusBadge tone="info" label="Project scale" />
-      ) : notToScale ? (
-        <StatusBadge tone="info" label="Marked on the drawing" />
-      ) : !run.scale_text ? (
-        <StatusBadge tone="warning" label="Check" />
-      ) : check?.verdict === 'confirmed' ? (
-        <StatusBadge tone="success" label="Confirmed by dimensions" />
-      ) : check?.verdict === 'disagrees' ? (
-        <StatusBadge tone="error" label="Dimensions disagree" />
-      ) : run.scale_confidence !== null && run.scale_confidence < 0.7 ? (
-        <StatusBadge tone="warning" label="Confirm" />
-      ) : (
-        <StatusBadge tone="success" label="Single scale on sheet" />
-      )}
-    </p>
+    <span className="scale-line__value" title={check}>
+      <StatusBadge tone={tone} label={`Scale ${value}`} />
+      {/* A settled scale needs no words beside it, one to be checked does */}
+      <span className={settled ? 'visually-hidden' : 'scale-line__check'}>{label}</span>
+    </span>
   )
 }
 
-function ScaleDetails({ run, onShowGrids }: { run: ExtractionRun; onShowGrids?: () => void }) {
+function ScaleDetails({ run }: { run: ExtractionRun }) {
   // Summary keys are optional: older runs may lack some.
   const scales = run.summary?.scales_found ?? []
   const check = run.scale_check ?? null
-  const hasSpacings = (run.grid_spacings ?? []).length > 0
-  const notToScale = !run.scale_text && run.review_reasons.some((r) => r.code === 'not_to_scale')
+  const notToScale = isNotToScale(run)
   return (
     <details className="project-more">
       <summary>How it was checked</summary>
@@ -132,15 +112,6 @@ function ScaleDetails({ run, onShowGrids }: { run: ExtractionRun; onShowGrids?: 
             ))}
           </ul>
         </>
-      )}
-      {hasSpacings && onShowGrids && (
-        <p>
-          The grid spacing printed on the sheet is in the{' '}
-          <button type="button" className="link-button" onClick={onShowGrids}>
-            Grids tab
-          </button>
-          .
-        </p>
       )}
     </details>
   )
@@ -208,6 +179,10 @@ function ChangeScaleDialog({
     <>
       <Dialog open={discardWarning === null} onOpenChange={(o) => !o && onClose()} title="Change the scale">
         <FormAlert message={errors.form} />
+        {project.scale && run?.summary?.scale_set_by !== 'project' && (
+          <p className="muted">Project scale: {project.scale} (for pages whose own scale isn’t clear)</p>
+        )}
+        {page.scale && <ClearPageScale project={project} page={page} onDone={onClose} />}
         <form onSubmit={submit} noValidate>
           <TextField
             label="Scale"
@@ -248,6 +223,7 @@ function ChangeScaleDialog({
             <Button onClick={onClose}>Cancel</Button>
           </div>
         </form>
+        {run && <ScaleDetails run={run} />}
       </Dialog>
       <ConfirmDialog
         open={discardWarning !== null}
@@ -268,8 +244,8 @@ function ChangeScaleDialog({
 }
 
 /** Back to the scale read from the drawing (or the project's, where the drawing's isn't clear). */
-function ClearPageScale({ project, page }: { project: Project; page: DrawingPage }) {
-  const { save, errors, discardWarning, cancelDiscard } = useSaveScale(project, page, () => {})
+function ClearPageScale({ project, page, onDone }: { project: Project; page: DrawingPage; onDone: () => void }) {
+  const { save, errors, discardWarning, cancelDiscard } = useSaveScale(project, page, onDone)
   return (
     <>
       <Button loading={save.isPending && discardWarning === null} onClick={() => save.mutate({ scale: '', scope: 'page' })}>

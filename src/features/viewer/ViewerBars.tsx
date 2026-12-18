@@ -123,13 +123,16 @@ interface StatusBarProps {
   pageId: string
   onGo: (id: string) => void
   show: { grids: boolean; beams: boolean; columns: boolean }
+  /** Column symbols found on the plan, counted beside the Columns tick; ``columnsTitle`` says which sizes. */
+  columnCount: number | null
+  columnsTitle: string | undefined
   onShow: (key: 'grids' | 'beams' | 'columns', on: boolean) => void
   showOptions: ShowOption[]
   zoom: ZoomControls
 }
 
 /** The bar under the drawing: legend or hint, the pages, what is shown, and zoom. Nothing sits over the drawing. */
-export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show, onShow, showOptions, zoom }: StatusBarProps) {
+export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show, columnCount, columnsTitle, onShow, showOptions, zoom }: StatusBarProps) {
   const index = pages.findIndex((p) => p.id === pageId)
   const prev = index > 0 ? pages[index - 1] : undefined
   const next = index >= 0 && index < pages.length - 1 ? pages[index + 1] : undefined
@@ -175,6 +178,14 @@ export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show,
             <label key={key}>
               <input type="checkbox" className="check" checked={show[key]} onChange={(e) => onShow(key, e.target.checked)} />
               {label}
+              {key === 'columns' && columnCount !== null && (
+                <>
+                  {' '}
+                  <span className="show__count" title={columnsTitle}>
+                    {columnCount}
+                  </span>
+                </>
+              )}
             </label>
           ))}
         </div>

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import type { GridLine, GridSpacing, PageTekla } from '../../../api/types'
 import { EmptyState, ErrorState, LoadingState } from '../../../components/feedback/States'
-import { Button } from '../../../components/ui/Button'
 import { IconButton } from '../../../components/ui/IconButton'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
 import { feetInches, signedFeetInchesSixteenths } from '../../abm/format'
@@ -94,20 +93,17 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
     <div className="panel">
       <div className="panel__header">
         <h2>Grids</h2>
-        <p className="muted">The grids on this page and the spacing between them, as Export CSV and Push to Tekla send them.</p>
       </div>
-      {scale}
+      <div className="grids-tools">
+        {scale}
+        {hasRun && !runLoading && canEdit && (
+          <IconButton icon="gridPick" small tip="left" pressed={adding} label={adding ? 'Stop adding grids' : 'Add grids'} onClick={onAdd} />
+        )}
+      </div>
       {!hasRun && <p className="muted">Run Plan on this page to read its grids.</p>}
       {hasRun && runLoading && <LoadingState label="Loading the grids…" />}
       {hasRun && !runLoading && (
         <>
-          {canEdit && (
-            <div className="button-row button-row--tight">
-              <Button aria-pressed={adding} onClick={onAdd}>
-                {adding ? 'Stop adding grids' : 'Add grids'}
-              </Button>
-            </div>
-          )}
           {!exportable ? (
             <>
               <p className="muted">Only plan pages are sent to Tekla, so there is no exported spacing for this page.</p>
@@ -130,13 +126,6 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
               {exported.isFetching && exported.data && (
                 <p className="muted" role="status">
                   Updating the spacing…
-                </p>
-              )}
-              {axes.length > 0 && (
-                <p className="muted grid-note">
-                  A printed dimension sets a grid's position when it agrees with the drawing at its scale. Where it disagrees, or none is
-                  found, the distance measured on the drawing at its scale is exported, to the nearest inch.
-                  {canEdit && ' Where the two differ, you can switch a spacing to either one.'}
                 </p>
               )}
               {axes.length > 1 && (

@@ -639,11 +639,11 @@ describe('Grids: the table and the drawing together', () => {
     expect(await screen.findByRole('dialog', { name: /Delete grid “1”\?/ })).toBeInTheDocument()
   })
 
-  it('has the scale in the Grids tab, as a field to change, lit by whether it is settled', async () => {
+  it('has the scale in the Grids tab on one line, saying so when it is to be checked', async () => {
     await openGrids()
     const field = screen.getByRole('region', { name: 'Scale' })
-    expect(within(field).getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(within(field).getByRole('button', { name: 'Change the scale' })).toBeInTheDocument()
     // the mock plan's scale is read but not confirmed: to be checked
-    expect(field).toHaveAttribute('data-confirmed', 'false')
+    expect(within(field).getByText(/^(Check|Confirm)$/)).not.toHaveClass('visually-hidden')
   })
 })

@@ -15,26 +15,18 @@ import { CreateProjectDialog } from './CreateProjectDialog'
 import { ProjectCard } from './ProjectCard'
 
 const PAGE_SIZE = 24
-const STATUS_OPTIONS = [
-  { value: 'current', label: 'Current' },
-  { value: 'active', label: 'In progress' },
-  { value: 'finalized', label: 'Finalised' },
-  { value: 'archived', label: 'Archived' },
-  { value: 'all', label: 'All' },
-]
 const SORT_OPTIONS = [
   { value: 'opened', label: 'Last opened' },
   { value: 'name', label: 'Name' },
   { value: 'look', label: 'Most to look at' },
 ]
 
-type Pill = 'all' | 'look' | 'running' | 'clear'
-const PILL_PROGRESS: Record<Pill, ProjectFilters['progress']> = { all: undefined, look: 'look', running: 'running', clear: 'clear' }
+type Pill = 'all' | 'look' | 'running' | 'clear' | 'archived'
+const PILL_PROGRESS: Record<Pill, ProjectFilters['progress']> = { all: undefined, look: 'look', running: 'running', clear: 'clear', archived: undefined }
 
 export function ProjectsPage() {
   const { can } = useAuth()
   const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<NonNullable<ProjectFilters['status']>>('current')
   const [pill, setPill] = useState<Pill>('all')
   const [ordering, setOrdering] = useState<NonNullable<ProjectFilters['ordering']>>('opened')
   const [offset, setOffset] = useState(0)
@@ -44,30 +36,38 @@ export function ProjectsPage() {
   const canCreate = can('projects.create')
   const dragging = useDropFiles((files) => setCreating({ files }), { enabled: canCreate && !creating })
 
+  // Archived projects appear only under their own pill, and every other pill leaves them out.
+  const status = pill === 'archived' ? 'archived' : 'current'
   const filters: ProjectFilters = { search: debouncedSearch, status, progress: PILL_PROGRESS[pill], ordering, limit: PAGE_SIZE, offset }
   const query = useQuery({
     queryKey: ['projects', filters],
     queryFn: () => listProjects(filters),
     placeholderData: keepPreviousData,
   })
-  // The pills' totals follow the search and status, not the pill itself.
+  // The pills' totals follow the search, not the pill itself.
   const counts = useQuery({
-    queryKey: ['projects', 'counts', { search: debouncedSearch, status }],
-    queryFn: () => getProjectCounts({ search: debouncedSearch, status }),
+    queryKey: ['projects', 'counts', { search: debouncedSearch, status: 'current' }],
+    queryFn: () => getProjectCounts({ search: debouncedSearch, status: 'current' }),
     placeholderData: keepPreviousData,
   })
-  const filtered = Boolean(debouncedSearch) || status !== 'current' || pill !== 'all'
+  const archivedCounts = useQuery({
+    queryKey: ['projects', 'counts', { search: debouncedSearch, status: 'archived' }],
+    queryFn: () => getProjectCounts({ search: debouncedSearch, status: 'archived' }),
+    placeholderData: keepPreviousData,
+  })
+  const failedCounts = [counts, archivedCounts].filter((q) => q.error && !q.data)
+  const filtered = Boolean(debouncedSearch) || pill !== 'all'
   const total = query.data?.count ?? 0
   const pills: PillItem<Pill>[] = [
     { key: 'all', label: 'All', count: counts.data?.all },
     { key: 'look', label: 'Needs a look', count: counts.data?.look },
     { key: 'running', label: 'In progress', count: counts.data?.running },
     { key: 'clear', label: 'All clear', count: counts.data?.clear },
+    { key: 'archived', label: 'Archived', count: archivedCounts.data?.all },
   ]
 
   function clearFilters() {
     setSearch('')
-    setStatus('current')
     setPill('all')
     setOffset(0)
   }
@@ -121,21 +121,12 @@ export function ProjectsPage() {
             setOffset(0)
           }}
         />
-        <SelectField
-          label="Status"
-          options={STATUS_OPTIONS}
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value as typeof status)
-            setOffset(0)
-          }}
-        />
       </div>
 
-      {counts.error && !counts.data && (
+      {failedCounts.length > 0 && (
         <div className="notice notice--compact projects-bar__error" role="alert">
           <span>Could not load the totals on the filters above.</span>
-          <Button variant="secondary" onClick={() => void counts.refetch()}>
+          <Button variant="secondary" onClick={() => failedCounts.forEach((q) => void q.refetch())}>
             Try again
           </Button>
         </div>

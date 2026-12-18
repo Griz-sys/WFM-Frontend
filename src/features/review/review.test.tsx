@@ -359,13 +359,13 @@ describe('Removing a column', () => {
     await openProcessedPage()
     await screen.findByRole('list', { name: 'Members' })
     const [first] = await screen.findAllByRole('button', { name: /^Column 1:/ })
-    expect(screen.getByText('Column (3)')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument()
     await userEvent.click(first!)
     const dialog = await screen.findByRole('dialog', { name: 'Remove this column?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove column' }))
-    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: 'Columns 2' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
-    expect(await screen.findByText('Column (3)')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled()
   })
 
@@ -375,12 +375,12 @@ describe('Removing a column', () => {
     const [first] = await screen.findAllByRole('button', { name: /^Column 1:/ })
     await userEvent.click(first!)
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove this column?' })).getByRole('button', { name: 'Remove column' }))
-    await screen.findByText('Column (2)')
+    await screen.findByRole('checkbox', { name: 'Columns 2' })
     await userEvent.click(screen.getByRole('button', { name: 'Remove all like this' }))
     // The mock's other columns are a square and a round tube: none drawn like the "I".
     const dialog = await screen.findByRole('dialog', { name: 'No other column is drawn like it' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'OK' }))
-    expect(screen.getByText('Column (2)')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns 2' })).toBeInTheDocument()
   })
 
   it('offers no removal to viewers', async () => {
@@ -467,7 +467,7 @@ describe('Remove in box', () => {
   it('removes the columns and members in a box, and Undo brings them back', async () => {
     await openProcessedPage()
     await screen.findByRole('list', { name: 'Members' })
-    expect(screen.getByText('Column (3)')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument()
     await toolsMenu(/^Remove in box/)
     expect(screen.getByText(/Drag a box around the false finds to remove/)).toBeInTheDocument()
     await dragBox([440, 120], [480, 80]) // round the "I" column at (460, 95)
@@ -475,9 +475,9 @@ describe('Remove in box', () => {
     expect(within(dialog).getByLabelText(/1 column/)).toBeChecked()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(/Removed 1 column/)).toBeInTheDocument()
-    expect(await screen.findByText('Column (2)')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: 'Columns 2' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
-    expect(await screen.findByText('Column (3)')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument()
   })
 
   it('deletes the grids with a bubble in the box, and Undo brings them back', async () => {

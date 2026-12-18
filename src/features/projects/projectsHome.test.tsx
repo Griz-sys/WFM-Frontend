@@ -88,6 +88,24 @@ describe('Projects home', () => {
     await waitFor(() => expect(names()).toEqual(['Eastfield Plant']))
   })
 
+  it('lists archived projects only under their own pill, in place of a status filter', async () => {
+    seed()
+    mockProjects.create('Old Depot', OWNER, {}, 'archived')
+    renderApp('/projects')
+    await cardOf('Trinity School')
+    const pills = screen.getByRole('group', { name: 'Show projects' })
+    await waitFor(() => expect(within(pills).getByRole('button', { name: /^Archived 1/ })).toBeInTheDocument())
+    expect(within(pills).getByRole('button', { name: /^All 4/ })).toBeInTheDocument()
+    expect(names()).not.toContain('Old Depot')
+    expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument()
+
+    await userEvent.click(within(pills).getByRole('button', { name: /^Archived/ }))
+    await waitFor(() => expect(names()).toEqual(['Old Depot']))
+
+    await userEvent.click(within(pills).getByRole('button', { name: /^All 4/ }))
+    await waitFor(() => expect(names()).toHaveLength(4))
+  })
+
   it('searches by name, and the pill counts follow the search', async () => {
     seed()
     renderApp('/projects')

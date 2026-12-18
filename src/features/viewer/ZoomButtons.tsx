@@ -1,7 +1,8 @@
 import { IconButton } from '../../components/ui/IconButton'
 import type { ZoomControls } from './DrawingStage'
 
-/** Zoom out, zoom in and fit, for the bar under a drawing. The level is read out for screen readers. */
+/** Zoom out, zoom in and fit plan, for the bar under a drawing. The level is read out for screen readers.
+ *  Fitting the whole sheet is the F key only. */
 export function ZoomButtons({ zoom }: { zoom: ZoomControls }) {
   return (
     <>
@@ -10,8 +11,7 @@ export function ZoomButtons({ zoom }: { zoom: ZoomControls }) {
         Zoom {Math.round(zoom.zoom * 100)}%
       </span>
       <IconButton icon="zoomIn" small variant="flat" tip="up" label="Zoom in" disabled={!zoom.canIn} onClick={zoom.in} />
-      <IconButton icon="fit" small variant="flat" tip="up" label="Fit drawing (F)" onClick={zoom.fit} />
-      {zoom.fitPlan && <IconButton icon="grid" small variant="flat" tip="left" label="Fit plan" onClick={zoom.fitPlan} />}
+      {zoom.fitPlan && <IconButton icon="fitPlan" small variant="flat" tip="left" label="Fit plan" onClick={zoom.fitPlan} />}
     </>
   )
 }

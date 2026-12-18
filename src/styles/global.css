@@ -249,7 +249,8 @@ a.button { text-decoration: none; justify-content: center; }
 /* --- Forms --------------------------------------------------------------------------- */
 .field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-4); flex: 1; }
 .field__label { font-weight: 600; font-size: 0.95rem; }
-.field__control {
+.field__control,
+.input {
   font: inherit;
   min-height: 40px;
   padding: var(--space-2) var(--space-3);
@@ -258,7 +259,8 @@ a.button { text-decoration: none; justify-content: center; }
   border: 1px solid var(--color-text-muted);
   border-radius: var(--radius);
 }
-.field__control[aria-invalid='true'] { border-color: var(--color-error); border-width: 2px; }
+.field__control[aria-invalid='true'],
+.input[aria-invalid='true'] { border-color: var(--color-error); border-width: 2px; }
 .field__hint { margin: 0; font-size: 0.875rem; color: var(--color-text-muted); }
 .field__error { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-error); }
 .field-row { display: flex; gap: var(--space-4); flex-wrap: wrap; }
@@ -907,8 +909,8 @@ button.grid-dock__label:focus-visible { outline: 2px solid #7c3aed; outline-offs
 .grid-form__repeated p { margin: 0; }
 .column-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .column-overlay[data-clickable] rect, .column-overlay[data-clickable] circle { pointer-events: all; cursor: pointer; }
-.column-overlay[data-clickable] rect:hover, .column-overlay[data-clickable] circle:hover { fill: rgb(234 88 12 / 30%); }
-.column-overlay rect, .column-overlay__key { fill: rgb(234 88 12 / 12%); stroke: #c2410c; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.column-overlay[data-clickable] rect:hover, .column-overlay[data-clickable] circle:hover { fill: rgb(47 86 201 / 36%); }
+.column-overlay rect, .column-overlay__key { fill: var(--extracted-fill); stroke: var(--extracted-stroke); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 
 /* --- Finalisation (Phase 15) ------------------------------------------------------------ */
 .finalize { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -1005,7 +1007,7 @@ button.grid-dock__label:focus-visible { outline: 2px solid #7c3aed; outline-offs
   display: none;
 }
 .ops-audit__details { max-width: 32rem; font-size: 0.8rem; word-break: break-word; }
-.column-overlay circle { fill: rgb(234 88 12 / 12%); stroke: #c2410c; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.column-overlay circle { fill: var(--extracted-fill); stroke: var(--extracted-stroke); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 
 /* Find similar: what a click on a missed column symbol added. */
 .similar-result { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 0.85rem; }
@@ -1138,7 +1140,6 @@ button.grid-dock__label:focus-visible { outline: 2px solid #7c3aed; outline-offs
 .col-grid__plan[data-mode='select'] { cursor: crosshair; }
 /* Grids panel */
 /* flex-shrink: the panel is a fixed-height flex column: an item with overflow set would be squeezed to nothing once the content is taller than it */
-.grid-note { margin: 0; font-size: 0.8rem; }
 .grid-views { flex-shrink: 0; align-self: flex-start; max-width: 100%; }
 .grid-axis { margin-top: var(--space-4); overflow-x: auto; flex-shrink: 0; }
 .grid-axis caption { text-align: left; font-weight: 600; padding-bottom: var(--space-1); }

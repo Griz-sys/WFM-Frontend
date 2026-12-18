@@ -164,9 +164,10 @@ describe('Grids panel', () => {
     expect(within(row).getByText("Scaled (printed 16'-5\" disagrees)")).toBeInTheDocument()
   })
 
-  it('explains which value is exported', () => {
+  it('leaves out the paragraph explaining which value is exported', () => {
     setup()
-    expect(screen.getByText(/measured on the drawing at its scale/)).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'All spacings' })).toBeInTheDocument()
+    expect(screen.queryByText(/measured on the drawing at its scale/)).not.toBeInTheDocument()
   })
 
   it('says which grids the project grid table placed', async () => {

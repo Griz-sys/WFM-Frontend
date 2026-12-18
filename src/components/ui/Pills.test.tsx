@@ -24,6 +24,11 @@ describe('Pills', () => {
     expect(screen.getByRole('button', { name: 'All clear' })).toBeInTheDocument()
   })
 
+  it('draws an icon before the label without changing the button’s name', () => {
+    render(<Pills label="Show members" items={[{ key: 'look', label: 'Needs a look', count: 3, icon: 'warn' }]} value="look" onChange={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Needs a look 3' }).querySelector('svg')).toBeInTheDocument()
+  })
+
   it('gives the key of the one clicked', async () => {
     const onChange = vi.fn()
     render(<Pills label="Show projects" items={items} value="all" onChange={onChange} />)

@@ -424,7 +424,7 @@ describe('Page workspace', () => {
     await runPlan()
     await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     const field = within(dialog).getByRole('combobox', { name: 'Scale' })
     await userEvent.clear(field)
@@ -439,9 +439,10 @@ describe('Page workspace', () => {
     expect(await screen.findByText(/Scale 1\/4" = 1'-0" saved: 1 page run again/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(await within(panel).findByText('Set by you')).toBeInTheDocument()
-    expect(within(panel).getByText(/^1\/4" = 1'-0"/)).toBeInTheDocument()
+    expect(within(panel).getByText(/Scale 1\/4" = 1'-0"/)).toBeInTheDocument()
 
-    await userEvent.click(within(panel).getByRole('button', { name: 'Use the drawing’s scale' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use the drawing’s scale' }))
     await waitFor(() => expect(within(panel).queryByText('Set by you')).not.toBeInTheDocument())
   })
 
@@ -450,7 +451,7 @@ describe('Page workspace', () => {
     await runPlan() // its scale is 1/8" but unconfirmed (several on the sheet)
     await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     await userEvent.click(within(dialog).getByRole('radio', { name: 'All pages in the project' }))
     expect(within(dialog).getByText(/Pages with a clear printed scale keep their own/)).toBeInTheDocument()
@@ -459,7 +460,8 @@ describe('Page workspace', () => {
     await userEvent.type(field, '3/16" = 1\'-0"')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and run again' }))
     expect(await within(panel).findByText('Project scale')).toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: 'Use the drawing’s scale' })).not.toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
+    expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: 'Use the drawing’s scale' })).not.toBeInTheDocument()
   })
 
   it('asks before replacing a page’s edits when the scale changes', async () => {
@@ -469,7 +471,7 @@ describe('Page workspace', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save changes' })) // someone edited the page
     await screen.findByText('Saved')
     await userEvent.click(tab('Grids'))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Change' }))
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and run again' }))
     const confirm = await screen.findByRole('dialog', { name: 'This page has review work' })
@@ -480,7 +482,7 @@ describe('Page workspace', () => {
   it('offers no scale change to viewers', async () => {
     await openViewer(1, 'viewer')
     await userEvent.click(tab('Grids'))
-    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Change the scale' })).not.toBeInTheDocument()
   })
 
   it('viewers can look but not run', async () => {
@@ -549,7 +551,7 @@ describe('Slim page list (Step B)', () => {
     )
     renderApp(`/projects/${project.id}/pages/${page1!.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
-    expect(await screen.findByText('Column (3)')).toBeInTheDocument() // page 1's own overlays
+    expect(await screen.findByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument() // page 1's own overlays
     await userEvent.click(nextPage())
     await screen.findByRole('heading', { level: 1, name: /^Page 2 of 3/ })
     return { releaseDetail }
@@ -560,7 +562,7 @@ describe('Slim page list (Step B)', () => {
 
     // Page 2 from its list item: no overlays or counts (not page 1's either), and no crash.
     expect(screen.getByText('Loading the drawing overlays…')).toBeInTheDocument()
-    expect(screen.queryByText(/^Column \(/)).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns' })).toBeInTheDocument() // no count: not page 1's
     await userEvent.click(tab('Page'))
     expect(within(screen.getByRole('tabpanel')).getByText('Loading the page analysis…')).toBeInTheDocument()
     expect(within(screen.getByRole('tabpanel')).getByText('Loading the grid intersections…')).toBeInTheDocument()
@@ -569,8 +571,8 @@ describe('Slim page list (Step B)', () => {
 
     releaseDetail()
     await waitFor(() => expect(screen.queryByText('Loading the drawing overlays…')).not.toBeInTheDocument())
-    expect(screen.queryByText(/^Column \(/)).not.toBeInTheDocument() // page 2 has none
-    expect(within(screen.getByRole('tabpanel')).getByText(/^1\/8" = 1'-0"/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns' })).toBeInTheDocument() // page 2 has none
+    expect(within(screen.getByRole('tabpanel')).getByText(/Scale 1\/8" = 1'-0"/)).toBeInTheDocument()
     await userEvent.click(tab('Page'))
     expect(within(screen.getByRole('tabpanel')).getByText('1,234')).toBeInTheDocument() // page 2's vector lines
   })
@@ -610,6 +612,30 @@ describe('Team feedback, 10 Dec 2026', () => {
     await openViewer()
     await userEvent.click(screen.getByRole('button', { name: 'Run extraction' }))
     expect(await screen.findByRole('button', { name: 'Run extraction again' })).toBeInTheDocument()
+  })
+
+  it('pops up an alert on the run button when an older Steelo read the page', async () => {
+    mockDrawings.outdate([1])
+    await openViewer()
+    await runPlan()
+    const alert = await screen.findByRole('group', { name: 'Older version' })
+    expect(within(alert).getByRole('alert')).toHaveTextContent('Run again to read it with the latest rules')
+    expect(screen.queryByRole('button', { name: /Older version · run again/ })).not.toBeInTheDocument()
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Run again' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Run page 1 again?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('group', { name: 'Older version' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run extraction again' })).toHaveAccessibleDescription(/older version/i)
+  })
+
+  it('offers Fit plan under the drawing, and Fit drawing only as the F key', async () => {
+    await openViewer()
+    await runPlan()
+    expect(await screen.findByRole('button', { name: 'Fit plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fit drawing/ })).not.toBeInTheDocument()
   })
 
   it('offers no run from the drawing to viewers', async () => {

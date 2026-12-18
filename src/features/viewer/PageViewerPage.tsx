@@ -67,6 +67,7 @@ import { pagerLabel, pagerNote } from './pageLabels'
 import { RunButton } from './RunButton'
 import { middleOf, nearestGridPointOf } from './sheetPoints'
 import { toolHint } from './toolHint'
+import { columnBreakdown } from './columnSymbols'
 import { ViewerLegend } from './ViewerLegend'
 import { ViewerStatusBar, ViewerTopBar, type PagerPage, type Tool } from './ViewerBars'
 
@@ -888,7 +889,7 @@ export function PageViewerPage() {
     thicknessLoading: thickness.isPending,
     movable: Boolean(movable) && showLabels,
   })
-  const legend = <ViewerLegend columns={showLabels ? detailRun?.columns : undefined} hasMembers={liveMembers.length > 0} teklaColours={teklaColours} />
+  const legend = <ViewerLegend hasExtracted={liveMembers.length > 0 || Boolean(detailRun?.columns?.length)} hasMembers={liveMembers.length > 0} teklaColours={teklaColours} />
 
   // ---- the panel: members, grids, page ----
   const detailNode: ReactNode = bulkEditing ? (
@@ -959,16 +960,6 @@ export function PageViewerPage() {
 
   const notes = (
     <>
-      {current.current_run?.engine_outdated && (
-        <button
-          type="button"
-          className="status-badge status-badge--warning"
-          title={`Read with Steelo ${current.current_run.engine_version}; now ${current.current_run.current_engine_version ?? 'newer'}. Run again to read it with the latest rules.`}
-          onClick={() => (setTab('page'), setPanelOpen(true))}
-        >
-          Older version · run again
-        </button>
-      )}
       {detail?.current_run?.summary?.grids_changed && (
         <button
           type="button"
@@ -1144,6 +1135,8 @@ export function PageViewerPage() {
                 pageId={pageId}
                 onGo={goToPage}
                 show={{ grids: showGrids, beams: showBeams, columns: showColumns }}
+                columnCount={detailRun?.columns?.length || null}
+                columnsTitle={detailRun?.columns?.length ? columnBreakdown(detailRun.columns) : undefined}
                 onShow={(key, on) => (key === 'grids' ? setShowGrids(on) : key === 'beams' ? setShowBeams(on) : setShowColumns(on))}
                 showOptions={showOptions}
                 zoom={zoom}
@@ -1225,7 +1218,6 @@ export function PageViewerPage() {
                       page={detail}
                       project={project.data}
                       canEdit={canRun}
-                      onShowGrids={() => setTab('grids')}
                     />
                   }
                   onSelect={showGridFromList}

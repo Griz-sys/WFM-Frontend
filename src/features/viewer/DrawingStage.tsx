@@ -44,8 +44,6 @@ export interface ZoomControls {
   canIn: boolean
   out: () => void
   in: () => void
-  /** Fit the whole page. */
-  fit: () => void
   /** Zoom to the plan (its grids), when it has any. */
   fitPlan: (() => void) | null
 }
@@ -534,7 +532,6 @@ export function DrawingStage(props: DrawingStageProps) {
       canIn: zoom < MAX_ZOOM,
       out: () => step(-1),
       in: () => step(1),
-      fit: () => setFit('page'),
       fitPlan: planBox && viewport ? fitPlan : null,
         }}
       />

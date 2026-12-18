@@ -1023,11 +1023,11 @@ describe('Wireframe', () => {
 })
 
 describe('Column symbols on the drawing', () => {
-  it('outlines each column found on the plan and lists it in the legend', async () => {
+  it('outlines each column found on the plan and counts them beside the Columns tick', async () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}`)
-    const legend = await screen.findByRole('list', { name: 'Legend' })
-    expect(within(legend).getByText('Column (3)')).toHaveAttribute('title', '1 I, 1 square, 1 round')
+    const columns = await screen.findByRole('checkbox', { name: 'Columns 3' })
+    expect(columns.closest('label')!.querySelector('.show__count')).toHaveAttribute('title', '1 I, 1 square, 1 round')
     await waitFor(() => expect(container.querySelectorAll('.column-overlay rect')).toHaveLength(2))
     expect(container.querySelectorAll('.column-overlay circle')).toHaveLength(1) // the round tube
     const titles = [...container.querySelectorAll('.column-overlay title')].map((t) => t.textContent)

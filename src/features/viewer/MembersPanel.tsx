@@ -72,7 +72,7 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
           { key: 'all', label: 'All', count: count('all') },
           { key: 'beam', label: 'Beams', count: count('beam') },
           { key: 'column', label: 'Columns', count: count('column') },
-          { key: 'look', label: 'Needs a look', count: count('look') },
+          { key: 'look', label: 'Needs a look', count: count('look'), icon: 'warn' },
         ]}
       />
       {header}

@@ -54,7 +54,7 @@ describe('Projects list', () => {
     renderApp('/projects')
     const mall = (await screen.findByRole('link', { name: 'New Mall' })).closest('li')!
     expect(within(mall).queryByText('Active')).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Status'), 'archived')
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show projects' })).getByRole('button', { name: /^Archived/ }))
     const depot = (await screen.findByRole('link', { name: 'Old Depot' })).closest('li')!
     expect(within(depot).getByText('Archived')).toBeInTheDocument()
   })
@@ -67,14 +67,14 @@ describe('Projects list', () => {
     expect(within(card).getByText('No drawings')).toBeInTheDocument()
   })
 
-  it('separates archived projects behind the status filter', async () => {
+  it('separates archived projects behind their own pill', async () => {
     mockProjects.create('Old Depot', OWNER, {}, 'archived')
     mockProjects.create('New Mall', OWNER)
     signedInAs(OWNER)
     renderApp('/projects')
     await screen.findByRole('link', { name: 'New Mall' })
     expect(screen.queryByRole('link', { name: 'Old Depot' })).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Status'), 'archived')
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show projects' })).getByRole('button', { name: /^Archived/ }))
     expect(await screen.findByRole('link', { name: 'Old Depot' })).toBeInTheDocument()
   })
 
