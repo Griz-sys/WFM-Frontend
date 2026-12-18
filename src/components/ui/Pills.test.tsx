@@ -29,6 +29,27 @@ describe('Pills', () => {
     expect(screen.getByRole('button', { name: 'Needs a look 3' }).querySelector('svg')).toBeInTheDocument()
   })
 
+  it('can show only the icon, the label staying the name and the tooltip', () => {
+    render(
+      <Pills
+        label="Show members"
+        items={[
+          { key: 'look', label: 'Needs a look', count: 3, icon: 'warn', hideLabel: true },
+          { key: 'all', label: 'All', count: 12 },
+        ]}
+        value="all"
+        onChange={() => {}}
+      />,
+    )
+    const look = screen.getByRole('button', { name: 'Needs a look 3' })
+    expect(look).toHaveAttribute('title', 'Needs a look')
+    expect(look.querySelector('svg')).toBeInTheDocument()
+    expect(look.querySelector('.visually-hidden')).toHaveTextContent('Needs a look')
+    const all = screen.getByRole('button', { name: 'All 12' })
+    expect(all).not.toHaveAttribute('title')
+    expect(all.querySelector('.visually-hidden')).not.toBeInTheDocument()
+  })
+
   it('gives the key of the one clicked', async () => {
     const onChange = vi.fn()
     render(<Pills label="Show projects" items={items} value="all" onChange={onChange} />)
