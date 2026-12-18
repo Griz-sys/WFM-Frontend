@@ -260,7 +260,8 @@ h2 { letter-spacing: -0.01em; }
 
 /* --- Drawing workspace -------------------------------------------------------------------- */
 .stage { border: none; border-radius: var(--radius-lg); box-shadow: var(--neu-raised-sm); }
-.stage__scroll { box-shadow: var(--neu-inset-sm); }
+/* The drawing sits on white, like the sheet itself, in the dark theme too */
+.stage__scroll { background: #fff; box-shadow: var(--neu-inset-sm); }
 .stage__hint, .stage__notice { background: var(--color-surface-raised); box-shadow: var(--neu-raised-sm); }
 .quantities tr[data-selected] td { background: var(--color-primary-soft); }
 
