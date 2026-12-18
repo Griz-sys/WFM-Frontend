@@ -47,10 +47,17 @@ export function elementColour(
   return (element.source_member && teklaColour(data, element.source_member)) || 'unsent'
 }
 
+/** The id one step down (+1) or up (-1) from ``selectedId`` in ``ids``, round again at either
+ *  end. With none selected (or one not in the list) it is the first going down, the last going up. */
+export function stepId(ids: string[], selectedId: string | null, by: 1 | -1): string | null {
+  if (!ids.length) return null
+  const at = selectedId ? ids.indexOf(selectedId) : -1
+  if (at < 0) return (by > 0 ? ids[0] : ids[ids.length - 1])!
+  return ids[(at + by + ids.length) % ids.length]!
+}
+
 /** The member after ``selectedId`` in ``ids`` (the first when none or the last is selected):
  *  "Next" through the members of one colour. */
 export function nextId(ids: string[], selectedId: string | null): string | null {
-  if (!ids.length) return null
-  const at = selectedId ? ids.indexOf(selectedId) : -1
-  return ids[(at + 1) % ids.length]!
+  return stepId(ids, selectedId, 1)
 }

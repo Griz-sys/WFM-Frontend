@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/Field'
 import { REVIEW_STATUS } from '../../review/reviewStatus'
 import { countedElsewhere, isColumnMember, labelExtras, lengthNote, matchNote, memberKind, MEMBER_KINDS, sectionName, weightPerFoot } from '../memberAppearance'
+import { stepId } from '../teklaColours'
 
 interface QuantitiesPanelProps {
   members: ExtractedMember[]
@@ -78,6 +79,34 @@ export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSel
     }
     return [...byKey]
   }, [visible])
+  // The members in the order the rows read, a group's members after its heading.
+  const order = useMemo(() => groups.flatMap(([, group]) => group.map((m) => m.id)), [groups])
+  // ↑ / ↓ select the member above / below the highlighted one, as clicking its row would.
+  const tableRef = useRef<HTMLDivElement>(null)
+  const refocus = useRef<string | null>(null)
+  useEffect(() => {
+    if (!selectedId || !order.includes(selectedId)) return
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.defaultPrevented) return
+      if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('[role="dialog"]')) return
+      const target = event.target as HTMLElement
+      const typing = target instanceof HTMLInputElement ? !['checkbox', 'radio', 'button'].includes(target.type) : ['TEXTAREA', 'SELECT'].includes(target.tagName)
+      if (typing || target.isContentEditable) return
+      const id = stepId(order, selectedId, event.key === 'ArrowDown' ? 1 : -1)
+      if (!id) return
+      event.preventDefault() // not also scroll the panel
+      // Keyboard focus follows the highlight when it was on the list.
+      refocus.current = tableRef.current?.contains(document.activeElement) ? id : null
+      onSelect(id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [order, selectedId, onSelect])
+  useEffect(() => {
+    if (!selectedId || refocus.current !== selectedId) return
+    refocus.current = null
+    rowRefs.current.get(selectedId)?.querySelector<HTMLElement>('button.link-button')?.focus({ preventScroll: true })
+  }, [selectedId])
   const showFlags = useMemo(() => visible.some((m) => flagsText(m) !== ''), [visible])
   const toggleGroup = (key: string) =>
     setOpened((current) => {
@@ -201,9 +230,11 @@ export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSel
       {!loading && members.length > 0 && visible.length === 0 && <p className="muted">No sections match “{search}”.</p>}
 
       {visible.length > 0 && (
-        <div className="panel__table">
+        <div className="panel__table" ref={tableRef}>
           <table className="table table--compact quantities">
-            <caption className="visually-hidden">Detected members. Select one to show it on the drawing.</caption>
+            <caption className="visually-hidden">
+              Detected members. Select one to show it on the drawing; the up and down arrow keys then move to the member above or below.
+            </caption>
             <thead>
               <tr>
                 {bulkActions && (
