@@ -385,8 +385,9 @@ button.pin { cursor: pointer; }
 .ws-panel .pane > .panel { height: auto; padding: 0; overflow: visible; }
 .page-tab { display: flex; flex-direction: column; gap: 18px; }
 .viewer-members { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-/* Five pills on one row in the narrow panel; a count too wide for it scrolls inside the tray */
-.viewer-members .pills { align-self: stretch; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+/* Five pills on one row in the narrow panel; a count too wide for it scrolls inside the tray.
+   flex: none, as an overflowing box may otherwise shrink to nothing in this column once the list is long. */
+.viewer-members .pills { align-self: stretch; flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .viewer-members .pills button { flex: 1 1 auto; justify-content: center; padding: 6px 5px; gap: 3px; font-size: 0.76rem; }
 .members-list { list-style: none; margin: 0 -6px; padding: 2px 6px; display: flex; flex-direction: column; }
 .mrow { display: flex; align-items: center; border-radius: 10px; border-left: 3px solid transparent; }
