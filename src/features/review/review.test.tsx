@@ -56,6 +56,18 @@ async function openProcessedPage(role: 'owner' | 'viewer' = 'owner') {
 const memberButton = (n: number, name = 'W12X26') => screen.getByRole('button', { name: `${name}, member ${n}. Show on drawing` })
 const editor = () => screen.getByRole('region', { name: /member \d+$/ })
 
+/** Drags a box on the drawing between two PDF points (the mock page's crop starts at 500, 400). */
+async function dragBox([x1, y1]: [number, number], [x2, y2]: [number, number]) {
+  const drawing = screen.getByRole('img', { name: /Drawing/ })
+  const zoom = Number(drawing.dataset.zoom)
+  const screenPoint = (x: number, y: number) => ({ clientX: (x - 500) * zoom, clientY: (1684 - 400 - y) * zoom })
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', target: drawing, coords: screenPoint(x1, y1) },
+    { target: drawing, coords: screenPoint(x2, y2) },
+    { keys: '[/MouseLeft]', target: drawing, coords: screenPoint(x2, y2) },
+  ])
+}
+
 async function select(n: number, name = 'W12X26') {
   await screen.findByRole('table', { name: /Detected members/ })
   await userEvent.click(screen.getByRole('button', { name: `Edit ${name}, member ${n}` }))
@@ -289,6 +301,75 @@ describe('Choosing several members', () => {
   it('offers no tick boxes to viewers', async () => {
     await openProcessedPage('viewer')
     expect(screen.queryByRole('checkbox', { name: /^Choose/ })).not.toBeInTheDocument()
+  })
+
+  describe('with a box dragged on the drawing', () => {
+    // The mock members' labels are centred at x = 120, 170 and 220 (y = 105).
+    const round1and2: [[number, number], [number, number]] = [[100, 120], [200, 90]]
+
+    it('ticks the members inside the box, ready to accept together', async () => {
+      await openProcessedPage()
+      await screen.findByRole('table', { name: /Detected members/ })
+      await userEvent.click(screen.getByRole('button', { name: 'Choose in box' }))
+      expect(screen.getByText(/Drag a box around the members to choose/)).toBeInTheDocument()
+      await dragBox(...round1and2)
+      const bar = await screen.findByRole('group', { name: 'Chosen members' })
+      expect(within(bar).getByText('2 members chosen')).toBeInTheDocument()
+      expect(tickBox(1)).toBeChecked()
+      expect(tickBox(2)).toBeChecked()
+      expect(tickBox(3, 'HSS6X6X1/4')).not.toBeChecked()
+      expect(screen.getByRole('button', { name: 'Choose in box' })).toHaveAttribute('aria-pressed', 'false') // one box, then done
+      await userEvent.click(within(bar).getByRole('button', { name: 'Accept' }))
+      expect(await screen.findByText('Accepted 2 members')).toBeInTheDocument()
+    })
+
+    it('marks the chosen members on the drawing in words too, not by colour alone', async () => {
+      const { container } = await openProcessedPage()
+      await screen.findByRole('table', { name: /Detected members/ })
+      await userEvent.click(screen.getByRole('button', { name: 'Choose in box' }))
+      await dragBox(...round1and2)
+      await screen.findByRole('group', { name: 'Chosen members' })
+      const chosen = () => container.querySelectorAll('.member-overlay rect[data-chosen]')
+      await waitFor(() => expect(chosen()).toHaveLength(2))
+      expect(chosen()[0]!.querySelector('title')).toHaveTextContent(/, chosen$/)
+      expect(container.querySelectorAll('.member-overlay rect')).toHaveLength(3) // the third is not chosen
+    })
+
+    it('adds to the members already ticked in the list', async () => {
+      await openProcessedPage()
+      await screen.findByRole('table', { name: /Detected members/ })
+      await userEvent.click(tickBox(3, 'HSS6X6X1/4'))
+      await userEvent.click(screen.getByRole('button', { name: 'Choose in box' }))
+      await dragBox(...round1and2)
+      const bar = await screen.findByRole('group', { name: 'Chosen members' })
+      expect(within(bar).getByText('3 members chosen')).toBeInTheDocument()
+    })
+
+    it('says so when the box holds no member, and ticks nothing', async () => {
+      await openProcessedPage()
+      await screen.findByRole('table', { name: /Detected members/ })
+      await userEvent.click(screen.getByRole('button', { name: 'Choose in box' }))
+      await dragBox([700, 500], [760, 460])
+      expect(await screen.findByText('No members in that box')).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Chosen members' })).not.toBeInTheDocument()
+    })
+
+    it('stops choosing when the button is pressed again', async () => {
+      await openProcessedPage()
+      await screen.findByRole('table', { name: /Detected members/ })
+      const button = screen.getByRole('button', { name: 'Choose in box' })
+      await userEvent.click(button)
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+      await userEvent.click(button)
+      expect(button).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.queryByText(/Drag a box around the members to choose/)).not.toBeInTheDocument()
+    })
+
+    it('is not offered to viewers', async () => {
+      await openProcessedPage('viewer')
+      await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
+      expect(screen.queryByRole('button', { name: 'Choose in box' })).not.toBeInTheDocument()
+    })
   })
 })
 
@@ -1009,17 +1090,6 @@ describe('Page area', () => {
 })
 
 describe('Remove in box', () => {
-  async function dragBox([x1, y1]: [number, number], [x2, y2]: [number, number]) {
-    const drawing = screen.getByRole('img', { name: /Drawing/ })
-    const zoom = Number(drawing.dataset.zoom)
-    const screenPoint = (x: number, y: number) => ({ clientX: (x - 500) * zoom, clientY: (1684 - 400 - y) * zoom })
-    await userEvent.pointer([
-      { keys: '[MouseLeft>]', target: drawing, coords: screenPoint(x1, y1) },
-      { target: drawing, coords: screenPoint(x2, y2) },
-      { keys: '[/MouseLeft]', target: drawing, coords: screenPoint(x2, y2) },
-    ])
-  }
-
   it('removes the columns and members in a box, and Undo brings them back', async () => {
     await openProcessedPage()
     await screen.findByRole('table', { name: /Detected members/ })

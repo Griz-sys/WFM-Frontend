@@ -18,6 +18,9 @@ interface QuantitiesPanelProps {
   /** Review progress/actions and the selected member's editor, shown above the list. */
   children?: ReactNode
   onAdd?: () => void
+  /** The ids of the ticked members. Kept by the page: a box dragged on the drawing ticks some too. */
+  ticked: ReadonlySet<string>
+  onTick: (ids: string[], on: boolean) => void
   /** Actions for the members ticked in the list; no tick boxes without it. */
   bulkActions?: (chosen: ExtractedMember[], clear: () => void) => ReactNode
 }
@@ -47,9 +50,8 @@ function rowKey(member: ExtractedMember): string {
 }
 
 /** Every detected member on the page, linked both ways with the drawing. */
-export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSelect, onEdit, onHover, children, onAdd, bulkActions }: QuantitiesPanelProps) {
+export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSelect, onEdit, onHover, children, onAdd, ticked, onTick: tick, bulkActions }: QuantitiesPanelProps) {
   const [search, setSearch] = useState('')
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
 
@@ -85,15 +87,6 @@ export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSel
       return next
     })
   const allVisibleTicked = visible.length > 0 && visible.every((m) => ticked.has(m.id))
-  const tick = (ids: string[], on: boolean) =>
-    setTicked((current) => {
-      const next = new Set(current)
-      for (const id of ids) {
-        if (on) next.add(id)
-        else next.delete(id)
-      }
-      return next
-    })
 
   const memberRow = (m: ExtractedMember, nested: boolean) => {
     const selected = m.id === selectedId
@@ -198,7 +191,7 @@ export function QuantitiesPanel({ members, loading, selectedId, hoveredId, onSel
         {onAdd && <Button onClick={onAdd}>+ Add member</Button>}
       </div>
       {children}
-      {bulkActions && chosen.length > 0 && bulkActions(chosen, () => setTicked(new Set()))}
+      {bulkActions && chosen.length > 0 && bulkActions(chosen, () => tick(chosen.map((m) => m.id), false))}
       <div className="panel__controls">
         <TextField label="Search sections" type="search" placeholder="e.g. W12X26" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>

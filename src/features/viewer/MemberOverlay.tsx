@@ -12,6 +12,8 @@ interface MemberOverlayProps {
   members: ExtractedMember[]
   selectedId: string | null
   hoveredId: string | null
+  /** Members ticked for a bulk change: outlined, and named "chosen" in the title. */
+  chosenIds?: ReadonlySet<string>
   onSelect: (id: string) => void
   onHover: (id: string | null) => void
   /** Tekla checking colours by member id: each coloured member is drawn along its span too. */
@@ -29,7 +31,7 @@ interface MemberOverlayProps {
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
  */
-export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onHover, colours, onMoveEnd, grids, scaleRatio }: MemberOverlayProps) {
+export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, chosenIds, onSelect, onHover, colours, onMoveEnd, grids, scaleRatio }: MemberOverlayProps) {
   const shapes = useMemo(
     () =>
       members
@@ -139,6 +141,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
         )}
         {shapes.map(({ member, rect, kind }) => {
           const colour = colours?.get(member.id)
+          const chosen = chosenIds?.has(member.id) ?? false
           return (
             <rect
               key={member.id}
@@ -147,6 +150,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
               data-tekla={colour}
               style={colour ? ({ '--tekla': TEKLA_COLOURS[colour].colour } as CSSProperties) : undefined}
               data-selected={member.id === selectedId || undefined}
+              data-chosen={chosen || undefined}
               data-hovered={member.id === hoveredId || undefined}
               className={`member-shape member-shape--${kind}`}
               x={rect.x}
@@ -161,7 +165,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
               onPointerEnter={() => onHover(member.id)}
               onPointerLeave={() => onHover(null)}
             >
-              <title>{`${member.designation} — ${colour ? TEKLA_COLOURS[colour].label : memberKind(member)}`}</title>
+              <title>{`${member.designation} — ${colour ? TEKLA_COLOURS[colour].label : memberKind(member)}${chosen ? ', chosen' : ''}`}</title>
             </rect>
           )
         })}

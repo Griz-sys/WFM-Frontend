@@ -52,6 +52,7 @@ import { DrawingStage, type FocusRequest, type ZoomRequest } from './DrawingStag
 import { columnBreakdown } from './columnSymbols'
 import { gridsBox, nearestGridPoint } from './grids'
 import { memberKind, MEMBER_KINDS, type MemberKind } from './memberAppearance'
+import { membersInBox } from './membersInBox'
 import { PageAreaControls, type AreaBox } from './PageAreaControls'
 import { ShowMenu, type ShowOption } from './ShowMenu'
 import { TeklaExport } from './TeklaExport'
@@ -79,6 +80,8 @@ const SHOW_FIND_SIMILAR = false
 
 const POLL_MS = 2000
 const ALL = 'ALL'
+/** No member ticked. One shared set, so the memoised drawing overlay is not redrawn for nothing. */
+const NO_IDS: ReadonlySet<string> = new Set()
 
 const STRIP_KEY = 'steelo.viewer.page-strip'
 
@@ -155,6 +158,23 @@ export function PageViewerPage() {
   const [proposedArea, setProposedArea] = useState<{ area: AreaBox | null } | null>(null)
   // Remove in box: a box dragged round false finds; what is in it, to confirm.
   const [boxRemoving, setBoxRemoving] = useState(false)
+  // Choose in box: a box dragged round members ticks them in the list, for a bulk change.
+  const [choosingInBox, setChoosingInBox] = useState(false)
+  // The ticked members, kept for the page they were ticked on (the Quantities list and the box both tick).
+  const [tickedOn, setTickedOn] = useState<{ pageId: string; ids: ReadonlySet<string> }>({ pageId, ids: NO_IDS })
+  const ticked = tickedOn.pageId === pageId ? tickedOn.ids : NO_IDS
+  const tick = useCallback(
+    (ids: string[], on: boolean) =>
+      setTickedOn((current) => {
+        const next = new Set(current.pageId === pageId ? current.ids : NO_IDS)
+        for (const id of ids) {
+          if (on) next.add(id)
+          else next.delete(id)
+        }
+        return { pageId, ids: next }
+      }),
+    [pageId],
+  )
   const [boxFound, setBoxFound] = useState<{
     box: [number, number, number, number]
     columns: number
@@ -200,7 +220,7 @@ export function PageViewerPage() {
   const [similarFound, setSimilar] = useState<{ pageId: string; point: [number, number]; result: FindSimilarResult } | null>(null)
   const similar = similarFound?.pageId === pageId ? similarFound : null  // shown on its own page only
   // Another tool, or another member, ends the picking.
-  const toolPick = Boolean(gridPick || pickingPen || boxRemoving || drawingArea || findingSimilar || pickingReference)
+  const toolPick = Boolean(gridPick || pickingPen || boxRemoving || choosingInBox || drawingArea || findingSimilar || pickingReference)
   const pickWanted =
     memberPick?.target === 'add' ? Boolean(adding) : !adding && memberPick?.target === selectedId && memberPick?.target === editingId
   if (memberPick && (toolPick || !pickWanted)) {
@@ -317,6 +337,7 @@ export function PageViewerPage() {
     setPickingPen(false)
     setPenPoint(null)
     setBoxRemoving(false)
+    setChoosingInBox(false)
     setGridPick(null)
   }, [])
   /** Waits for a column's point, a member's two ends or the box round its label. */
@@ -455,9 +476,10 @@ export function PageViewerPage() {
         setGridDialog({ point: location, editing: null, form: detail ? initialForm(detail, detailRun?.grids ?? [], null, location) : BLANK_GRID_FORM })
         return
       }
-      if (drawingArea || boxRemoving) {
+      if (drawingArea || boxRemoving || choosingInBox) {
         setDrawingArea(false) // an area is a box: a plain click draws none
         setBoxRemoving(false)
+        setChoosingInBox(false)
         return
       }
       if (pickingPen) {
@@ -485,7 +507,7 @@ export function PageViewerPage() {
       setTab('quantities')
       setPanelOpen(true)
     },
-    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, gridPick, pageRotation, detail, detailRun, labelPick],
+    [pickingReference, gridPoints, findingSimilar, findSimilar, drawingArea, pickingPen, boxRemoving, choosingInBox, gridPick, pageRotation, detail, detailRun, labelPick],
   )
 
   // Selecting in the list zooms the drawing to the member; selecting on the drawing opens
@@ -601,6 +623,7 @@ export function PageViewerPage() {
     setPickingPen(false)
     setPenPoint(null)
     setBoxRemoving(false)
+    setChoosingInBox(false)
     setGridPick('point')
     setPlacing(true)
   }, [])
@@ -814,6 +837,8 @@ export function PageViewerPage() {
               onSelect={selectFromList}
               onEdit={editFromList}
               onHover={setHoveredId}
+              ticked={ticked}
+              onTick={tick}
               bulkActions={
                 canRun && !reviewLocked && current.current_run
                   ? (chosen, clear) => (
@@ -1027,6 +1052,7 @@ export function PageViewerPage() {
           }
           selectedId={selectedId}
           hoveredId={hoveredId}
+          chosenIds={ticked}
           onMoveEnd={canRun && !reviewLocked ? (member, geometry) => moveEnd.mutate({ member, changes: { geometry }, reason: 'End moved on the drawing' }) : undefined}
           pickingLine={memberPick?.what === 'line' ? memberPick.target : null}
           onPickLine={(line) => {
@@ -1057,6 +1083,8 @@ export function PageViewerPage() {
               ? 'Drag a box round the member’s printed label, or skip it if none is printed'
               : boxRemoving
               ? 'Drag a box around the false finds to remove: the columns, members and grid bubbles inside it'
+              : choosingInBox
+              ? 'Drag a box around the members to choose: they are ticked in the list'
               : drawingArea
               ? 'Drag a box around the part of the sheet to count: what is outside is not counted'
               : findingSimilar
@@ -1079,7 +1107,7 @@ export function PageViewerPage() {
           zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
           showDimensionLines={showDimensionLines}
           onPlace={place}
-          boxing={findingSimilar || drawingArea || boxRemoving || labelPick}
+          boxing={findingSimilar || drawingArea || boxRemoving || choosingInBox || labelPick}
           area={(current.area as AreaBox | null | undefined) ?? null}
           onBox={(box) => {
             if (memberPick?.what === 'label') {
@@ -1091,6 +1119,15 @@ export function PageViewerPage() {
               return
             }
             setPlacing(false)
+            if (choosingInBox) {
+              setChoosingInBox(false)
+              const ids = membersInBox(shown, box)
+              if (ids.length === 0) return notify.info('No members in that box')
+              tick(ids, true)
+              setTab('quantities')
+              setPanelOpen(true)
+              return
+            }
             if (boxRemoving) {
               setBoxRemoving(false)
               const [l, b, r, t] = box
@@ -1193,6 +1230,7 @@ export function PageViewerPage() {
                         setFindingSimilar(false)
                         setDrawingArea(false)
                         setBoxRemoving(false)
+                        setChoosingInBox(false)
                         setPickingPen(true)
                         setPlacing(true)
                       }}
@@ -1249,6 +1287,7 @@ export function PageViewerPage() {
                       setFindingSimilar(false)
                       setPickingPen(false)
                       setBoxRemoving(false)
+                      setChoosingInBox(false)
                       setDrawingArea(true)
                       setPlacing(true)
                     }}
@@ -1267,6 +1306,7 @@ export function PageViewerPage() {
                         setDrawingArea(false)
                         setPickingPen(false)
                         setBoxRemoving(false)
+                        setChoosingInBox(false)
                         setFindingSimilar(true)
                         setPlacing(true)
                       }}
@@ -1285,11 +1325,31 @@ export function PageViewerPage() {
                         setDrawingArea(false)
                         setPickingPen(false)
                         setFindingSimilar(false)
+                        setChoosingInBox(false)
                         setBoxRemoving(true)
                         setPlacing(true)
                       }}
                     >
                       Remove in box
+                    </Button>
+                  )}
+                  {canRun && !reviewLocked && current.current_run && (
+                    <Button
+                      aria-pressed={choosingInBox}
+                      title="Drag a box round members to tick them in the list, to accept, reject or edit them together"
+                      onClick={() => {
+                        if (choosingInBox) return cancelPlace()
+                        setAdding(null)
+                        setPickingReference(false)
+                        setDrawingArea(false)
+                        setPickingPen(false)
+                        setFindingSimilar(false)
+                        setBoxRemoving(false)
+                        setChoosingInBox(true)
+                        setPlacing(true)
+                      }}
+                    >
+                      Choose in box
                     </Button>
                   )}
                 </div>

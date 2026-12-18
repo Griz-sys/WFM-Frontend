@@ -66,6 +66,8 @@ interface DrawingStageProps {
   /** The page's scale (real ÷ drawing), for the length shown while an end is dragged. */
   scaleRatio?: number | null
   hoveredId: string | null
+  /** Members ticked in the list (for a bulk change), outlined on the drawing. */
+  chosenIds?: ReadonlySet<string>
   focus: FocusRequest | null
   onSelect: (id: string | null) => void
   onHover: (id: string | null) => void
@@ -501,6 +503,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 members={members}
                 selectedId={props.selectedId}
                 hoveredId={props.hoveredId}
+                chosenIds={props.chosenIds}
                 onSelect={props.onSelect}
                 onHover={props.onHover}
                 colours={props.teklaColours}

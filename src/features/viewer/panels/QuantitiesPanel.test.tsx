@@ -26,7 +26,7 @@ const member = (id: string, designation: string, extra: Partial<ExtractedMember>
 const MEMBERS = [member('a', 'W14X132'), member('b', 'W12X26'), member('c', 'W14X132'), member('d', 'W14X132')]
 
 function panel(selectedId: string | null = null) {
-  const props = { members: MEMBERS, loading: false, hoveredId: null, onSelect: () => {}, onHover: () => {} }
+  const props = { members: MEMBERS, loading: false, hoveredId: null, onSelect: () => {}, onHover: () => {}, ticked: new Set<string>(), onTick: () => {} }
   const view = render(<QuantitiesPanel {...props} selectedId={selectedId} />)
   return { ...view, rerender: (id: string | null) => view.rerender(<QuantitiesPanel {...props} selectedId={id} />) }
 }
