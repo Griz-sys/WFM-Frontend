@@ -48,6 +48,6 @@ export function toolHint({ tool, beamStart, gridDir, onGridDir, gridPick, pickin
   if (findingSimilar) return 'Drag a box around a column symbol Steelo missed (or click on it): every mark drawn like it becomes a column · Esc to cancel'
   if (pickingReference) return (hasGridPoints ? 'Click near the reference grid intersection (it snaps to the nearest one)' : 'Click the reference grid intersection') + ' · Esc to cancel'
   if (thicknessOn) return thicknessLoading ? 'Reading the line thicknesses…' : THICK_HINT
-  if (movable) return 'Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Shift to keep its angle, Alt to place it freely.'
+  if (movable) return 'Drag a purple end to move it: it snaps to grid crossings, members and grid lines. Hold Shift to keep its angle, Alt to place it freely. Press Ctrl while dragging to type its length.'
   return null
 }

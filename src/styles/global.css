@@ -674,6 +674,10 @@ a.button { text-decoration: none; justify-content: center; }
 .member-span line { stroke: #7c3aed; stroke-width: 2.5; stroke-dasharray: 8 4; }
 .member-span circle { fill: #7c3aed; stroke: #fff; stroke-width: 1.5; }
 .member-span .member-span__handle { pointer-events: all; cursor: grab; }
+.length-entry { position: absolute; z-index: 3; display: flex; flex-direction: column; gap: 2px; }
+.length-entry input { width: 9.5rem; padding: 2px 8px; border-radius: var(--radius); border: 1px solid #7c3aed; background: #fff; color: #5b21b6; font: 600 13px/1.4 system-ui, sans-serif; }
+.length-entry input[aria-invalid='true'] { border-color: #b91c1c; }
+.length-entry__hint { padding: 0 4px; border-radius: var(--radius); background: rgb(255 255 255 / 0.95); color: #b91c1c; font: 600 12px/1.4 system-ui, sans-serif; white-space: nowrap; }
 .member-span__snap { fill: #7c3aed; font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
 /* The workspace fills the window exactly: no page scroll, no empty band below it. */
 .app-shell:has(.workspace) { height: 100vh; min-height: 0; overflow: hidden; }

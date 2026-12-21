@@ -5,8 +5,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 import type { WireframeElement, WireframeGrid } from '../../api/types'
 import { signedFeetInches, signedFeetInchesSixteenths } from '../abm/format'
+import { LengthEntry } from '../viewer/LengthEntry'
 import type { Point, Snap } from '../viewer/snapEnd'
-import { canDragEnds, endsAfterMove, snapModelEnd } from './dragEnd'
+import { canDragEnds, endsAfterMove, endsAtLength, snapModelEnd } from './dragEnd'
 import { elementPoints } from './elementPoints'
 import { gridSegments } from './gridGeometry'
 
@@ -552,11 +553,29 @@ export default function Wireframe3D({
   // views only: Front and Side look along the plan, where a drag can't say where in plan.
   const selectedItem = items.find((p) => p.e.id === selectedId)
   const movable = Boolean(onMoveEnd && selectedItem && canDragEnds(selectedItem.e) && (view === '3d' || view === 'top'))
-  const [drag, setDrag] = useState<{ which: 'start' | 'end'; snap: Snap; x: number; y: number } | null>(null)
+  // Ctrl while dragging opens a box to type the length (``typing``): it stays open once the button
+  // is let go (``released``), and ``typedMm`` previews what is typed.
+  const [drag, setDrag] = useState<{ which: 'start' | 'end'; snap: Snap; x: number; y: number; typing?: boolean; released?: boolean; typedMm?: number | null } | null>(null)
   const dragging = drag && movable ? drag : null
+  // Another beam picked (or none) while an end is held or its length is being typed: that drag is over.
+  const [draggedFor, setDraggedFor] = useState(selectedId)
+  if (draggedFor !== selectedId) {
+    setDraggedFor(selectedId)
+    setDrag(null)
+  }
+  const isDragging = dragging !== null
+  useEffect(() => {
+    if (!isDragging) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Control' || event.key === 'Meta') setDrag((d) => (d && !d.typing ? { ...d, typing: true, typedMm: null } : d))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [isDragging])
   const shownSelected = useMemo(() => {
     if (!selectedItem || !dragging) return selectedItem
-    const { start, end } = endsAfterMove(selectedItem.e, dragging.which, dragging.snap.point)
+    const typed = dragging.typing && dragging.typedMm != null ? endsAtLength(selectedItem.e, dragging.which, dragging.snap.point, dragging.typedMm) : null
+    const { start, end } = typed ?? endsAfterMove(selectedItem.e, dragging.which, dragging.snap.point)
     const [a, b] = [new THREE.Vector3(...start), new THREE.Vector3(...end)]
     return { ...selectedItem, a, b, points: [a, b] }
   }, [selectedItem, dragging])
@@ -588,7 +607,7 @@ export default function Wireframe3D({
       setDrag({ which, snap: { point: [p.x, p.y], label: null }, x: event.clientX - box.left, y: event.clientY - box.top })
     },
     onPointerMove: (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (!dragging || dragging.which !== which || !selectedItem) return
+      if (!dragging || dragging.which !== which || dragging.released || !selectedItem) return
       const z = (which === 'start' ? selectedItem.a : selectedItem.b).z
       const at = planAt(event.clientX, event.clientY, z)
       const near = planAt(event.clientX + SNAP_PX, event.clientY, z)
@@ -601,7 +620,8 @@ export default function Wireframe3D({
       setDrag({ ...dragging, snap, x: event.clientX - box.left, y: event.clientY - box.top })
     },
     onPointerUp: () => {
-      if (!dragging || !selectedItem) return
+      if (!dragging || dragging.released || !selectedItem) return
+      if (dragging.typing) return setDrag({ ...dragging, released: true }) // the length is still being typed
       setDrag(null)
       const p = which === 'start' ? selectedItem.a : selectedItem.b
       const [x, y] = dragging.snap.point
@@ -609,9 +629,11 @@ export default function Wireframe3D({
       onMoveEnd!(selectedItem.e, endsAfterMove(selectedItem.e, which, dragging.snap.point))
     },
   })
-  const dragText = dragging && shownSelected
+  const dragText = dragging && shownSelected && !dragging.typing // while typing, the box says the length
     ? [dragging.snap.label ?? 'Free', signedFeetInchesSixteenths(shownSelected.a.distanceTo(shownSelected.b).toFixed(1))].join(' · ')
     : null
+  const rise = selectedItem ? Math.abs(selectedItem.a.z - selectedItem.b.z) : 0
+  const lengthBox = dragging?.typing && shownSelected ? { initial: signedFeetInchesSixteenths(shownSelected.a.distanceTo(shownSelected.b).toFixed(1)) ?? '' } : null
   const picked = useMemo(
     () => items.filter((p) => p.e.id === selectedId || marked?.has(p.e.id)).map((p) => (p.e.id === selectedId && shownSelected ? shownSelected : p)),
     [items, selectedId, marked, shownSelected],
@@ -684,6 +706,21 @@ export default function Wireframe3D({
         <div className="wf3d__snap" style={{ transform: `translate(${dragging!.x + 14}px, ${dragging!.y - 28}px)` }}>
           {dragText}
         </div>
+      )}
+      {lengthBox && dragging && selectedItem && (
+        <LengthEntry
+          x={dragging.x + 14}
+          y={dragging.y + 14}
+          initial={lengthBox.initial}
+          check={(mm) => (endsAtLength(selectedItem.e, dragging.which, dragging.snap.point, mm) ? null : `Longer than ${signedFeetInchesSixteenths(rise.toFixed(1))}, the rise of the beam`)}
+          onChange={(typedMm) => setDrag((d) => (d?.typing ? { ...d, typedMm } : d))}
+          onApply={(mm) => {
+            const ends = mm === null ? endsAfterMove(selectedItem.e, dragging.which, dragging.snap.point) : endsAtLength(selectedItem.e, dragging.which, dragging.snap.point, mm)
+            setDrag(null)
+            if (ends) onMoveEnd!(selectedItem.e, ends)
+          }}
+          onCancel={() => setDrag((d) => (d?.typing ? null : d))}
+        />
       )}
       <div className="wf3d__tags" ref={overlay}>
         {dimensioned.map((p) => (

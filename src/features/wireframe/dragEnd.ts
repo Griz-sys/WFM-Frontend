@@ -1,5 +1,5 @@
 import type { WireframeElement, WireframeGrid } from '../../api/types'
-import { type Point, type Snap, snapPoint } from '../viewer/snapEnd'
+import { endAtLength, type Point, type Snap, snapPoint } from '../viewer/snapEnd'
 import { elementPoints } from './elementPoints'
 import { gridSegments } from './gridGeometry'
 
@@ -32,6 +32,18 @@ export function snapModelEnd(
     tolerance,
     along,
   })
+}
+
+/** The element's ends with ``which`` put at a typed 3D length (mm) from the other end, in plan
+ *  towards ``toward``; it keeps its level, so a sloping beam is shorter in plan than its length.
+ *  Null when the length does not clear the rise between the ends. */
+export function endsAtLength(e: WireframeElement, which: 'start' | 'end', toward: Point, lengthMm: number) {
+  const [a, b] = elementPoints(e)!
+  const [moving, fixed] = which === 'start' ? [a!, b!] : [b!, a!]
+  const rise = Math.abs(moving[2] - fixed[2])
+  if (!(lengthMm > rise)) return null
+  const point = endAtLength([fixed[0], fixed[1]], toward, Math.sqrt(lengthMm ** 2 - rise ** 2), [moving[0], moving[1]])
+  return point && endsAfterMove(e, which, point)
 }
 
 /** The element's ends with one of them moved to ``point`` in plan; it keeps its level. */

@@ -1,11 +1,12 @@
-import { type CSSProperties, memo, type MouseEvent, type PointerEvent, useMemo, useState } from 'react'
+import { type CSSProperties, memo, type MouseEvent, type PointerEvent, useEffect, useMemo, useState } from 'react'
 
 import type { ExtractedMember, GridLine } from '../../api/types'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { toViewportRect } from './geometry'
+import { LengthEntry } from './LengthEntry'
 import { memberState, type MemberState } from './memberAppearance'
 import type { PageViewport } from './pdf'
-import { type Point, type Snap, snapEnd } from './snapEnd'
+import { endAtLength, type Point, type Snap, snapEnd } from './snapEnd'
 import { TEKLA_COLOURS, type TeklaColour } from './teklaColours'
 
 interface MemberOverlayProps {
@@ -45,6 +46,34 @@ const STATE_TEXT = { look: 'needs a look', manual: 'edited by hand', ok: 'extrac
 
 const SNAP_PX = 12 // how near (screen px) a dragged end must come to snap to something
 
+/** An end being dragged. Ctrl while dragging opens a box to type the length (``typing``): it stays
+ *  open once the button is let go (``released``), and ``typedMm`` previews what is typed. */
+interface Moving {
+  id: string
+  end: 0 | 1
+  snap: Snap
+  typing?: boolean
+  released?: boolean
+  typedMm?: number | null
+}
+
+const MM_PER_POINT = (scaleRatio: number) => (25.4 * scaleRatio) / 72
+
+/** The member's length (mm, as feet-inches) with its ends at ``a`` and ``b`` on a page of this scale. */
+function lengthText(a: Point, b: Point, scaleRatio: number | null | undefined): string | null {
+  return scaleRatio ? signedFeetInchesSixteenths(String((Math.hypot(a[0] - b[0], a[1] - b[1]) * MM_PER_POINT(scaleRatio)).toFixed(1))) : null
+}
+
+/** Where the dragged end lands: the typed length from the other end, towards the pointer, once one
+ *  is typed; otherwise where it snapped. */
+function landing(d: Moving, member: ExtractedMember, scaleRatio: number | null | undefined): Point {
+  if (d.typing && d.typedMm != null && scaleRatio) {
+    const typed = endAtLength(member.geometry[d.end === 0 ? 1 : 0] as Point, d.snap.point, d.typedMm / MM_PER_POINT(scaleRatio), member.geometry[d.end] as Point)
+    if (typed) return typed
+  }
+  return d.snap.point
+}
+
 /**
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
@@ -77,20 +106,41 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
   const selected = members.find((m) => m.id === selectedId)
   // Team, 10 Dec 2026: drag an end of the selected member (not a column: its line is its height).
   const movable = Boolean(onMoveEnd && selected && selected.geometry.length === 2 && selected.member_type !== 'column')
-  const [moving, setMoving] = useState<{ id: string; end: 0 | 1; snap: Snap } | null>(null)
+  const [moving, setMoving] = useState<Moving | null>(null)
   const dragging = moving && selected && moving.id === selected.id ? moving : null
+  // Another member picked (or none) while an end is held or its length is being typed: that drag is over.
+  const [draggedFor, setDraggedFor] = useState(selectedId)
+  if (draggedFor !== selectedId) {
+    setDraggedFor(selectedId)
+    setMoving(null)
+  }
+  // Ctrl (⌘) while an end is held opens the box for its length: only on a page with a scale.
+  const canType = Boolean(dragging && scaleRatio)
+  useEffect(() => {
+    if (!canType) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Control' || event.key === 'Meta') setMoving((m) => (m && !m.typing ? { ...m, typing: true, typedMm: null } : m))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [canType])
   const selectedSpan = useMemo(() => {
     if (!selected || selected.geometry.length < 2 || (selected.length_mm == null && !movable)) return null
     const ends = selected.geometry.slice(0, 2) as [number, number][]
-    if (dragging) ends[dragging.end] = dragging.snap.point
+    if (dragging) ends[dragging.end] = landing(dragging, selected, scaleRatio)
     const [x1, y1] = viewport.convertToViewportPoint(ends[0]![0], ends[0]![1])
     const [x2, y2] = viewport.convertToViewportPoint(ends[1]![0], ends[1]![1])
     return { x1: x1!, y1: y1!, x2: x2!, y2: y2! }
-  }, [selected, viewport, movable, dragging])
+  }, [selected, viewport, movable, dragging, scaleRatio])
 
   const pdfPoint = (event: PointerEvent<SVGElement>): [number, number] => {
     const box = (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect()
     return viewport.convertToPdfPoint(event.clientX - box.left, event.clientY - box.top) as [number, number]
+  }
+  const moveEndTo = (end: 0 | 1, [x, y]: Point) => {
+    const geometry = selected!.geometry.slice(0, 2).map((p) => [...p])
+    geometry[end] = [x, y]
+    onMoveEnd!(selected!, geometry)
   }
   const handle = (end: 0 | 1) =>
     movable
@@ -106,7 +156,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
             setMoving({ id: selected!.id, end, snap: { point: [x, y], label: null } })
           },
           onPointerMove: (event: PointerEvent<SVGCircleElement>) => {
-            if (!dragging || dragging.end !== end) return
+            if (!dragging || dragging.end !== end || dragging.released) return
             const snap = snapEnd(pdfPoint(event), {
               grids: grids ?? [],
               members,
@@ -118,27 +168,25 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
           },
           onPointerUp: (event: PointerEvent<SVGCircleElement>) => {
             event.stopPropagation()
-            if (!dragging) return
+            if (!dragging || dragging.released) return
+            if (dragging.typing) return setMoving({ ...dragging, released: true }) // the length is still being typed
             setMoving(null)
-            const geometry = selected!.geometry.slice(0, 2).map((p) => [...p])
-            const [ox, oy] = geometry[end] as [number, number]
+            const [ox, oy] = selected!.geometry[end] as [number, number]
             const [nx, ny] = dragging.snap.point
             if (Math.hypot(nx - ox, ny - oy) * viewport.scale < 1) return // a click, not a move
-            geometry[end] = [nx, ny]
-            onMoveEnd!(selected!, geometry)
+            moveEndTo(end, dragging.snap.point)
           },
           onClick: (event: MouseEvent) => event.stopPropagation(),
         }
       : {}
   // While dragging: where the end lands and the member's length there (team, 10 Dec 2026).
   const snapAt = dragging ? viewport.convertToViewportPoint(...dragging.snap.point) : null
-  const dragText = (() => {
-    if (!dragging || !selected) return null
-    const other = selected.geometry[dragging.end === 0 ? 1 : 0] as [number, number]
-    const [x, y] = dragging.snap.point
-    const length = scaleRatio ? signedFeetInchesSixteenths(String(((Math.hypot(x - other[0], y - other[1]) / 72) * scaleRatio * 25.4).toFixed(1))) : null
-    return [dragging.snap.label ?? 'Free', length].filter(Boolean).join(' · ')
-  })()
+  const otherEnd = dragging && selected ? (selected.geometry[dragging.end === 0 ? 1 : 0] as Point) : null
+  const dragText =
+    dragging && otherEnd && !dragging.typing // while typing, the box says the length
+      ? [dragging.snap.label ?? 'Free', lengthText(dragging.snap.point, otherEnd, scaleRatio)].filter(Boolean).join(' · ')
+      : null
+  const lengthBox = dragging?.typing && snapAt && otherEnd ? { x: snapAt[0]! + 12, y: snapAt[1]! + 12, initial: lengthText(dragging.snap.point, otherEnd, scaleRatio) ?? '' } : null
 
   // With the Tekla colours on, every coloured member's span, dashed like the old Wireframer's.
   const spans = useMemo(() => {
@@ -235,6 +283,21 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
             )}
           </g>
         </svg>
+      )}
+      {lengthBox && dragging && selected && (
+        <LengthEntry
+          x={lengthBox.x}
+          y={lengthBox.y}
+          initial={lengthBox.initial}
+          onChange={(typedMm) => setMoving((m) => (m?.typing ? { ...m, typedMm } : m))}
+          onApply={(typedMm) => {
+            const end = typedMm === null ? dragging.snap.point : landing({ ...dragging, typedMm }, selected, scaleRatio)
+            setMoving(null)
+            const [ox, oy] = selected.geometry[dragging.end] as Point
+            if (Math.hypot(end[0] - ox, end[1] - oy) * viewport.scale >= 1) moveEndTo(dragging.end, end) // else it is where it was
+          }}
+          onCancel={() => setMoving((m) => (m?.typing ? null : m))}
+        />
       )}
     </>
   )

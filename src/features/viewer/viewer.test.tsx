@@ -321,6 +321,77 @@ describe('Page workspace', () => {
     expect(line().getAttribute('y2')).toBe(level)
   })
 
+  describe('typing the length of a dragged end with Ctrl', () => {
+    async function dragEndWithCtrl() {
+      const { container } = await openViewer()
+      await runPlan()
+      await userEvent.click(rowButton(2))
+      await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
+      expect(screen.getByText(/Press Ctrl while dragging to type its length/)).toBeInTheDocument()
+      const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
+      const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+      const at = (x: number, y: number) => ({ clientX: x * zoom, clientY: (1684 - y) * zoom })
+      const endX = () => container.querySelector('.member-span line')!.getAttribute('x2')
+      // The end goes from (450, 95) to grid A at (305, 95), the start staying at (150, 95).
+      fireEvent.pointerDown(end, { button: 0, ...at(450, 95) })
+      fireEvent.pointerMove(end, at(305, 99))
+      fireEvent.keyDown(window, { key: 'Control' })
+      const box = await screen.findByRole('textbox', { name: 'Member length' })
+      fireEvent.pointerUp(end, at(305, 99))
+      return { box, end, endX, zoom, at }
+    }
+
+    it('opens a length box, kept after the mouse is released, and moves the end to the typed length', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      expect(box).toHaveValue(`17'-2 11/16"`)
+      expect(box).toHaveFocus()
+      expect(endX()).toBe(String(305 * zoom)) // released, but nothing moved yet
+
+      await userEvent.clear(box)
+      await userEvent.type(box, `20'-0"`)
+      // 20'-0" at 1/8" = 1'-0" is 180 pt: from x = 150 towards the pointer, to 330
+      await waitFor(() => expect(endX()).toBe(String(330 * zoom)))
+      await userEvent.keyboard('{Enter}')
+
+      expect(await screen.findByText(`Length now 20'-0"`)).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument()
+      await waitFor(() => expect(endX()).toBe(String(330 * zoom)))
+    })
+
+    it("takes a fraction of an inch without whole inches (30' 3/16\")", async () => {
+      const { box } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, `30' 3/16"{Enter}`)
+      expect(box).not.toHaveAttribute('aria-invalid')
+      expect(await screen.findByText(`Length now 30'-0"`)).toBeInTheDocument() // the mock rounds to the inch
+    })
+
+    it('keeps the dragged place, snap and all, when Enter is pressed on the length as it was', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.type(box, '{Enter}')
+      expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
+      await waitFor(() => expect(endX()).toBe(String(305 * zoom)))
+    })
+
+    it('leaves the member alone on Esc', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.type(box, '{Escape}')
+      expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument()
+      expect(endX()).toBe(String(450 * zoom))
+      expect(screen.queryByText(/Length now/)).not.toBeInTheDocument()
+    })
+
+    it('says what a length looks like and stays open when what is typed is not one', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, 'abc{Enter}')
+      expect(box).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByText(`Type a length like 12'-6", 3/16" or 3810 mm`)).toBeInTheDocument()
+      expect(endX()).toBe(String(305 * zoom)) // the preview falls back to where the pointer was
+      expect(screen.queryByText(/Length now/)).not.toBeInTheDocument()
+    })
+  })
+
   it('undoes and redoes a dragged end, its line and its length, and the open form follows', async () => {
     const { container } = await openViewer()
     await runPlan()

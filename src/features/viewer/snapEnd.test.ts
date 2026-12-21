@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ExtractedMember, GridLine } from '../../api/types'
-import { snapEnd } from './snapEnd'
+import { endAtLength, snapEnd } from './snapEnd'
 
 const grid = (label: string, x1: number, y1: number, x2: number, y2: number): GridLine =>
   ({ label, x1, y1, x2, y2, angle: 0, orientation: x1 === x2 ? 'vertical' : 'horizontal', drawn: true, bubbles: [], person: false, secondary: false, reference: '', distance_text: '' }) as GridLine
@@ -72,5 +72,31 @@ describe('snapEnd with the angle locked', () => {
 
   it('only follows the line when the tolerance is 0 (Shift + Alt)', () => {
     expectSnap(snapEnd([305, 150], { ...options, grids: [grid('D', 300, 0, 300, 20)], tolerance: 0 }), [304, 152], 'Angle locked')
+  })
+})
+
+describe('endAtLength (a typed length for a dragged end)', () => {
+  it('puts the end at the length from the fixed end, towards the pointer', () => {
+    const end = endAtLength([100, 100], [160, 180], 50, [300, 100])
+    expect(end?.[0]).toBeCloseTo(130)
+    expect(end?.[1]).toBeCloseTo(140)
+  })
+
+  it('goes past the pointer when the length is longer than the pointer is far', () => {
+    const end = endAtLength([0, 0], [3, 4], 10, [50, 0])
+    expect(end?.[0]).toBeCloseTo(6)
+    expect(end?.[1]).toBeCloseTo(8)
+  })
+
+  it('falls back to where the end was when the pointer sits on the fixed end', () => {
+    const end = endAtLength([100, 100], [100, 100], 40, [300, 100])
+    expect(end?.[0]).toBeCloseTo(140)
+    expect(end?.[1]).toBeCloseTo(100)
+  })
+
+  it('has no end for a length of zero or less, or without any direction', () => {
+    expect(endAtLength([0, 0], [3, 4], 0, [50, 0])).toBeNull()
+    expect(endAtLength([0, 0], [3, 4], -5, [50, 0])).toBeNull()
+    expect(endAtLength([0, 0], [0, 0], 5, [0, 0])).toBeNull()
   })
 })

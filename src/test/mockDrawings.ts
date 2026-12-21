@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw'
 
 import { ApiError } from '../api/errors'
 import { signedFeetInchesSixteenths } from '../features/abm/format'
+import { parseFeetInches } from '../features/wireframe/gridPosition'
 
 import type { DrawingPage, DrawingSet } from '../api/types'
 import { mockBackend } from './mockBackend'
@@ -299,14 +300,13 @@ function revise(m: MockMember, action: string, before: object, after: object, re
   m.version += 1
 }
 
-/** Very small length parser for the mock: 24'-3" / 291" / 7391 mm / bare mm. */
+/** The backend's length parser, for the mock (24'-3", 30' 3/16", 291", 7391 mm, 7.391 m, bare mm):
+ *  it takes no sign (the callers add one) and no thousands comma. */
 function parseLength(text: string): number | null | 'invalid' {
   if (!text.trim()) return null
-  const ft = /^(\d+)'(?:\s*-?\s*(\d+)(?:\s+(\d+)\/(\d+))?")?$/.exec(text.trim())
-  if (ft) return Math.round((Number(ft[1]) * 12 + Number(ft[2] ?? 0) + (ft[3] ? Number(ft[3]) / Number(ft[4]) : 0)) * 254) / 10
-  const mm = /^(\d+(?:\.\d+)?)\s*(mm)?$/.exec(text.trim())
-  if (mm) return Number(mm[1])
-  return 'invalid'
+  if (/^\s*[+\-\u2212]/.test(text) || text.includes(',')) return 'invalid'
+  const mm = parseFeetInches(text)
+  return mm === null ? 'invalid' : Math.round(mm * 10) / 10
 }
 
 function display(mm: number | null): string {

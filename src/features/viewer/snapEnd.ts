@@ -31,6 +31,18 @@ export function snapEnd(
   })
 }
 
+/** Where a dragged end lands for a typed ``length`` from the ``fixed`` end: that far along the line
+ *  towards ``toward`` (the pointer or its snap), or towards ``fallback`` when the pointer is on the
+ *  fixed end. Null when the length is not above zero or there is no direction to go in. */
+export function endAtLength(fixed: Point, toward: Point, length: number, fallback: Point): Point | null {
+  if (!(length > 0)) return null
+  let [dx, dy] = [toward[0] - fixed[0], toward[1] - fixed[1]]
+  if (Math.hypot(dx, dy) === 0) [dx, dy] = [fallback[0] - fixed[0], fallback[1] - fixed[1]]
+  const reach = Math.hypot(dx, dy)
+  if (reach === 0) return null
+  return [fixed[0] + (dx / reach) * length, fixed[1] + (dy / reach) * length]
+}
+
 export interface SnapLine {
   label: string
   a: Point
