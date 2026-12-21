@@ -1992,9 +1992,12 @@ export const drawingHandlers = [
         headers: { 'Content-Type': 'application/json', Authorization: request.headers.get('Authorization') ?? '' },
         body: JSON.stringify(payload),
       })
+    // The backend's bulk changes have no mark (or position): anything else sent is dropped.
+    const BULK_FIELDS = ['designation', 'member_type', 'length', 'rotation', 'quantity', 'studs', 'camber']
+    const changes = body.changes && Object.fromEntries(Object.entries(body.changes).filter(([key]) => BULK_FIELDS.includes(key)))
     for (const m of chosen as MockMember[]) {
-      if (body.changes) {
-        const response = await call('PATCH', `${m.id}/`, { version: m.version, reason: body.reason, ...body.changes })
+      if (changes) {
+        const response = await call('PATCH', `${m.id}/`, { version: m.version, reason: body.reason, ...changes })
         if (!response.ok) {
           // The backend gives the changes' errors under "changes".
           const failed = (await response.json()) as { error: { code: string; message: string; details: unknown } }

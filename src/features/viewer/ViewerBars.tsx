@@ -118,7 +118,7 @@ interface StatusBarProps {
   /** A tool's instruction, or the thickness switch's: takes the place of the legend. */
   hint: ReactNode
   /** Several members picked: how many, and what to do with them. */
-  bulk: { text: string; onEdit?: () => void; onDelete?: () => void; onClear: () => void } | null
+  bulk: { text: string; onEdit?: () => void; /** None of the picks is on the members list right now (its tab and search). */ editDisabled?: boolean; onDelete?: () => void; onClear: () => void } | null
   pages: PagerPage[]
   pageId: string
   onGo: (id: string) => void
@@ -142,7 +142,7 @@ export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show,
         {bulk ? (
           <div className="bulk" role="toolbar" aria-label="Picked members">
             <span>{bulk.text}</span>
-            {bulk.onEdit && <IconButton icon="edit" small tip="up" label="Edit together" onClick={bulk.onEdit} />}
+            {bulk.onEdit && <IconButton icon="edit" small tip="up" label="Edit together" disabled={bulk.editDisabled} onClick={bulk.onEdit} />}
             {bulk.onDelete && <IconButton icon="trash" small variant="danger" tip="up" label="Delete picked" onClick={bulk.onDelete} />}
             <IconButton icon="close" small variant="flat" tip="up" label="Clear picked" onClick={bulk.onClear} />
           </div>

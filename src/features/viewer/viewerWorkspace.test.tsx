@@ -66,6 +66,19 @@ async function zoomTo100() {
   expect(drawing).toHaveAttribute('data-zoom', '1')
   return drawing
 }
+/** Drags a box over the sheet (the box tool is on). The three members' labels are centred at
+ *  x = 120, 170 and 220 (PDF points), y = 105; the drawing is at 100%. */
+const dragBox = async (fromX: number, toX: number) => {
+  const drawing = screen.getByRole('img', { name: /Drawing/ })
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', target: drawing, coords: { clientX: fromX, clientY: 1684 - 130 } },
+    { target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
+    { keys: '[/MouseLeft]', target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
+  ])
+}
+const picked = (container: HTMLElement) => shapes(container).filter((s) => s.hasAttribute('data-picked'))
+/** The picks toolbar, once it says how many members are picked. */
+const pickedCount = async (text: number | string) => within(await screen.findByRole('toolbar', { name: 'Picked members' })).getByText(typeof text === 'number' ? `${text} picked` : text)
 /** The drawing's scrolling area, which takes the clicks of the placing tools. */
 const area = () => screen.getByLabelText(/^Drawing area/)
 /** A click on the sheet at a PDF point (the drawing is at 100%, y up from the page's top). */
@@ -650,11 +663,11 @@ describe('The thickness switch', () => {
     await userEvent.click(shapes(container)[0]!)
     const bulk = await screen.findByRole('toolbar', { name: 'Picked members' })
     await userEvent.click(within(bulk).getByRole('button', { name: 'Edit together' }))
-    const card = await screen.findByRole('region', { name: 'Edit 2 members together' })
-    await userEvent.type(within(card).getByLabelText('Mark'), 'B7')
-    await userEvent.click(within(card).getByRole('button', { name: 'Save 2 members' }))
+    const card = await screen.findByRole('region', { name: 'Edit 2 beams together' })
+    await userEvent.type(within(card).getByLabelText('Section'), 'W16X31')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save 2 beams' }))
     expect(await screen.findByText('2 members saved')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getAllByText(/^B7/)).toHaveLength(2))
+    expect(mockDrawings.members(mockDrawings.sets[0]!.pages[0]!.id).filter((m) => m.designation === 'W16X31')).toHaveLength(2)
 
     await userEvent.click(shapes(container)[0]!)
     await userEvent.click(within(await screen.findByRole('toolbar', { name: 'Picked members' })).getByRole('button', { name: 'Delete picked' }))
@@ -711,18 +724,6 @@ describe('Selecting several with a box', () => {
     await userEvent.click(within(bulk).getByRole('button', { name: 'Clear picked' }))
     expect(screen.queryByRole('toolbar', { name: 'Picked members' })).not.toBeInTheDocument()
   })
-
-  // The three members' labels are centred at x = 120, 170 and 220 (PDF points), y = 105.
-  const dragBox = async (fromX: number, toX: number) => {
-    const drawing = screen.getByRole('img', { name: /Drawing/ })
-    await userEvent.pointer([
-      { keys: '[MouseLeft>]', target: drawing, coords: { clientX: fromX, clientY: 1684 - 130 } },
-      { target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
-      { keys: '[/MouseLeft]', target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
-    ])
-  }
-  const picked = (container: HTMLElement) => shapes(container).filter((s) => s.hasAttribute('data-picked'))
-  const pickedCount = async (n: number) => within(await screen.findByRole('toolbar', { name: 'Picked members' })).getByText(`${n} picked`)
 
   it('adds to the picks with Shift S, and takes out the ones the new box covers again', async () => {
     const { container } = await openProcessedPage()
@@ -785,6 +786,106 @@ describe('Selecting several with a box', () => {
 
     await userEvent.click(shapes(container)[1]!)
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Picked members' })).not.toBeInTheDocument())
+  })
+})
+
+describe('Editing picked members together', () => {
+  /** What the bulk endpoint was sent, in order. The mock still answers. */
+  const sent: { members: { id: string }[]; changes: Record<string, unknown>; reason?: string }[] = []
+  /** The page's HSS member becomes a column: the page then has two beams and one column. */
+  const withColumn = (pageId: string) => {
+    mockDrawings.members(pageId).find((m) => m.profile === 'HSS')!.member_type = 'column'
+  }
+  async function pickAll() {
+    sent.length = 0
+    server.use(
+      http.post('*/api/v1/drawing-pages/:id/members/bulk/', async ({ request }) => {
+        sent.push((await request.clone().json()) as (typeof sent)[number])
+      }),
+    )
+    const view = await openProcessedPage('owner', withColumn)
+    await waitFor(() => expect(shapes(view.container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.keyboard('s')
+    await dragBox(90, 240)
+    await pickedCount(3)
+    return view
+  }
+  const showTab = (name: RegExp) => userEvent.click(within(screen.getByRole('group', { name: 'Show members' })).getByRole('button', { name }))
+  const search = (text: string) => userEvent.type(screen.getByRole('searchbox', { name: 'Search members' }), text)
+  const editTogether = () => userEvent.click(within(screen.getByRole('toolbar', { name: 'Picked members' })).getByRole('button', { name: 'Edit together' }))
+
+  it('edits only the picked beams on the Beams tab, and sends only what was filled in', async () => {
+    await pickAll()
+    await showTab(/^Beams/)
+    await editTogether()
+    const card = await screen.findByRole('region', { name: 'Edit 2 beams together' })
+    expect(within(card).queryByRole('group', { name: 'Kind' })).not.toBeInTheDocument()
+    expect(within(card).queryByLabelText('Mark')).not.toBeInTheDocument()
+    expect(within(card).queryByRole('group', { name: 'Rotation' })).not.toBeInTheDocument()
+    await userEvent.type(within(card).getByLabelText('Section'), 'W16X31')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save 2 beams' }))
+    expect(await screen.findByText('2 members saved')).toBeInTheDocument()
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.members).toHaveLength(2)
+    expect(sent[0]!.changes).toEqual({ designation: 'W16X31' })
+    // the column is still picked for its own turn, though the Beams tab does not show it
+    await pickedCount('1 picked · 0 shown')
+  })
+
+  it('edits only the picked columns on the Columns tab, with a rotation', async () => {
+    await pickAll()
+    await showTab(/^Columns/)
+    await editTogether()
+    const card = await screen.findByRole('region', { name: 'Edit 1 column together' })
+    await userEvent.click(within(within(card).getByRole('group', { name: 'Rotation' })).getByRole('button', { name: 'Top' }))
+    await userEvent.click(within(card).getByRole('button', { name: 'Save 1 column' }))
+    expect(await screen.findByText('1 member saved')).toBeInTheDocument()
+    expect(sent[0]!.members).toHaveLength(1)
+    expect(sent[0]!.changes).toEqual({ rotation: 'T' })
+    await pickedCount('2 picked · 0 shown')
+  })
+
+  it('lets the card switch between beams and columns when the tab is All', async () => {
+    await pickAll()
+    await editTogether()
+    const card = await screen.findByRole('region', { name: 'Edit 2 beams together' })
+    const kind = within(card).getByRole('group', { name: 'Kind' })
+    expect(within(kind).getByRole('button', { name: /^Beams\s*2/ })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(within(kind).getByRole('button', { name: /^Columns\s*1/ }))
+    expect(await screen.findByRole('region', { name: 'Edit 1 column together' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Rotation' })).toBeInTheDocument()
+  })
+
+  it('edits only the picked members the search shows', async () => {
+    await pickAll()
+    await showTab(/^Beams/)
+    await search('HSS')
+    // the column is picked but not on the Beams tab, and the beams do not match HSS
+    await pickedCount('3 picked · 0 shown')
+    expect(within(screen.getByRole('toolbar', { name: 'Picked members' })).getByRole('button', { name: 'Edit together' })).toBeDisabled()
+
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search members' }))
+    await showTab(/^All/)
+    await search('W12')
+    await pickedCount('3 picked · 2 shown')
+    await editTogether()
+    const card = await screen.findByRole('region', { name: 'Edit 2 beams together' })
+    await userEvent.type(within(card).getByLabelText('Quantity'), '4')
+    await userEvent.click(within(card).getByRole('button', { name: 'Save 2 beams' }))
+    expect(await screen.findByText('2 members saved')).toBeInTheDocument()
+    expect(sent[0]!.members).toHaveLength(2)
+    expect(sent[0]!.changes).toEqual({ quantity: 4 })
+  })
+
+  it('asks for something to change, and sends nothing, when no field is filled in', async () => {
+    await pickAll()
+    await showTab(/^Beams/)
+    await editTogether()
+    const card = await screen.findByRole('region', { name: 'Edit 2 beams together' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Save 2 beams' }))
+    expect(await within(card).findByText('Fill in what should change on every picked beam.')).toBeInTheDocument()
+    expect(sent).toHaveLength(0)
   })
 })
 

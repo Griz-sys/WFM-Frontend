@@ -49,7 +49,7 @@ import { gridsBox } from './grids'
 import { isColumnMember } from './memberAppearance'
 import { MembersPanel } from './MembersPanel'
 import { PanelTabs } from './PanelTabs'
-import { columnSymbolPoint, type MemberFilter } from './memberList'
+import { columnSymbolPoint, memberShown, type MemberFilter } from './memberList'
 import { NewMemberCard } from './NewMemberCard'
 import { addedStep, memberStep, type BoxTake } from './pageHistory'
 import type { AreaBox } from './PageAreaControls'
@@ -295,6 +295,9 @@ export function PageViewerPage() {
   const pageGrids = useMemo(() => detailRun?.grids ?? [], [detailRun])
   const rotation = current?.rotation ?? 0
   const scaleRatio = detailRun?.scale_ratio ?? null
+
+  // The picks the members list shows (its tab and its search): those are what Edit together changes.
+  const editablePicks = useMemo(() => liveMembers.filter((m) => pickedIds.has(m.id) && memberShown(m, memberFilter, memberQuery)), [liveMembers, pickedIds, memberFilter, memberQuery])
 
   const clearPicked = useCallback(() => {
     setPickedIds(new Set())
@@ -972,11 +975,19 @@ export function PageViewerPage() {
   const detailNode: ReactNode = bulkEditing ? (
     <BulkEditCard
       pageId={pageId}
-      members={liveMembers.filter((m) => pickedIds.has(m.id))}
+      members={editablePicks}
+      kind={memberFilter === 'beam' || memberFilter === 'column' ? memberFilter : null}
       onSaved={(saved) => {
         saveMembers(saved)
-        notify.success(`${saved.length} members saved`)
-        clearPicked()
+        notify.success(`${saved.length} member${saved.length === 1 ? '' : 's'} saved`)
+        // The other kind (or what the search hid) stays picked for its own turn.
+        const left = new Set(pickedIds)
+        for (const m of saved) left.delete(m.id)
+        if (left.size) {
+          setPickedIds(left)
+          setPickedWidth(null)
+          setBulkEditing(false)
+        } else clearPicked()
       }}
       onClose={() => setBulkEditing(false)}
     />
@@ -1201,8 +1212,9 @@ export function PageViewerPage() {
                   // While a Shift + S box is armed the hint takes the bar's place: the picks come back after the box.
                   pickedIds.size > 0 && !boxAdding
                     ? {
-                        text: `${pickedIds.size} picked${pickedWidth !== null ? ` · thickness ${Number(pickedWidth.toFixed(2))}` : ''}`,
+                        text: `${pickedIds.size} picked${pickedWidth !== null ? ` · thickness ${Number(pickedWidth.toFixed(2))}` : ''}${editablePicks.length < pickedIds.size ? ` · ${editablePicks.length} shown` : ''}`,
                         onEdit: canRun ? () => (setBulkEditing(true), setEditingId(null), setDraft(null), setTab('members'), setPanelOpen(true)) : undefined,
+                        editDisabled: editablePicks.length === 0,
                         onDelete: canRun ? () => deleteMembers.mutate(liveMembers.filter((m) => pickedIds.has(m.id))) : undefined,
                         onClear: clearPicked,
                       }
