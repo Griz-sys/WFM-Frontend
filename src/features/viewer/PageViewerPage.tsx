@@ -1127,6 +1127,7 @@ export function PageViewerPage() {
             onMoveEnd={canRun && !tool ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
             savingEnd={moveEnd.isPending ? { id: moveEnd.variables.member.id, geometry: moveEnd.variables.geometry } : null}
             scaleRatio={scaleRatio}
+            gridAxes={exportedAxes}
             focus={focus}
             onSelect={selectFromDrawing}
             onOpenMember={openFromDrawing}

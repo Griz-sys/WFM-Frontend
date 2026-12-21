@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { ColumnSymbol, DimensionLine, ExtractedMember, GridLine } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { describeColumn } from './columnSymbols'
+import type { ExportedAxis } from './exportedGrids'
 import { toViewportRect } from './geometry'
 import { DockedGridLabels } from './DockedGridLabels'
 import { arcScreenPoints } from './gridLabelDock'
@@ -89,6 +90,8 @@ interface DrawingStageProps {
   savingEnd?: { id: string; geometry: number[][] } | null
   /** The page's scale (real ÷ drawing), for the length shown while an end is dragged. */
   scaleRatio?: number | null
+  /** The page's export of its grids, for that length to be the printed spacing between grid lines. */
+  gridAxes?: ExportedAxis[]
   hoveredId: string | null
   focus: FocusRequest | null
   onSelect: (id: string | null) => void
@@ -494,6 +497,8 @@ export function DrawingStage(props: DrawingStageProps) {
                 colours={props.teklaColours}
                 onMoveEnd={placing ? undefined : props.onMoveEnd}
                 grids={props.grids ?? undefined}
+                axes={props.gridAxes}
+                rotation={rotation}
                 savingEnd={props.savingEnd}
                 scaleRatio={props.scaleRatio}
               />

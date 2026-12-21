@@ -6,7 +6,9 @@ import { toViewportRect } from './geometry'
 import { LengthEntry } from './LengthEntry'
 import { memberState, type MemberState } from './memberAppearance'
 import type { PageViewport } from './pdf'
+import type { ExportedAxis } from './exportedGrids'
 import { endAtLength, type Point, type Snap, snapEnd } from './snapEnd'
+import { spanLength, type SpanContext } from './spanLength'
 import { TEKLA_COLOURS, type TeklaColour } from './teklaColours'
 
 interface MemberOverlayProps {
@@ -30,6 +32,11 @@ interface MemberOverlayProps {
    *  new line on release. */
   onMoveEnd?: (member: ExtractedMember, geometry: number[][]) => void
   grids?: GridLine[]
+  /** The page's export of its grids: with them the length shown while an end is dragged is the
+   *  printed spacing when both ends are on grid lines, as the saved length will be. */
+  axes?: ExportedAxis[]
+  /** The page's turn (degrees), for placing the grids by the export. */
+  rotation?: number
   /** The page's scale (real ÷ drawing): the length is shown while an end is dragged. */
   scaleRatio?: number | null
   /** A moved end still being saved: the selected member's line stays where it was placed (and its
@@ -62,9 +69,10 @@ interface Moving {
 
 const MM_PER_POINT = (scaleRatio: number) => (25.4 * scaleRatio) / 72
 
-/** The member's length (mm, as feet-inches) with its ends at ``a`` and ``b`` on a page of this scale. */
-function lengthText(a: Point, b: Point, scaleRatio: number | null | undefined): string | null {
-  return scaleRatio ? signedFeetInchesSixteenths(String((Math.hypot(a[0] - b[0], a[1] - b[1]) * MM_PER_POINT(scaleRatio)).toFixed(1))) : null
+/** The member's length (as feet-inches) with its ends at ``a`` and ``b``: as the saved length will be. */
+function lengthText(a: Point, b: Point, context: SpanContext): string | null {
+  const mm = spanLength(a, b, context)
+  return mm === null ? null : signedFeetInchesSixteenths(mm.toFixed(1))
 }
 
 /** Where the dragged end lands: the typed length from the other end, towards the pointer, once one
@@ -81,7 +89,8 @@ function landing(d: Moving, member: ExtractedMember, scaleRatio: number | null |
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
  */
-export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, scaleRatio, savingEnd }: MemberOverlayProps) {
+export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, axes, rotation = 0, scaleRatio, savingEnd }: MemberOverlayProps) {
+  const span = useMemo<SpanContext>(() => ({ grids: grids ?? [], axes: axes ?? [], rotation, scaleRatio }), [grids, axes, rotation, scaleRatio])
   const shapes = useMemo(
     () =>
       members.flatMap<Shape>((m) => {
@@ -188,9 +197,9 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
   const otherEnd = dragging && selected ? (selected.geometry[dragging.end === 0 ? 1 : 0] as Point) : null
   const dragText =
     dragging && otherEnd && !dragging.typing // while typing, the box says the length
-      ? [dragging.snap.label ?? 'Free', lengthText(dragging.snap.point, otherEnd, scaleRatio)].filter(Boolean).join(' · ')
+      ? [dragging.snap.label ?? 'Free', lengthText(dragging.snap.point, otherEnd, span)].filter(Boolean).join(' · ')
       : null
-  const lengthBox = dragging?.typing && snapAt && otherEnd ? { x: snapAt[0]! + 12, y: snapAt[1]! + 12, initial: lengthText(dragging.snap.point, otherEnd, scaleRatio) ?? '' } : null
+  const lengthBox = dragging?.typing && snapAt && otherEnd ? { x: snapAt[0]! + 12, y: snapAt[1]! + 12, initial: lengthText(dragging.snap.point, otherEnd, span) ?? '' } : null
 
   // With the Tekla colours on, every coloured member's span, dashed like the old Wireframer's.
   const spans = useMemo(() => {

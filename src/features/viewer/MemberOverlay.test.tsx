@@ -1,7 +1,8 @@
-import { render } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 
-import type { ExtractedMember } from '../../api/types'
+import type { ExtractedMember, GridLine } from '../../api/types'
+import type { ExportedAxis } from './exportedGrids'
 import { MemberOverlay } from './MemberOverlay'
 import type { PageViewport } from './pdf'
 import type { TeklaColour } from './teklaColours'
@@ -11,6 +12,7 @@ const viewport = {
   height: 200,
   scale: 1,
   convertToViewportPoint: (x: number, y: number) => [x, 200 - y],
+  convertToPdfPoint: (x: number, y: number) => [x, 200 - y],
 } as unknown as PageViewport
 
 const member = (id: string) =>
@@ -47,5 +49,50 @@ describe('Tekla colours on the page', () => {
     const page = draw()
     expect(page.querySelector('.tekla-spans')).toBeNull()
     expect(page.querySelector('[data-tekla]')).toBeNull()
+  })
+})
+
+describe('The length shown while an end is dragged', () => {
+  const grid = (label: string, x1: number, y1: number, x2: number, y2: number): GridLine => ({
+    label,
+    x1,
+    y1,
+    x2,
+    y2,
+    angle: x1 === x2 ? 90 : 0,
+    orientation: x1 === x2 ? 'vertical' : 'horizontal',
+    drawn: true,
+    bubbles: [],
+    person: false,
+    secondary: false,
+    reference: '',
+    distance_text: '',
+  })
+  // 1/8" = 1'-0" (a point is 33.87 mm): grids 5 and 6 are printed 30'-0" apart (270 pt) but drawn
+  // 270.1 pt apart, which is 30'-0 1/8" at the scale.
+  const GRIDS = [grid('5', 10, 0, 10, 200), grid('6', 280.1, 0, 280.1, 200), grid('E', 0, 20, 300, 20)]
+  const AXES: ExportedAxis[] = [
+    { direction: 'X', angleDeg: null, lines: [{ label: '5', positionMm: 20383.5 }, { label: '6', positionMm: 29527.5 }] },
+    { direction: 'Y', angleDeg: null, lines: [{ label: 'E', positionMm: 0 }] },
+  ]
+  const beam = { ...member('beam'), label_bbox: null, geometry: [[10, 20], [200, 20]], member_type: 'beam', length_mm: 6000 } as unknown as ExtractedMember
+
+  function drag(axes: ExportedAxis[]) {
+    const { container } = render(
+      <MemberOverlay viewport={viewport} members={[beam]} selectedId="beam" hoveredId={null} onSelect={() => {}} onHover={() => {}} onMoveEnd={vi.fn()} grids={GRIDS} axes={axes} rotation={0} scaleRatio={96} />,
+    )
+    const end = container.querySelector<SVGCircleElement>('.member-span__handle[data-end="end"]')!
+    fireEvent.pointerDown(end, { button: 0, clientX: 200, clientY: 180 })
+    // Near grid 6 along E (y = 20 up the page, 180 down it)
+    fireEvent.pointerMove(end, { clientX: 281, clientY: 181 })
+    return container.querySelector('.member-span__snap')
+  }
+
+  it("is the grid spacing, not the drawing's, when both ends are on grid lines", () => {
+    expect(drag(AXES)).toHaveTextContent(`6 / E · 30'-0"`)
+  })
+
+  it('is what the drawing measures when the page has no exported grids', () => {
+    expect(drag([])).toHaveTextContent(`6 / E · 30'-0 1/8"`)
   })
 })
