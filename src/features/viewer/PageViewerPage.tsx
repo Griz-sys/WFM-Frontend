@@ -265,8 +265,9 @@ export function PageViewerPage() {
     queryKey: ['drawing-page', pageId, 'tekla', runId],
     queryFn: () => getPageTekla(pageId),
     // The Grids tab, the grid hint on the drawing and the Tekla colours all read the export: plan
-    // pages only, as the export is, fetched as soon as the page has a run.
-    enabled: Boolean(runId) && isPlanPage,
+    // pages only, as the export is, fetched once the page has been read. While it runs again it
+    // keeps its old run but the backend refuses the export (409 page_not_processed).
+    enabled: Boolean(runId) && isPlanPage && Boolean(current && isExtracted(current)),
   })
   const exportedAxes = useMemo(() => (tekla.data ? parseExportedGrids(tekla.data.grids_csv) : []), [tekla.data])
   const teklaColours = useMemo(() => {

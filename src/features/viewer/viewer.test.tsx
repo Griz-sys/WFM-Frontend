@@ -635,6 +635,29 @@ describe('Page tab sections', () => {
   })
 })
 
+describe('Tekla export while a page runs again', () => {
+  it('is not requested: the backend refuses it for a page that is processing', async () => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    const page = mockDrawings.sets[0]!.pages[0]!
+    await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/run-plan/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    // Running again: the old run stays current while the status is processing.
+    ;(mockDrawings.sets[0]!.pages[0] as { status: string }).status = 'processing'
+    const requested: string[] = []
+    server.use(
+      http.get('*/api/v1/drawing-pages/:id/tekla/', ({ request }) => {
+        requested.push(request.url)
+        return HttpResponse.json({ error: { code: 'page_not_processed', message: 'Run the page first.' } }, { status: 409 })
+      }),
+    )
+    renderApp(`/projects/${project.id}/pages/${page.id}`)
+    await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
+    await screen.findByRole('checkbox', { name: 'Columns 3' })
+    expect(requested).toEqual([])
+  })
+})
+
 /** Backend Step B: the page list's runs will be RunListItem (no overlay data, no summary). */
 const RUN_LIST_ITEM_FIELDS = [
   'id',

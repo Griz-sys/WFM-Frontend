@@ -1635,7 +1635,7 @@ export const drawingHandlers = [
   http.get('*/api/v1/drawing-pages/:id/tekla/', ({ params }) => {
     const page = pageById(params.id as string)
     if (!page) return err(404, 'not_found', 'No such page.')
-    if (!page.current_run) return err(409, 'page_not_processed', 'Run the page first.')
+    if (!page.current_run || !['processed', 'reviewed', 'added'].includes(page.status)) return err(409, 'page_not_processed', 'Run the page first.')
     const grids_csv = mockGridsCsv(page)
     return HttpResponse.json({
       pages: [page.id],

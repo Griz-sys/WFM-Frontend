@@ -45,6 +45,15 @@ describe('Tekla colours on the page', () => {
     expect(page.querySelector('[data-member-id="b"]')).not.toHaveAttribute('data-tekla')
   })
 
+  it('passes no key through a props spread', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const line = { ...member('line'), label_bbox: null, member_type: 'beam' } as unknown as ExtractedMember
+    render(<MemberOverlay viewport={viewport} members={[member('a'), line]} selectedId={null} hoveredId={null} onSelect={() => {}} onHover={() => {}} />)
+    const spread = error.mock.calls.filter((call) => String(call[0]).includes('"key" prop is being spread'))
+    error.mockRestore()
+    expect(spread).toHaveLength(0)
+  })
+
   it('without the colours the page is as before', () => {
     const page = draw()
     expect(page.querySelector('.tekla-spans')).toBeNull()

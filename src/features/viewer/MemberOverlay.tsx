@@ -233,7 +233,6 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
         {shapes.map(({ member, rect, state, line }) => {
           const colour = colours?.get(member.id)
           const common = {
-            key: member.id,
             'data-member-id': member.id,
             'data-state': state,
             'data-tekla': colour,
