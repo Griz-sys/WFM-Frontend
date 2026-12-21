@@ -8,6 +8,7 @@ import type { DrawingPageListItem } from '../../api/types'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { PageSection } from './PageSection'
 
 /** Where the page stands in the ABM, and the way to take it out again. Adding is the top bar's
  *  Add to ABM, which asks which pages and which members. */
@@ -30,8 +31,7 @@ export function PageAbmCard({ page, projectId, canEdit }: { page: DrawingPageLis
     },
   })
   return (
-    <section className="page-abm" aria-labelledby="page-abm-title">
-      <h3 id="page-abm-title">ABM</h3>
+    <PageSection title="ABM" meta={added ? 'In the ABM' : 'Not in the ABM'} defaultOpen={false}>
       {added ? (
         <p>
           In the ABM: {[page.abm_beams && 'beams', page.abm_columns && 'columns'].filter(Boolean).join(' and ') || 'no members'}.{' '}
@@ -54,6 +54,6 @@ export function PageAbmCard({ page, projectId, canEdit }: { page: DrawingPageLis
       >
         <p>Its members leave the ABM and the tonnage. The page and its members stay; add it again whenever you like.</p>
       </ConfirmDialog>
-    </section>
+    </PageSection>
   )
 }

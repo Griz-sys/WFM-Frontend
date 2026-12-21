@@ -254,6 +254,7 @@ describe('Adding pages to the project', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close member details' }))
 
     await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^ABM/ }))
     expect(await screen.findByRole('link', { name: 'Open ABM' })).toHaveAttribute('href', `/projects/${project.id}/abm`)
     await userEvent.click(screen.getByRole('button', { name: 'Remove from the ABM' }))
     const dialog = await screen.findByRole('dialog', { name: 'Remove page 1 from the project?' })

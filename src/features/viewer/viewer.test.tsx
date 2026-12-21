@@ -501,6 +501,46 @@ describe('Page workspace', () => {
   })
 })
 
+describe('Page tab sections', () => {
+  const sectionButtons = () => within(screen.getByRole('tabpanel')).getAllByRole('button', { expanded: undefined }).filter((b) => b.hasAttribute('aria-expanded'))
+
+  it('is a summary, then Flags, Level, Counted area, ABM, Export and Technical details, each folding', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Page'))
+    const panel = screen.getByRole('tabpanel')
+    const titles = within(panel)
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.querySelector('.page-section__title')?.textContent)
+    expect(titles).toEqual(['Flags', 'Level', 'Counted area', 'ABM', 'Export', 'Technical details'])
+    expect(sectionButtons().length).toBe(titles.length)
+  })
+
+  it('leaves the quiet sections closed and opens Export, the one action', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Page'))
+    const panel = screen.getByRole('tabpanel')
+    const open = (name: RegExp) => within(panel).getByRole('button', { name }).getAttribute('aria-expanded')
+    expect(open(/^ABM/)).toBe('false')
+    expect(open(/^Technical details/)).toBe('false')
+    expect(open(/^Export CSV for Tekla/)).toBe('true')
+    expect(within(panel).getByRole('button', { name: 'Export CSV' })).toBeVisible()
+  })
+
+  it('opens the Level section when the page was opened from a link to it', async () => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    const page = mockDrawings.sets[0]!.pages[0]!
+    await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/run-plan/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
+    const level = await screen.findByRole('button', { name: /^Level/ })
+    expect(level).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Save level' })).toBeVisible()
+  })
+})
+
 /** Backend Step B: the page list's runs will be RunListItem (no overlay data, no summary). */
 const RUN_LIST_ITEM_FIELDS = [
   'id',

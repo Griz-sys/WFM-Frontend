@@ -1265,7 +1265,9 @@ export function PageViewerPage() {
               )}
               {tab === 'page' && (
                 <PageTab
+                  key={current.id}
                   projectId={projectId}
+                  openLevel={searchParams.get('tab') === 'level'}
                   project={project.data}
                   finalised={finalised}
                   page={current}

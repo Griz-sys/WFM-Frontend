@@ -11,6 +11,7 @@ import { StatusBadge } from '../../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../../lib/formErrors'
 import { PROPOSAL_ISSUES, hasProposal, proposalState, useLevelProposals } from '../../wireframe/useLevelProposals'
 import { sortedGridPoints } from '../grids'
+import { PageSection } from '../PageSection'
 
 const STILL_NEEDED: Record<string, string> = {
   level_missing: 'the elevation',
@@ -32,11 +33,13 @@ interface LevelPanelProps {
   onPick: () => void
   onChoose?: (point: GridPoint) => void
   onPickedSaved: () => void
+  /** Opened from a link to the level set-up (``?tab=level``). */
+  openFirst?: boolean
 }
 
 /** Which level this plan shows, its elevation, and the reference grid point every plan is
  *  aligned on in 3D (OD-10). */
-export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, gridPoints, gridPointsLoading = false, onPick, onChoose, onPickedSaved }: LevelPanelProps) {
+export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, gridPoints, gridPointsLoading = false, onPick, onChoose, onPickedSaved, openFirst = false }: LevelPanelProps) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState({
     level_label: page.level_label,
@@ -81,6 +84,17 @@ export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, grid
   const processed = ['processed', 'reviewed', 'added'].includes(page.status)
   const point = picked ?? (page.reference_point as [number, number] | null)
 
+  const levelSet = Boolean(page.level_label && page.elevation_display)
+  const meta = notAPlan
+    ? 'Not a plan'
+    : !processed
+      ? 'Run Plan first'
+      : levelSet
+        ? `${page.level_label} · ${page.elevation_display}`
+        : 'Not set'
+  // Open when it needs the person: a level still to set, a point just picked, or a link that came for it
+  const defaultOpen = openFirst || picked !== null || (processed && !notAPlan && !levelSet)
+
   const save = useMutation({
     mutationFn: (clearPoint: boolean) =>
       setPageLevel(page.id, {
@@ -107,10 +121,7 @@ export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, grid
   }
 
   return (
-    <div className="panel">
-      <div className="panel__header">
-        <h2>Level</h2>
-      </div>
+    <PageSection title="Level" meta={meta} defaultOpen={defaultOpen}>
       {notAPlan && (
         <p className="notice notice--compact" role="note">
           This is not a plan{setupRow?.sheet_kind ? ` (${setupRow.sheet_kind} sheet)` : ''}: it needs no level set-up. Its
@@ -220,6 +231,6 @@ export function LevelPanel({ projectId, page, canEdit, picked, pickedLabel, grid
           </p>
         </form>
       )}
-    </div>
+    </PageSection>
   )
 }

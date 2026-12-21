@@ -407,6 +407,7 @@ describe('Page area', () => {
     const { container } = await openProcessedPage()
     await screen.findByRole('list', { name: 'Members' })
     await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Counted area/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Area' }))
     expect(screen.getByText(/around the part of the sheet to count/)).toBeInTheDocument()
     await dragBox([100, 200], [200, 50]) // around members 1 and 2 (labels at x 120, 170)
@@ -422,6 +423,7 @@ describe('Page area', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^HSS6X6X1\/4/ })).not.toBeInTheDocument())
     await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
 
+    await userEvent.click(screen.getByRole('button', { name: /^Counted area/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Clear area' }))
     const clear = await screen.findByRole('dialog', { name: 'Count the whole sheet again?' })
     await userEvent.click(within(clear).getByRole('button', { name: 'Clear area and run again' }))
@@ -437,6 +439,7 @@ describe('Page area', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
     await screen.findByText('Saved')
     await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Counted area/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Area' }))
     await dragBox([100, 200], [200, 50])
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Count only inside this area?' })).getByRole('button', { name: 'Save area and run again' }))

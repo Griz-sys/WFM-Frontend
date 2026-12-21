@@ -384,7 +384,24 @@ button.pin { cursor: pointer; }
 .ws-panel .tabs .count { font-size: 0.75rem; padding: 1px 7px; border-radius: 999px; background: var(--color-neutral-bg); color: var(--color-neutral); }
 .ws-panel .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .ws-panel .pane > .panel { height: auto; padding: 0; overflow: visible; }
-.page-tab { display: flex; flex-direction: column; gap: 18px; }
+.page-tab { display: flex; flex-direction: column; gap: 10px; }
+.page-summary { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
+.page-summary > h2 + *, .page-summary p { margin: 0; }
+.page-summary__line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+/* One folding section: a heading that is a button (title, then its state on a line below), and the body */
+.page-section { border-radius: var(--radius); box-shadow: var(--neu-inset-sm); }
+.page-section__head { margin: 0; font-size: inherit; }
+.page-section__head button { display: grid; grid-template-columns: 16px 1fr; align-items: center; column-gap: 8px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--radius); background: transparent; font: inherit; color: var(--color-text); text-align: left; cursor: pointer; }
+.page-section__head button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -2px; }
+.page-section__chevron { display: inline-flex; color: var(--color-text-muted); transition: transform 0.15s; }
+.page-section__head button[aria-expanded='true'] .page-section__chevron { transform: rotate(90deg); }
+.page-section__title { font-weight: 600; color: var(--color-primary); }
+.page-section__meta { grid-column: 2; font-size: 0.82rem; color: var(--color-text-muted); }
+.page-section__meta .run-changes__summary { margin: 0; font-size: inherit; }
+.page-section__body { display: flex; flex-direction: column; gap: 10px; padding: 2px 12px 12px; }
+.page-section__body[hidden] { display: none; }
+.page-section__body > p, .page-section__body .run-changes__lists h4:first-child { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .page-section__chevron { transition: none; } }
 .viewer-members { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 /* Five pills on one row in the narrow panel; a count too wide for it scrolls inside the tray.
    flex: none, as an overflowing box may otherwise shrink to nothing in this column once the list is long. */

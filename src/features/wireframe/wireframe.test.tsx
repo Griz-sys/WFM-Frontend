@@ -71,7 +71,7 @@ describe('Level set-up', () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
     const panel = await screen.findByRole('tabpanel')
-    expect(within(panel).getByRole('heading', { name: 'Level' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: /^Level/ })).toBeInTheDocument()
     await userEvent.type(within(panel).getByLabelText('Level'), 'Level 2')
     await userEvent.type(within(panel).getByLabelText('Elevation (top of steel)'), "14'")
     // Just the level and its elevation up front: the 3D reference point is folded away.
@@ -80,7 +80,7 @@ describe('Level set-up', () => {
     await userEvent.click(within(panel).getByText('Reference grid point: not set'))
     expect(reference).toHaveAttribute('open')
     await userEvent.type(within(panel).getByLabelText('Grid label'), 'A/1')
-    expect(within(panel).getByText('Not set')).toBeInTheDocument()
+    expect(within(reference).getByText('Not set')).toBeInTheDocument()
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Pick on the drawing' }))
     expect(screen.getByText(/reference grid intersection/)).toBeInTheDocument()

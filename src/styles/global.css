@@ -1149,10 +1149,6 @@ button.grid-dock__label:focus-visible { outline: 2px solid #7c3aed; outline-offs
 .grid-list .link-button[aria-pressed='true'] { text-decoration: underline; }
 
 /* Changes since the last run (team, 10 Dec 2026) */
-.run-changes { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid #ddd6fe; border-radius: var(--radius); background: #faf5ff; }
-.run-changes__toggle { all: unset; cursor: pointer; display: block; }
-.run-changes__toggle::before { content: '▸ '; color: #7c3aed; }
-.run-changes__toggle[aria-expanded='true']::before { content: '▾ '; }
 .run-changes__summary { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 0; font-size: 0.875rem; }
 .run-changes__lists h4 { margin: var(--space-2) 0 2px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-text-muted, #64748b); }
 .run-changes__lists ul { margin: 0; padding-left: 1.1rem; font-size: 0.875rem; }
