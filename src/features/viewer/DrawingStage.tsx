@@ -85,6 +85,8 @@ interface DrawingStageProps {
   selectedId: string | null
   /** Given: the selected member's ends can be dragged on the drawing (snapping to grids). */
   onMoveEnd?: (member: ExtractedMember, geometry: number[][]) => void
+  /** A moved end still being saved: its line is drawn where it was placed until the saved member arrives. */
+  savingEnd?: { id: string; geometry: number[][] } | null
   /** The page's scale (real ÷ drawing), for the length shown while an end is dragged. */
   scaleRatio?: number | null
   hoveredId: string | null
@@ -492,6 +494,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 colours={props.teklaColours}
                 onMoveEnd={placing ? undefined : props.onMoveEnd}
                 grids={props.grids ?? undefined}
+                savingEnd={props.savingEnd}
                 scaleRatio={props.scaleRatio}
               />
             )}

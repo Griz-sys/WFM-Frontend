@@ -32,6 +32,9 @@ interface MemberOverlayProps {
   grids?: GridLine[]
   /** The page's scale (real ÷ drawing): the length is shown while an end is dragged. */
   scaleRatio?: number | null
+  /** A moved end still being saved: the selected member's line stays where it was placed (and its
+   *  ends cannot be grabbed) until the saved member arrives, instead of jumping back and forth. */
+  savingEnd?: { id: string; geometry: number[][] } | null
 }
 
 interface Shape {
@@ -78,7 +81,7 @@ function landing(d: Moving, member: ExtractedMember, scaleRatio: number | null |
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
  */
-export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, scaleRatio }: MemberOverlayProps) {
+export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, scaleRatio, savingEnd }: MemberOverlayProps) {
   const shapes = useMemo(
     () =>
       members.flatMap<Shape>((m) => {
@@ -105,7 +108,8 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
   // The measured span (support centre to support centre) of the selected member.
   const selected = members.find((m) => m.id === selectedId)
   // Team, 10 Dec 2026: drag an end of the selected member (not a column: its line is its height).
-  const movable = Boolean(onMoveEnd && selected && selected.geometry.length === 2 && selected.member_type !== 'column')
+  const saving = savingEnd && selected && savingEnd.id === selected.id ? savingEnd : null
+  const movable = Boolean(onMoveEnd && selected && selected.geometry.length === 2 && selected.member_type !== 'column' && !saving)
   const [moving, setMoving] = useState<Moving | null>(null)
   const dragging = moving && selected && moving.id === selected.id ? moving : null
   // Another member picked (or none) while an end is held or its length is being typed: that drag is over.
@@ -125,13 +129,13 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
     return () => window.removeEventListener('keydown', onKey)
   }, [canType])
   const selectedSpan = useMemo(() => {
-    if (!selected || selected.geometry.length < 2 || (selected.length_mm == null && !movable)) return null
-    const ends = selected.geometry.slice(0, 2) as [number, number][]
+    if (!selected || selected.geometry.length < 2 || (selected.length_mm == null && !movable && !saving)) return null
+    const ends = (saving ? saving.geometry : selected.geometry).slice(0, 2) as [number, number][]
     if (dragging) ends[dragging.end] = landing(dragging, selected, scaleRatio)
     const [x1, y1] = viewport.convertToViewportPoint(ends[0]![0], ends[0]![1])
     const [x2, y2] = viewport.convertToViewportPoint(ends[1]![0], ends[1]![1])
     return { x1: x1!, y1: y1!, x2: x2!, y2: y2! }
-  }, [selected, viewport, movable, dragging, scaleRatio])
+  }, [selected, viewport, movable, dragging, scaleRatio, saving])
 
   const pdfPoint = (event: PointerEvent<SVGElement>): [number, number] => {
     const box = (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect()

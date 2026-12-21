@@ -1065,11 +1065,6 @@ export function PageViewerPage() {
           Loading the drawing overlays…
         </span>
       )}
-      {moveEnd.isPending && (
-        <span className="muted" role="status">
-          Moving the end…
-        </span>
-      )}
     </>
   )
 
@@ -1130,6 +1125,7 @@ export function PageViewerPage() {
             hoveredId={hoveredId}
             pickedIds={pickedIds}
             onMoveEnd={canRun && !tool ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
+            savingEnd={moveEnd.isPending ? { id: moveEnd.variables.member.id, geometry: moveEnd.variables.geometry } : null}
             scaleRatio={scaleRatio}
             focus={focus}
             onSelect={selectFromDrawing}

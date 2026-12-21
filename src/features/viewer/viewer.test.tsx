@@ -358,6 +358,29 @@ describe('Page workspace', () => {
       await waitFor(() => expect(endX()).toBe(String(330 * zoom)))
     })
 
+    it('keeps the drawing still and the end where it was placed while the move saves', async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      onTestFinished(release)
+      server.use(
+        http.patch('*/api/v1/members/:id/', async () => {
+          await held // then falls through to the default handler
+        }),
+      )
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, `20'-0"{Enter}`)
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument())
+
+      // A status line above the drawing would push it down for the length of the request
+      expect(screen.queryByText('Moving the end…')).not.toBeInTheDocument()
+      expect(endX()).toBe(String(330 * zoom)) // not back at 450 until the saved member arrives
+
+      release()
+      expect(await screen.findByText(`Length now 20'-0"`)).toBeInTheDocument()
+      expect(endX()).toBe(String(330 * zoom))
+    })
+
     it("takes a fraction of an inch without whole inches (30' 3/16\")", async () => {
       const { box } = await dragEndWithCtrl()
       await userEvent.clear(box)
