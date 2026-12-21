@@ -139,6 +139,8 @@ export function PageViewerPage() {
   const [pickedIds, setPickedIds] = useState<ReadonlySet<string>>(new Set())
   const [pickedWidth, setPickedWidth] = useState<number | null>(null)
   const [bulkEditing, setBulkEditing] = useState(false)
+  // The box tool was started with Shift + S: its box toggles members in the picks.
+  const [boxAdding, setBoxAdding] = useState(false)
   const [placing, setPlacing] = useState(false)
   // Picking the reference grid point (Page tab) uses the same click-on-drawing mode.
   const [pickingReference, setPickingReference] = useState(false)
@@ -302,6 +304,7 @@ export function PageViewerPage() {
   const cancelPlace = useStableCallback(() => {
     setPlacing(false)
     setTool(null)
+    setBoxAdding(false)
     setBeamStart(null)
     setPickingReference(false)
     setFindingSimilar(false)
@@ -327,15 +330,17 @@ export function PageViewerPage() {
     },
   )
   const chooseTool = useStableCallback(
-    (next: Tool | null) => {
+    (next: Tool | null, adding?: boolean) => {
       cancelPlace()
       setHoverGrid(null)
       setGridPeek(null)
       if (next) {
         setThicknessOn(false)
-        clearPicked()
+        // Shift + S keeps the picks: its box adds to them.
+        if (!adding) clearPicked()
         setDraft(null)
         setTool(next)
+        setBoxAdding(next === 'box' && Boolean(adding))
         setPlacing(true)
       }
     },
@@ -589,6 +594,15 @@ export function PageViewerPage() {
       setGridPeek(null)
       return
     }
+    if (pickedIds.has(id)) {
+      // A click on a picked member takes it out of the picks (the others stay picked).
+      if (pickedIds.size === 1) return clearPicked()
+      const rest = new Set(pickedIds)
+      rest.delete(id)
+      setPickedIds(rest)
+      setPickedWidth(null)
+      return
+    }
     setSelectedId((current) => (current === id && editingId !== id ? null : id))
     setEditingId((e) => (e === id ? e : null))
     setBulkEditing(false)
@@ -741,11 +755,27 @@ export function PageViewerPage() {
     const [l, b, r, t] = box
     const inside = (p: Point | null) => p !== null && l <= p[0] && p[0] <= r && b <= p[1] && p[1] <= t
     if (tool === 'box') {
+      const adding = boxAdding
       chooseTool(null)
       if (r - l < 3 && t - b < 3) return
       const ids = stageMembers.filter((m) => inside(middleOf(m))).map((m) => m.id)
       if (!ids.length) return notify.info('No members inside that box')
-      setPickedIds(new Set(ids))
+      if (!adding) {
+        setPickedIds(new Set(ids))
+        setPickedWidth(null)
+        return
+      }
+      // The member clicked before counts as part of what was picked; the box then toggles.
+      const next = new Set(pickedIds)
+      if (selected) {
+        next.add(selected.id)
+        setSelectedId(null) // it lives in the picks now: the box must not bring it back after it was toggled off
+      }
+      for (const id of ids) {
+        if (!next.delete(id)) next.add(id)
+      }
+      if (!next.size) return clearPicked()
+      setPickedIds(next)
       setPickedWidth(null)
       return
     }
@@ -870,7 +900,7 @@ export function PageViewerPage() {
     else if (key === 't' && edit) setThickness(!thicknessOn)
     else if (key === 'b' && edit) chooseTool(tool === 'beam' ? null : 'beam')
     else if (key === 'c' && edit) chooseTool(tool === 'column' ? null : 'column')
-    else if (key === 's' && edit) chooseTool(tool === 'box' ? null : 'box')
+    else if (key === 's' && edit) chooseTool(tool === 'box' ? null : 'box', event.shiftKey)
     else if (key === 'g' && gridsEditable) chooseTool(tool === 'grid' ? null : 'grid')
     else if ((key === 'v' || key === 'h') && tool === 'grid') setGridDir(key === 'v' ? 'vertical' : 'horizontal')
     else if (event.key === '?') setShowKeys(true)
@@ -921,6 +951,7 @@ export function PageViewerPage() {
   const movable = canRun && selected && selected.geometry.length === 2 && !isColumnMember(selected)
   const hint = toolHint({
     tool,
+    boxAdding,
     beamStart: Boolean(beamStart),
     gridDir,
     onGridDir: setGridDir,
@@ -1167,7 +1198,8 @@ export function PageViewerPage() {
                 legend={legend}
                 hint={hint}
                 bulk={
-                  pickedIds.size > 0
+                  // While a Shift + S box is armed the hint takes the bar's place: the picks come back after the box.
+                  pickedIds.size > 0 && !boxAdding
                     ? {
                         text: `${pickedIds.size} picked${pickedWidth !== null ? ` · thickness ${Number(pickedWidth.toFixed(2))}` : ''}`,
                         onEdit: canRun ? () => (setBulkEditing(true), setEditingId(null), setDraft(null), setTab('members'), setPanelOpen(true)) : undefined,

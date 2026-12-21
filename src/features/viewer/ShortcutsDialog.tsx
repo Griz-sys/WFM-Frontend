@@ -10,6 +10,8 @@ const KEYS: [string, string][] = [
   ['B', 'Add a missed beam'],
   ['C', 'Add a missed column'],
   ['S', 'Select several with a box'],
+  ['Shift S', 'Add to the picks with a box (members already picked leave them)'],
+  ['Click picked', 'Click a picked member on the drawing to unpick it'],
   ['G', 'Add a grid (V or H for its direction)'],
   ['F', 'Fit drawing'],
   ['[ ]', 'Previous or next page'],

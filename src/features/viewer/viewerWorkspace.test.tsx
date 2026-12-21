@@ -711,6 +711,81 @@ describe('Selecting several with a box', () => {
     await userEvent.click(within(bulk).getByRole('button', { name: 'Clear picked' }))
     expect(screen.queryByRole('toolbar', { name: 'Picked members' })).not.toBeInTheDocument()
   })
+
+  // The three members' labels are centred at x = 120, 170 and 220 (PDF points), y = 105.
+  const dragBox = async (fromX: number, toX: number) => {
+    const drawing = screen.getByRole('img', { name: /Drawing/ })
+    await userEvent.pointer([
+      { keys: '[MouseLeft>]', target: drawing, coords: { clientX: fromX, clientY: 1684 - 130 } },
+      { target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
+      { keys: '[/MouseLeft]', target: drawing, coords: { clientX: toX, clientY: 1684 - 80 } },
+    ])
+  }
+  const picked = (container: HTMLElement) => shapes(container).filter((s) => s.hasAttribute('data-picked'))
+  const pickedCount = async (n: number) => within(await screen.findByRole('toolbar', { name: 'Picked members' })).getByText(`${n} picked`)
+
+  it('adds to the picks with Shift S, and takes out the ones the new box covers again', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.keyboard('s')
+    await dragBox(90, 140)
+    await pickedCount(1)
+
+    await userEvent.keyboard('{Shift>}S{/Shift}')
+    await screen.findByText(/members inside join the picks/)
+    await dragBox(150, 240)
+    await pickedCount(3)
+
+    await userEvent.keyboard('{Shift>}S{/Shift}')
+    await dragBox(150, 190)
+    await pickedCount(2)
+    expect(picked(container)).toHaveLength(2)
+  })
+
+  it('counts the member that was clicked as already selected when Shift S adds a box', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.click(shapes(container)[2]!)
+    expect(picked(container)).toHaveLength(0)
+
+    await userEvent.keyboard('{Shift>}S{/Shift}')
+    await dragBox(90, 140)
+    await pickedCount(2)
+    expect(shapes(container)[2]).toHaveAttribute('data-picked')
+  })
+
+  it('replaces the picks with a plain S box', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.keyboard('s')
+    await dragBox(90, 190)
+    await pickedCount(2)
+
+    await userEvent.keyboard('s')
+    await dragBox(200, 240)
+    await pickedCount(1)
+    expect(shapes(container)[2]).toHaveAttribute('data-picked')
+  })
+
+  it('unpicks a picked member when it is clicked on the drawing, and drops the toolbar after the last', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.keyboard('s')
+    await dragBox(90, 190)
+    await pickedCount(2)
+
+    await userEvent.click(shapes(container)[0]!)
+    await pickedCount(1)
+    expect(shapes(container)[0]).not.toHaveAttribute('data-picked')
+    expect(shapes(container)[1]).toHaveAttribute('data-picked')
+
+    await userEvent.click(shapes(container)[1]!)
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Picked members' })).not.toBeInTheDocument())
+  })
 })
 
 describe('Grids: the table and the drawing together', () => {

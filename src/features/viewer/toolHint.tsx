@@ -6,8 +6,10 @@ const THICK_HINT = 'Click any member to pick every member drawn at that thicknes
 
 /** What the tool in use asks for, said under the drawing (or a tip about moving a member's end);
  *  null when there is nothing to say, which lets the legend show instead. */
-export function toolHint({ tool, beamStart, gridDir, onGridDir, gridPick, pickingPen, boxRemoving, drawingArea, findingSimilar, pickingReference, hasGridPoints, thicknessOn, thicknessLoading, movable }: {
+export function toolHint({ tool, boxAdding, beamStart, gridDir, onGridDir, gridPick, pickingPen, boxRemoving, drawingArea, findingSimilar, pickingReference, hasGridPoints, thicknessOn, thicknessLoading, movable }: {
   tool: Tool | null
+  /** The box tool was started with Shift + S: members in the box join the picks or leave them. */
+  boxAdding: boolean
   beamStart: boolean
   gridDir: 'vertical' | 'horizontal'
   onGridDir: (direction: 'vertical' | 'horizontal') => void
@@ -23,6 +25,7 @@ export function toolHint({ tool, beamStart, gridDir, onGridDir, gridPick, pickin
   /** A member is selected and its ends can be dragged. */
   movable: boolean
 }): ReactNode {
+  if (tool === 'box' && boxAdding) return 'Drag a box: members inside join the picks, and ones already picked leave them · Esc to cancel'
   if (tool === 'box') return 'Drag a box around the members you want · Esc to cancel'
   if (tool === 'beam') return `${beamStart ? 'Now click where the beam ends.' : 'Click where the missed beam starts, then where it ends.'} Points snap to grids. · Esc to cancel`
   if (tool === 'column') return 'Click where the missed column is. It snaps to grids. · Esc to cancel'
