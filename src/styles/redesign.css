@@ -280,7 +280,7 @@ button.pin { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .ring { animation: none; } .pcard, .pcard__quick { transition: none; } }
 
 /* ---- The drawing page: the whole window, no sidebar ---- */
-.workspace-shell { height: 100vh; display: flex; flex-direction: column; background: var(--color-bg); }
+.workspace-shell { position: relative; height: 100vh; overflow: hidden; display: flex; flex-direction: column; background: var(--color-bg); }
 .workspace-shell__main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .workspace-shell__main:focus { outline: none; }
 .ws { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -382,7 +382,9 @@ button.pin { cursor: pointer; }
 .ws-panel .tabs button[aria-selected='true'] { color: var(--color-primary); box-shadow: var(--neu-inset-sm); }
 .ws-panel .tabs button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -2px; }
 .ws-panel .tabs .count { font-size: 0.75rem; padding: 1px 7px; border-radius: 999px; background: var(--color-neutral-bg); color: var(--color-neutral); }
-.ws-panel .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+/* Positioned so absolutely placed screen-reader text stays inside the list; otherwise it lands in the
+   document and makes the whole page scroll */
+.ws-panel .pane { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .ws-panel .pane > .panel { height: auto; padding: 0; overflow: visible; }
 .page-tab { display: flex; flex-direction: column; gap: 10px; }
 .page-summary { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
