@@ -2,7 +2,7 @@ import type { GridLine } from '../../api/types'
 import { signedFeetInchesSixteenths } from '../abm/format'
 import { kindOf, seen, seenOrientation } from './gridForm'
 
-const MM_PER_POINT = 25.4 / 72
+export const MM_PER_POINT = 25.4 / 72
 
 export interface GridRefsAt {
   grid_x: string | null
@@ -11,14 +11,14 @@ export interface GridRefsAt {
   offset_y: string | null
 }
 
-interface Placed {
+export interface Placed {
   label: string
   /** Where the line is, across the sheet as it is seen: x for a vertical grid, y for a horizontal one. */
   at: number
 }
 
 /** The straight grids a point can be placed by, as the sheet is seen (a turned page swaps them). */
-function placed(grids: GridLine[], rotation: number): { vertical: Placed[]; horizontal: Placed[] } {
+export function placed(grids: GridLine[], rotation: number): { vertical: Placed[]; horizontal: Placed[] } {
   const out = { vertical: [] as Placed[], horizontal: [] as Placed[] }
   for (const g of grids) {
     if (g.arc || g.secondary) continue

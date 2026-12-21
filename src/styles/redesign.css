@@ -344,7 +344,7 @@ button.pin { cursor: pointer; }
 .flag-mark { pointer-events: none; }
 .flag-mark circle { fill: var(--state-look); }
 .flag-mark text { fill: #fff; font: 700 11px Inter, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
-.grid-overlay g[data-hover='true'] line, .grid-overlay g[data-hover='true'] polyline { stroke-width: 3; stroke-opacity: 1; }
+.grid-overlay g[data-hover='true'] line:not(.grid-overlay__hit):not(.grid-overlay__halo), .grid-overlay g[data-hover='true'] polyline { stroke-width: 3; stroke-opacity: 1; }
 .grid-row--hover > * { background: var(--color-surface-raised); }
 .grid-row--selected > * { background: var(--color-primary-soft); }
 .grid-row__acts { display: inline-flex; margin-left: 6px; }

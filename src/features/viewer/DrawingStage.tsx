@@ -102,7 +102,8 @@ interface DrawingStageProps {
   ghostAt?: (point: [number, number], scale: number) => GhostShape[]
   /** The grid under the pointer, lit on the drawing (it is lit in the list too). */
   hoverGrid?: string | null
-  onGridHover?: (label: string | null) => void
+  /** With the pointer's screen position while it is on the line, for a card that follows it. */
+  onGridHover?: (label: string | null, at?: { x: number; y: number }) => void
   /** When true, the next click on the drawing reports its PDF-space point instead of selecting. */
   placing?: boolean
   onPlace?: (point: [number, number], scale: number) => void
@@ -729,7 +730,7 @@ function GridOverlay({
   printed?: ReadonlySet<string>
   highlight: string | null
   hover?: string | null
-  onHover?: (label: string | null) => void
+  onHover?: (label: string | null, at?: { x: number; y: number }) => void
   onGridClick?: (label: string, point: [number, number], line: GridLine) => void
 }) {
   return (
@@ -768,7 +769,8 @@ function GridOverlay({
             data-confirmed={isConfirmedGrid(g, printed) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
             data-hover={g.label === hover ? 'true' : undefined}
-            onPointerEnter={onHover ? () => onHover(g.label) : undefined}
+            onPointerEnter={onHover ? (event) => onHover(g.label, { x: event.clientX, y: event.clientY }) : undefined}
+            onPointerMove={onHover ? (event) => onHover(g.label, { x: event.clientX, y: event.clientY }) : undefined}
             onPointerLeave={onHover ? () => onHover(null) : undefined}
           >
             {g.label === highlight && !g.arc && <line className="grid-overlay__halo" x1={x1} y1={y1} x2={x2} y2={y2} />}

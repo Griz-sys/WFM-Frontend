@@ -39,10 +39,11 @@ import { invalidateGridOutputs } from '../wireframe/gridQueries'
 import { BulkEditCard } from './BulkEditCard'
 import { ColourFilter } from './ColourFilter'
 import { DrawingStage, type FocusRequest, type GhostShape, type ZoomRequest } from './DrawingStage'
-import type { GridPreset } from './exportedGrids'
+import { parseExportedGrids, type GridPreset } from './exportedGrids'
 import { GridDialog } from './GridDialog'
 import { GridFileDialog } from './GridFileDialog'
 import { initialForm, presetDistance, slopeBetween, type GridForm } from './gridForm'
+import { gridHint } from './gridHint'
 import { distanceFromNearest, gridLabels, refsAt } from './gridRefs'
 import { gridsBox } from './grids'
 import { isColumnMember } from './memberAppearance'
@@ -168,6 +169,8 @@ export function PageViewerPage() {
   // The grid pressed in the Grids tab or on the drawing: marked on both. Tied to its page.
   const [shownGrid, setShownGrid] = useState<{ pageId: string; label: string } | null>(null)
   const [hoverGrid, setHoverGrid] = useState<string | null>(null)
+  // Where the pointer is on a grid line of the drawing, for its card (a row in the Grids tab lights the line without one).
+  const [gridPeek, setGridPeek] = useState<{ label: string; x: number; y: number } | null>(null)
   const [gridZoom, setGridZoom] = useState<ZoomRequest | null>(null)
   // A member of the previous run pressed in "Changes since the last run": where it was.
   const [oldShown, setOldShown] = useState<{ pageId: string; point: Point; label: string; zoom: ZoomRequest } | null>(null)
@@ -261,9 +264,11 @@ export function PageViewerPage() {
   const tekla = useQuery({
     queryKey: ['drawing-page', pageId, 'tekla', runId],
     queryFn: () => getPageTekla(pageId),
-    // The Grids tab shows the spacing as exported: plan pages only, as the export is.
-    enabled: Boolean(runId) && isPlanPage && (showTeklaColours || (panelOpen && tab === 'grids')),
+    // The Grids tab, the grid hint on the drawing and the Tekla colours all read the export: plan
+    // pages only, as the export is, fetched as soon as the page has a run.
+    enabled: Boolean(runId) && isPlanPage,
   })
+  const exportedAxes = useMemo(() => (tekla.data ? parseExportedGrids(tekla.data.grids_csv) : []), [tekla.data])
   const teklaColours = useMemo(() => {
     if (!showTeklaColours || !tekla.data) return null
     const data = tekla.data as TeklaClasses
@@ -324,6 +329,7 @@ export function PageViewerPage() {
     (next: Tool | null) => {
       cancelPlace()
       setHoverGrid(null)
+      setGridPeek(null)
       if (next) {
         setThicknessOn(false)
         clearPicked()
@@ -579,6 +585,7 @@ export function PageViewerPage() {
       if (pickedIds.size) return clearPicked()
       setSelectedId((current) => (current && editingId !== current ? null : current))
       setHoverGrid(null)
+      setGridPeek(null)
       return
     }
     setSelectedId((current) => (current === id && editingId !== id ? null : id))
@@ -588,6 +595,10 @@ export function PageViewerPage() {
     setPanelOpen(true)
   })
   const openFromDrawing = useCallback((id: string) => !thicknessOn && openMember(id, false), [thicknessOn, openMember])
+  const onGridHoverOnDrawing = useCallback((label: string | null, at?: { x: number; y: number }) => {
+    setHoverGrid(label)
+    setGridPeek(label && at ? { label, ...at } : null)
+  }, [])
   const onMemberHover = useCallback((id: string | null, point?: { x: number; y: number }) => {
     setHoveredId(id)
     setPeekAt(id ? (point ?? null) : null)
@@ -1063,6 +1074,8 @@ export function PageViewerPage() {
   )
 
   const peekMember = hoveredId && peekAt && !tool && !placing ? stageMembers.find((m) => m.id === hoveredId) : undefined
+  const peekGrid =
+    gridPeek && gridPeek.label === hoverGrid && !peekMember && !tool && !placing ? gridHint(gridPeek.label, { grids: pageGrids, rotation, scaleRatio, axes: exportedAxes }) : null
 
   return (
     <div className="viewer ws" data-panel={panelOpen ? 'open' : 'closed'}>
@@ -1139,7 +1152,7 @@ export function PageViewerPage() {
             showGrids={showGrids}
             highlightGrid={shownLabel}
             hoverGrid={hoverGrid}
-            onGridHover={setHoverGrid}
+            onGridHover={onGridHoverOnDrawing}
             zoomTo={oldHere?.zoom ?? (shownGrid?.pageId === pageId ? gridZoom : null)}
             showDimensionLines={showDimensionLines}
             highlightLine={penLine}
@@ -1324,6 +1337,14 @@ export function PageViewerPage() {
             </span>
           )}
           {peekMember.needs_look && <span className="peek__look">{peekMember.look_reasons.map((r) => r.message).join(' ') || 'Needs a look'}</span>}
+        </div>
+      )}
+
+      {peekGrid && gridPeek && (
+        <div className="float peek" role="tooltip" style={{ left: Math.min(gridPeek.x + 16, window.innerWidth - 280), top: gridPeek.y + 16 }}>
+          <b>{peekGrid.title}</b>
+          <span className="muted">{peekGrid.detail}</span>
+          {peekGrid.note && <span className="muted">{peekGrid.note}</span>}
         </div>
       )}
 

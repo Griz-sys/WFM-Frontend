@@ -734,6 +734,27 @@ describe('Grids: the table and the drawing together', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit grid A' }).closest('tr')).toHaveClass('grid-row--hover'))
   })
 
+  it('names a grid, its direction and its distance in a card while the pointer is on it', async () => {
+    const { container } = await openGrids()
+    const group = (label: string) => [...container.querySelectorAll('.grid-overlay g[data-confirmed]')].find((g) => g.querySelector('title')?.textContent?.startsWith(`Grid ${label}`))!
+    // from the table, a row only lights the line: no card
+    const row = screen.getByRole('button', { name: 'Edit grid 1' }).closest('tr')!
+    fireEvent.pointerEnter(row)
+    await waitFor(() => expect(group('1')).toHaveAttribute('data-hover', 'true'))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    fireEvent.pointerLeave(row)
+
+    fireEvent.pointerEnter(group('1'), { clientX: 200, clientY: 120 })
+    const card = await screen.findByRole('tooltip')
+    expect(card).toHaveTextContent('Grid 1')
+    expect(card).toHaveTextContent('Vertical · Base grid')
+    fireEvent.pointerLeave(group('1'))
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+
+    fireEvent.pointerEnter(group('A'), { clientX: 200, clientY: 120 })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Horizontal · Base grid')
+  })
+
   it('jumps to its row when a grid is clicked on the drawing', async () => {
     const { container } = await openProcessedPage()
     expect(screen.getByRole('tab', { name: /^Members/ })).toHaveAttribute('aria-selected', 'true')
