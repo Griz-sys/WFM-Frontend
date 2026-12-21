@@ -178,7 +178,7 @@ describe('Add grids (as the old Wireframer)', () => {
     }
     await screen.findByRole('list', { name: 'Members' })
     await gridsMenu('Add grids (G)')
-    expect(screen.getByText(/Click on the drawing where the grid line goes/)).toBeInTheDocument()
+    expect(screen.getByText(/Click to place grid line/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
     // opens measured from the closest vertical grid (the only one, 1): the point is 350 pt to its

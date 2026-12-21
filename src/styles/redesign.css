@@ -363,6 +363,7 @@ button.pin { cursor: pointer; }
 .sw--manual { border-color: var(--color-manual); border-style: dashed; background: rgb(109 40 217 / 22%); }
 .sw--look { border-color: var(--state-look); background: rgb(234 88 12 / 25%); }
 .hint { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint .pills { flex: none; flex-wrap: nowrap; }
 .hint .pills button { padding: 4px 10px; font-size: 0.78rem; }
 .bulk { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .bulk > span { color: var(--state-look); margin-right: 4px; white-space: nowrap; }

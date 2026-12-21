@@ -37,7 +37,7 @@ export function toolHint({ tool, beamStart, gridDir, onGridDir, gridPick, pickin
             H
           </button>
         </span>
-        Click on the drawing where the grid line goes (Esc to cancel)
+        Click to place grid line
       </>
     )
   }
