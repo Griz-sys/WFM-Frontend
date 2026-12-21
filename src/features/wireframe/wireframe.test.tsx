@@ -412,6 +412,8 @@ describe('Project grids', () => {
       const grids = `/projects/${project.id}/wireframe#grids`
       renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
       expect(await screen.findByRole('link', { name: 'Grid table' })).toHaveAttribute('href', grids)
+      // The top bar's 3D model button opens the wireframe: the Level tab does not say so again.
+      expect(screen.queryByRole('link', { name: 'Open the wireframe' })).not.toBeInTheDocument()
     })
   })
 
@@ -1012,13 +1014,14 @@ describe('Wireframe', () => {
     expect(screen.queryByRole('button', { name: /Generate/ })).not.toBeInTheDocument()
   })
 
-  it('is linked from the project review card', async () => {
+  it('is linked from the project header, not repeated in the review card', async () => {
     const { project } = await addedPage()
     await call('POST', `/projects/${project.id}/wireframes/`)
     renderApp(`/projects/${project.id}`)
     const card = await screen.findByRole('region', { name: 'Project review' })
     expect(await within(card).findByText('Draft')).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: 'Open wireframe' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
+    expect(within(card).queryByRole('link', { name: 'Open wireframe' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
   })
 })
 
@@ -1121,29 +1124,17 @@ describe('Editing the wireframe', () => {
     expect(screen.getByRole('button', { name: '+ Add element' })).toBeInTheDocument()
   })
 
-  it('shows the model beside the page, the member chosen in the list highlighted', async () => {
+  it('has no model on the Page tab: the top bar’s 3D model button opens it', async () => {
     const { project, page } = await openDraft()
-    const members = await call('GET', `/drawing-pages/${page.id}/members/`)
-    const measured = members.find((m: { geometry: unknown[] }) => m.geometry.length === 2)
-    renderApp(`/projects/${project.id}/pages/${page.id}?member=${measured.id}`)
-    await userEvent.click(await screen.findByRole('tab', { name: /^Page/ }))
-    const panel = await screen.findByRole('tabpanel')
-    expect(await within(panel).findByRole('img', { name: /Wireframe view/ })).toBeInTheDocument()
-    expect(within(panel).getByText(/Revision 1/)).toBeInTheDocument()
-    expect(within(panel).getByText(/W12X26 highlighted/)).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: 'Open the full 3D view' })).toHaveAttribute(
-      'href',
-      `/projects/${project.id}/wireframe?member=${measured.id}`,
-    )
-  })
-
-  it('says how to get a model when there is none yet', async () => {
-    const { project, page } = await addedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}`)
     await userEvent.click(await screen.findByRole('tab', { name: /^Page/ }))
     const panel = await screen.findByRole('tabpanel')
-    expect(await within(panel).findByText(/No wireframe yet/)).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: 'Go to the wireframe' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
+    // The panel is up once the page's own card is.
+    expect(await within(panel).findByRole('heading', { name: 'Page' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('heading', { name: '3D model' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('img', { name: /Wireframe view/ })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('link', { name: /3D view|the wireframe/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
   })
 
   it('opens at a member linked from the plan', async () => {

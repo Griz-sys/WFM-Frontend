@@ -1275,7 +1275,6 @@ export function PageViewerPage() {
                   members={allMembers}
                   issues={issues.data ?? []}
                   issuesLoading={Boolean(runId) && issues.isPending}
-                  selectedId={selectedId}
                   onShowChange={(id) => {
                     setOldShown(null)
                     setTab('members')
@@ -1286,7 +1285,6 @@ export function PageViewerPage() {
                     setMemberFilter('all')
                     selectFromList(id)
                   }}
-                  onPickMember={selectFromList}
                   onShowOld={showOld}
                   level={{
                     picked: pickedReference,

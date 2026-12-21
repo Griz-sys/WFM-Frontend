@@ -26,6 +26,7 @@ const page = {
   id: 'pg1',
   page_number: 1,
   status: 'processed',
+  thumbnail_status: 'ready', // as the run action needs: without it the panel has no button to hide
   width_pt: 2384,
   height_pt: 1684,
   rotation: 0,
@@ -34,10 +35,10 @@ const page = {
   current_run: RUN,
 } as unknown as DrawingPage
 
-function renderPanel(run: ExtractionRun | null | undefined) {
+function renderPanel(run: ExtractionRun | null | undefined, { canRun = false, current = page } = {}) {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <PagePanel page={page} run={run} canRun={false} />
+      <PagePanel page={current} run={run} canRun={canRun} />
     </QueryClientProvider>,
   )
 }
@@ -61,5 +62,32 @@ describe('Page panel', () => {
     renderPanel(undefined)
     expect(screen.getByText('Loading the page analysis…')).toBeInTheDocument()
     expect(screen.queryByText('Vector lines')).toBeNull()
+  })
+
+  it('has no run button: running the page is the top bar’s', () => {
+    renderPanel(RUN as unknown as ExtractionRun, { canRun: true })
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('says the page’s content once, in the result, not again as a fact', () => {
+    renderPanel(RUN as unknown as ExtractionRun)
+    expect(screen.queryByText('Content')).toBeNull()
+    expect(screen.getByText('Vector lines')).toBeInTheDocument()
+  })
+
+  it('leaves the older-version note to the top bar’s run button', () => {
+    const outdated = { ...RUN, engine_outdated: true, engine_version: '1.0' }
+    renderPanel(outdated as unknown as ExtractionRun, { current: { ...page, current_run: outdated } as unknown as DrawingPage })
+    expect(screen.queryByText(/older version/)).toBeNull()
+  })
+
+  it('sends a page not processed yet to the top bar’s run button, for those who can run it', () => {
+    const fresh = { ...page, status: 'pending', current_run: null } as unknown as DrawingPage
+    const { unmount } = renderPanel(null, { canRun: true, current: fresh })
+    expect(screen.getByText(/This page has not been processed yet\. Use Run extraction in the top bar\./)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    unmount()
+    renderPanel(null, { canRun: false, current: fresh })
+    expect(screen.getByText('This page has not been processed yet.')).toBeInTheDocument()
   })
 })

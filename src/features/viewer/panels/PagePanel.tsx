@@ -1,11 +1,8 @@
-import { toApiError } from '../../../api/errors'
 import type { DrawingPageListItem, ExtractionRun } from '../../../api/types'
 import { LoadingState } from '../../../components/feedback/States'
-import { Button } from '../../../components/ui/Button'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
 import { PageResult } from '../../drawings/PageResult'
-import { PAGE_KIND_LABELS, PAGE_STATUS } from '../../drawings/status'
-import { usePageRun } from '../../drawings/usePageRun'
+import { PAGE_STATUS } from '../../drawings/status'
 
 const SHEET_KIND_LABELS: Record<string, string> = {
   plan: 'Plan',
@@ -17,9 +14,9 @@ const SHEET_KIND_LABELS: Record<string, string> = {
 }
 
 /** ``page`` may be the page list's item (status, latest job, slim run); ``run`` is the page
- *  detail's run (Step B): null = no run, undefined = the detail is loading. */
+ *  detail's run (Step B): null = no run, undefined = the detail is loading. Running the page is
+ *  the top bar's run button. */
 export function PagePanel({ page, run, canRun }: { page: DrawingPageListItem; run: ExtractionRun | null | undefined; canRun: boolean }) {
-  const { action, mutation, confirmDialog } = usePageRun(page, canRun)
   const status = PAGE_STATUS[page.status]
   // Summary keys are optional: older runs may lack some.
   const sheetKind = run?.summary?.sheet_kind
@@ -38,12 +35,10 @@ export function PagePanel({ page, run, canRun }: { page: DrawingPageListItem; ru
         </p>
       )}
       {page.error_message && <p className="page-card__error">{page.error_message}</p>}
-      <PageResult page={page} showReasons={false} />
+      <PageResult page={page} showReasons={false} showOutdated={false} />
       {page.current_run && run === undefined && <LoadingState label="Loading the page analysis…" />}
       {run && (
         <dl className="facts">
-          <dt>Content</dt>
-          <dd>{PAGE_KIND_LABELS[run.page_kind]}</dd>
           {sheetKind && sheetKind !== 'unknown' && (
             <>
               <dt>Sheet</dt>
@@ -63,19 +58,9 @@ export function PagePanel({ page, run, canRun }: { page: DrawingPageListItem; ru
           </dd>
         </dl>
       )}
-      {mutation.error && <p className="page-card__error">{toApiError(mutation.error).message}</p>}
-      {action && (
-        <Button
-          variant={action.label === 'Run again' ? 'secondary' : 'primary'}
-          loading={mutation.isPending}
-          onClick={action.onClick}
-          className="button--block"
-        >
-          {action.label}
-        </Button>
+      {!page.latest_job && !page.current_run && (
+        <p className="muted">This page has not been processed yet.{canRun ? ' Use Run extraction in the top bar.' : ''}</p>
       )}
-      {!page.latest_job && !action && <p className="muted">This page has not been processed yet.</p>}
-      {confirmDialog}
     </div>
   )
 }

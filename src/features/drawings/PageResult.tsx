@@ -5,8 +5,9 @@ import { StatusBadge } from '../../components/ui/StatusBadge'
 import { isActiveJob, JOB_STATUS, jobStatus, PAGE_KIND_LABELS } from './status'
 
 /** Job progress / outcome and the current analysis result for one page. */
-/** ``showReasons`` is off where the full issue list is shown instead (page viewer). */
-export function PageResult({ page, showReasons = true }: { page: DrawingPageListItem; showReasons?: boolean }) {
+/** ``showReasons`` is off where the full issue list is shown instead (page viewer), and
+ *  ``showOutdated`` where the run button already says the page was read by an older version. */
+export function PageResult({ page, showReasons = true, showOutdated = true }: { page: DrawingPageListItem; showReasons?: boolean; showOutdated?: boolean }) {
   const job = page.latest_job
   const run = page.current_run
   const active = isActiveJob(job)
@@ -49,7 +50,7 @@ export function PageResult({ page, showReasons = true }: { page: DrawingPageList
               {run.scale_text ? ` · ${run.scale_text}` : ' · scale not found'}
             </span>
           </p>
-          {run.engine_outdated && (
+          {showOutdated && run.engine_outdated && (
             <p className="page-card__outdated">
               Read with an older version of Steelo ({run.engine_version}
               {run.current_engine_version ? `; now ${run.current_engine_version}` : ''}). Run again to read it with the

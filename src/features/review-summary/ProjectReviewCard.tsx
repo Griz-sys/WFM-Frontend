@@ -89,7 +89,6 @@ export function ProjectReviewCard({ project }: { project: Project }) {
           <StatusBadge tone={state.tone} label={state.label} />
         </div>
         <div className="button-row button-row--tight">
-          <Link to={`/projects/${project.id}/history`}>Project history</Link>
           {active && canFinalize && s.abm.pages > 0 && (
             <Button variant={exceptionCount ? 'secondary' : 'primary'} onClick={() => setDialog('finalize')}>
               Finalise…
@@ -110,7 +109,6 @@ export function ProjectReviewCard({ project }: { project: Project }) {
             {s.abm.entries === 1 ? 'entry' : 'entries'} from {plural(s.abm.pages, 'page')} of {s.pages.total}
             {s.abm.complete ? (s.abm.entries ? ' · complete' : '') : ' · not complete'}
           </p>
-          {s.abm.pages > 0 && <Link to={`/projects/${project.id}/abm`}>Open ABM</Link>}
         </div>
         <div className="kpi">
           <p className="kpi__label">Tonnage</p>
@@ -135,7 +133,6 @@ export function ProjectReviewCard({ project }: { project: Project }) {
                 ? `Reopened after version ${s.outputs.versions}`
                 : 'Not finalised'}
           </p>
-          <Link to={`/projects/${project.id}/wireframe`}>Open wireframe</Link>
         </div>
       </div>
 

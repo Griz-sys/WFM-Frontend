@@ -77,6 +77,11 @@ describe('A page read by an older engine', () => {
     render(<PageResult page={read(false)} />)
     expect(screen.queryByText(/older version/)).not.toBeInTheDocument()
   })
+
+  it('says nothing where another control already does (the page viewer’s run button)', () => {
+    render(<PageResult page={read(true)} showOutdated={false} />)
+    expect(screen.queryByText(/older version/)).not.toBeInTheDocument()
+  })
 })
 
 describe('A job that ran out of time', () => {

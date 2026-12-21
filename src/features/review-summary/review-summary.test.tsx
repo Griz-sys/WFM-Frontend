@@ -103,6 +103,17 @@ describe('Project review summary', () => {
     expect(within(card).queryByRole('link', { name: 'Open ABM' })).not.toBeInTheDocument()
   })
 
+  it('repeats no link of the project header: history, the ABM and the wireframe are opened from there', async () => {
+    const { project } = await setup({ add: true })
+    const card = await openCard(project.id)
+    expect(within(card).getByText(/from 1 page of 2/)).toBeInTheDocument() // the ABM has something to open
+    for (const name of ['Project history', 'Open ABM', 'Open wireframe']) {
+      expect(within(card).queryByRole('link', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.getByRole('link', { name: 'Open ABM' })).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
+  })
+
   it('lists unresolved exceptions with a way to each', async () => {
     const { project } = await setup({ add: true })
     const card = await openCard(project.id)
@@ -147,8 +158,9 @@ describe('Project review summary', () => {
 describe('Project history', () => {
   it('shows changes, runs and errors with who and when, and filters them', async () => {
     const { project } = await setup({ add: true })
-    const card = await openCard(project.id)
-    await userEvent.click(within(card).getByRole('link', { name: 'Project history' }))
+    await openCard(project.id)
+    await userEvent.click(screen.getByRole('button', { name: 'More for this project' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Project history' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Project history' })).toBeInTheDocument()
     expect(await screen.findByText('Created the project “Warehouse”')).toBeInTheDocument()
     expect(screen.getByText('Uploaded GA.pdf (2 pages)')).toBeInTheDocument()
