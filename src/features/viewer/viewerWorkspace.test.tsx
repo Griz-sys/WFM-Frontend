@@ -595,6 +595,8 @@ describe('Adding a grid', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add a grid (G)' }))
     const direction = screen.getByRole('group', { name: 'Grid direction' })
     expect(within(direction).getByRole('button', { name: 'Vertical' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(direction).getByRole('button', { name: 'Vertical' })).toHaveTextContent(/^V$/)
+    expect(within(direction).getByRole('button', { name: 'Horizontal' })).toHaveTextContent(/^H$/)
     moveTo(250, 300)
     await waitFor(() => expect(container.querySelector('.ghost-overlay__grid')).not.toBeNull())
     // 100 points right of grid 1, at 1/8" = 1'-0": 11'-1 5/16"

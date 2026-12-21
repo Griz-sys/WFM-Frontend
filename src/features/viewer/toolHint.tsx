@@ -30,11 +30,11 @@ export function toolHint({ tool, beamStart, gridDir, onGridDir, gridPick, pickin
     return (
       <>
         <span className="pills" role="group" aria-label="Grid direction">
-          <button type="button" aria-pressed={gridDir === 'vertical'} title="V" onClick={() => onGridDir('vertical')}>
-            Vertical
+          <button type="button" aria-label="Vertical" aria-pressed={gridDir === 'vertical'} title="Vertical (V)" onClick={() => onGridDir('vertical')}>
+            V
           </button>
-          <button type="button" aria-pressed={gridDir === 'horizontal'} title="H" onClick={() => onGridDir('horizontal')}>
-            Horizontal
+          <button type="button" aria-label="Horizontal" aria-pressed={gridDir === 'horizontal'} title="Horizontal (H)" onClick={() => onGridDir('horizontal')}>
+            H
           </button>
         </span>
         Click on the drawing where the grid line goes (Esc to cancel)
