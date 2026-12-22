@@ -8,13 +8,6 @@ import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
 import { preloadRoutes, renderApp } from '../../test/renderApp'
 import { server } from '../../test/server'
-import globalCss from '../../styles/global.css?raw'
-
-/** A "Show" option of the drawing toolbar: opens the menu when it is closed. */
-async function showOption(name: string | RegExp) {
-  if (!screen.queryByRole('menuitemcheckbox', { name })) await userEvent.click(await screen.findByRole('button', { name: 'Show' }))
-  return screen.findByRole('menuitemcheckbox', { name })
-}
 
 // PDF.js needs a real canvas. The stand-in renders nothing but reports a viewport with the
 // same contract as PDF.js (PDF points, y up → CSS pixels, y down) so overlays can be tested.
@@ -73,16 +66,15 @@ async function openViewer(pageNumber = 1, role: 'owner' | 'viewer' = 'owner') {
   return { project, page, ...view }
 }
 
-/** Opens the page strip (closed until asked for). */
-async function openStrip() {
-  if (!screen.queryByRole('navigation', { name: 'Pages in this drawing set' })) await userEvent.click(screen.getByRole('button', { name: 'Pages' }))
-  return screen.findByRole('navigation', { name: 'Pages in this drawing set' })
-}
 
 const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}`) })
-const shapes = (container: HTMLElement) => [...container.querySelectorAll<SVGRectElement>('.member-overlay rect')]
+const memberRows = () => within(screen.getByRole('list', { name: 'Members' })).getAllByRole('listitem')
+/** The n-th (1-based) row of a section, by its name. */
+const rowButton = (n: number, name = 'W12X26') => screen.getAllByRole('button', { name: new RegExp(`^${name}`) })[n - 1]!
+const editButton = (n: number, name = 'W12X26') => screen.getAllByRole('button', { name: new RegExp(`^Edit ${name}`) })[n - 1]!
+const pagerOptions = () => within(screen.getByRole('group', { name: 'Pages' })).getAllByRole('option')
+const nextPage = () => screen.getByRole('button', { name: /^Next page/ })
 
-/** Process page 1 from the Page tab, then return to Quantities. */
 /** Steps the zoom with the − / + buttons until the drawing is at 100%. */
 async function zoomTo100() {
   const drawing = await screen.findByRole('img', { name: /Drawing/ })
@@ -93,13 +85,11 @@ async function zoomTo100() {
   expect(drawing).toHaveAttribute('data-zoom', '1')
 }
 
+/** Run extraction on the open page from the top bar, and return the list of its members. */
 async function runPlan() {
-  await userEvent.click(tab('Page'))
-  const panel = screen.getByRole('tabpanel')
-  await userEvent.click(within(panel).getByRole('button', { name: 'Run Plan' }))
-  expect(await within(panel).findByText('Completed')).toBeInTheDocument()
-  await userEvent.click(tab('Quantities'))
-  return screen.findByRole('table', { name: /Detected members/ })
+  await userEvent.click(screen.getByRole('button', { name: 'Run extraction' }))
+  await waitFor(() => expect(memberRows()).toHaveLength(3))
+  return screen.getByRole('list', { name: 'Members' })
 }
 
 describe('Page workspace', () => {
@@ -155,8 +145,9 @@ describe('Page workspace', () => {
     const project = mockProjects.create('Warehouse', OWNER)
     mockBackend.startSession(OWNER)
     await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    await fetch(`http://localhost/api/v1/drawing-pages/${mockDrawings.sets[0]!.pages[1]!.id}/run-plan/`, { method: 'POST' }) // only a page read can be opened
     renderApp(`/projects/${project.id}`)
-    await userEvent.click(await screen.findByRole('link', { name: 'Open page 2 of GA.pdf' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Open Page 2 of GA.pdf' }))
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 2 of 3/ })).toBeInTheDocument()
     expect(await screen.findByRole('img', { name: 'Drawing: page 2 of GA.pdf' })).toBeInTheDocument()
   })
@@ -169,11 +160,12 @@ describe('Page workspace', () => {
     Object.assign(second!, { hidden: true })
     renderApp(`/projects/${project.id}/pages/${first!.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(pagerOptions()).toHaveLength(2)
+    await userEvent.click(nextPage())
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 3 of 3/ })).toBeInTheDocument()
   })
 
-  it('opened from a batch, goes through that batch only, in its order, and closes back to it', async () => {
+  it('opened from a batch, goes through that batch only, in its order, and goes back to it', async () => {
     const project = mockProjects.create('Warehouse', OWNER)
     mockBackend.startSession(OWNER)
     await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
@@ -181,14 +173,12 @@ describe('Page workspace', () => {
     const batch = mockDrawings.addBatch(project.id, 'Level 2 framing', [third!.id, first!.id])
     renderApp(`/projects/${project.id}/pages/${third!.id}?batch=${batch}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 3 of 3/ })
-    const strip = await openStrip()
-    await waitFor(() => expect(within(strip).getAllByRole('button')).toHaveLength(2))
-    expect(screen.getByText('Level 2 framing only')).toBeInTheDocument()
+    await waitFor(() => expect(pagerOptions()).toHaveLength(2))
     const back = `/projects/${project.id}/batches/${batch}`
-    expect(screen.getByRole('link', { name: 'Close page review' })).toHaveAttribute('href', back)
+    expect(screen.getByRole('link', { name: 'Back to project' })).toHaveAttribute('href', back)
     expect(screen.getByRole('link', { name: 'Level 2 framing' })).toHaveAttribute('href', back)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await userEvent.click(nextPage())
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })).toBeInTheDocument()
   })
 
@@ -202,47 +192,32 @@ describe('Page workspace', () => {
     Object.assign(third!, { sheet_kind: 'plan' })
     renderApp(`/projects/${project.id}/pages/${first!.id}?sheets=plan`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
-    const strip = await openStrip()
-    await waitFor(() => expect(within(strip).getAllByRole('button')).toHaveLength(2))
-    expect(screen.getByText('Plans only')).toBeInTheDocument()
+    await waitFor(() => expect(pagerOptions()).toHaveLength(2))
+    expect(screen.getByText(/Plans only/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/projects/${project.id}?tab=plan`)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await userEvent.click(nextPage())
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 3 of 3/ })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Show all pages' }))
-    await waitFor(() => expect(within(strip).getAllByRole('button')).toHaveLength(3))
+    await waitFor(() => expect(pagerOptions()).toHaveLength(3))
   })
 
-  it('closes the review and returns to the project', async () => {
+  it('goes back to the project from the back button', async () => {
     await openViewer(2)
-    await userEvent.click(screen.getByRole('link', { name: 'Close page review' }))
+    await userEvent.click(screen.getByRole('link', { name: 'Back to project' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Warehouse' })).toBeInTheDocument()
   })
 
-  it('keeps the page strip closed until asked for, and remembers it', async () => {
+  it('moves between pages with Previous/Next, keeping the zoom', async () => {
     await openViewer(1)
-    expect(screen.queryByRole('navigation', { name: 'Pages in this drawing set' })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Pages' }))
-    expect(screen.getByRole('navigation', { name: 'Pages in this drawing set' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(await screen.findByRole('heading', { level: 1, name: /^Page 2 of 3/ })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: 'Pages in this drawing set' })).toBeInTheDocument()
-    expect(localStorage.getItem('steelo.viewer.page-strip')).toBe('1')
-  })
-
-  it('moves between pages with Previous/Next and the page strip, keeping the zoom', async () => {
-    await openViewer(1)
-    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /^Previous page/ })).toBeDisabled()
     await zoomTo100()
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await userEvent.click(nextPage())
     expect(screen.queryByText('Opening page…')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: /^Page 2 of 3/ })).toBeInTheDocument()
     expect(await screen.findByRole('img', { name: /Drawing: page 2/ })).toHaveAttribute('data-zoom', '1')
-
-    const strip = await openStrip()
-    expect(within(strip).getByRole('button', { name: /^Page 2/ })).toHaveAttribute('aria-current', 'page')
-    await userEvent.click(within(strip).getByRole('button', { name: /^Page 3/ }))
+    await userEvent.selectOptions(within(screen.getByRole('group', { name: 'Pages' })).getByLabelText('Page'), pagerOptions()[2]!)
     expect(await screen.findByRole('heading', { level: 1, name: /^Page 3 of 3/ })).toBeInTheDocument()
   })
 
@@ -292,83 +267,13 @@ describe('Page workspace', () => {
     const panel = screen.getByRole('tabpanel')
     const notice = within(panel).getByText((_, el) => !!el?.classList.contains('notice') && /This project is finalised/.test(el.textContent ?? ''))
     expect(within(notice).getByRole('link', { name: 'Reopen it on the project page' })).toHaveAttribute('href', `/projects/${project.id}`)
-    expect(within(panel).queryByRole('button', { name: 'Run Plan' })).not.toBeInTheDocument()
-  })
-
-  it('outlines every detected member and lists it in Quantities', async () => {
-    const { container } = await openViewer()
-    const table = await runPlan()
-    const rows = within(table).getAllByRole('row').slice(1)
-    // Cell 0 is the tick box for choosing several members.
-    expect(rows.map((r) => within(r).getAllByRole('cell')[1]!.textContent)).toEqual(['W12X26', 'W12X26 (12) C=3/4"', 'HSS6X6X1/4'])
-    expect(within(rows[0]!).getByText('Not measured')).toHaveClass('visually-hidden') // shown as —
-    expect(within(rows[2]!).getByText('Unsupported type · Length not measured')).toBeInTheDocument()
-    await waitFor(() => expect(shapes(container)).toHaveLength(3))
-    expect(shapes(container).map((s) => s.dataset.kind)).toEqual(['low', 'detected', 'unsupported'])
-    // The measured member shows its length and no length warning; the others explain why not.
-    expect(within(rows[1]!).getByText('33\'-4"')).toBeInTheDocument()
-    expect(within(rows[0]!).getByText('Length not measured')).toBeInTheDocument()
-    // Legend explains the line styles in words.
-    const legend = screen.getByRole('list', { name: 'Legend' })
-    expect(within(legend).getByText('Detected')).toBeInTheDocument()
-    expect(within(legend).getByText('Low confidence (1)')).toBeInTheDocument()
-    expect(within(legend).getByText('Unsupported type')).toBeInTheDocument()
-    // The key sits in the drawing's corner, not in the one-row toolbar where it was cut off.
-    expect(legend.closest('.stage__legend')).not.toBeNull()
-    expect(legend.closest('[role="toolbar"]')).toBeNull()
-  })
-
-  it('groups the drawing tools: what is shown, editing, export', async () => {
-    await openViewer()
-    await runPlan()
-    const toolbar = screen.getByRole('toolbar', { name: 'Drawing tools' })
-    const view = within(toolbar).getByRole('group', { name: 'View' })
-    expect(within(view).getByRole('group', { name: 'Show section types' })).toBeInTheDocument()
-    // The display switches sit in one Show menu, not as a row of boxes.
-    expect(within(toolbar).queryByRole('checkbox')).toBeNull()
-    await userEvent.click(within(view).getByRole('button', { name: 'Show' }))
-    expect(await screen.findByRole('menuitemcheckbox', { name: 'Labels' })).toBeChecked()
-    await userEvent.keyboard('{Escape}')
-    const edit = within(toolbar).getByRole('group', { name: 'Edit' })
-    expect(within(edit).getByRole('button', { name: 'Pens' })).toBeInTheDocument()
-    expect(within(edit).getByRole('button', { name: 'Remove in box' })).toBeInTheDocument()
-  })
-
-  it('links the list and the drawing in both directions', async () => {
-    const { container } = await openViewer()
-    const table = await runPlan()
-    await waitFor(() => expect(shapes(container)).toHaveLength(3))
-
-    // List → drawing: highlights the outline and zooms in to it.
-    const second = within(table).getByRole('button', {
-      name: 'W12X26, member 2. Show on drawing',
-    })
-    await userEvent.click(second)
-    expect(second).toHaveAttribute('aria-pressed', 'true')
-    // Selecting only shows it; the edit form opens from its edit button.
-    expect(screen.queryByRole('region', { name: /member 2$/ })).not.toBeInTheDocument()
-    await userEvent.click(within(table).getByRole('button', { name: 'Edit W12X26, member 2' }))
-    expect(screen.getByRole('region', { name: /member 2$/ })).toBeInTheDocument()
-    await waitFor(() => expect(shapes(container)[1]).toHaveAttribute('data-selected', 'true'))
-    expect(screen.getByRole('img', { name: /Drawing/ })).toHaveAttribute('data-zoom', '1.5')
-    // Its measured span (support centre to support centre) is drawn.
-    const span = container.querySelector('.member-span line')!
-    expect([span.getAttribute('x1'), span.getAttribute('x2')]).toEqual(['225', '675'])
-
-    // Drawing → list: selects the row (and opens Quantities if another tab was showing).
-    await userEvent.click(tab('Flags'))
-    await userEvent.click(shapes(container)[2]!)
-    const hss = await screen.findByRole('button', {
-      name: 'HSS6X6X1/4, member 3. Show on drawing',
-    })
-    expect(hss).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'W12X26, member 2. Show on drawing' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('button', { name: 'Run extraction' })).not.toBeInTheDocument()
   })
 
   it("moves a member's end by dragging it, snapping to the grid (team, 10 Dec 2026)", async () => {
     const { container } = await openViewer()
-    const table = await runPlan()
-    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    await runPlan()
+    await userEvent.click(rowButton(2))
     await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
     expect(screen.getByText(/Drag a purple end to move it/)).toBeInTheDocument()
     const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
@@ -385,8 +290,8 @@ describe('Page workspace', () => {
 
   it('keeps the angle of a member while its end is dragged with Shift held', async () => {
     const { container } = await openViewer()
-    const table = await runPlan()
-    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
+    const list = await runPlan()
+    await userEvent.click(rowButton(2))
     await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
     expect(screen.getByText(/Hold Shift to keep its angle/)).toBeInTheDocument()
     const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
@@ -396,7 +301,7 @@ describe('Page workspace', () => {
     const level = line().getAttribute('y1')
 
     // A press with Shift would extend a selection made before it across the page
-    document.getSelection()!.selectAllChildren(table)
+    document.getSelection()!.selectAllChildren(list)
     // The line crosses grid 1 at x = 150 and runs along grid A, which is therefore no snap
     const start = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="start"]')!
     fireEvent.pointerDown(start, { button: 0, ...at(150, 95) })
@@ -416,13 +321,107 @@ describe('Page workspace', () => {
     expect(line().getAttribute('y2')).toBe(level)
   })
 
+  describe('typing the length of a dragged end with Ctrl', () => {
+    async function dragEndWithCtrl() {
+      const { container } = await openViewer()
+      await runPlan()
+      await userEvent.click(rowButton(2))
+      await waitFor(() => expect(container.querySelector('.member-overlay--top .member-span__handle[data-end="end"]')).not.toBeNull())
+      expect(screen.getByText(/Press Ctrl while dragging to type its length/)).toBeInTheDocument()
+      const end = container.querySelector<SVGCircleElement>('.member-overlay--top .member-span__handle[data-end="end"]')!
+      const zoom = Number(screen.getByRole('img', { name: /Drawing/ }).getAttribute('data-zoom'))
+      const at = (x: number, y: number) => ({ clientX: x * zoom, clientY: (1684 - y) * zoom })
+      const endX = () => container.querySelector('.member-span line')!.getAttribute('x2')
+      // The end goes from (450, 95) to grid A at (305, 95), the start staying at (150, 95).
+      fireEvent.pointerDown(end, { button: 0, ...at(450, 95) })
+      fireEvent.pointerMove(end, at(305, 99))
+      fireEvent.keyDown(window, { key: 'Control' })
+      const box = await screen.findByRole('textbox', { name: 'Member length' })
+      fireEvent.pointerUp(end, at(305, 99))
+      return { box, end, endX, zoom, at }
+    }
+
+    it('opens a length box, kept after the mouse is released, and moves the end to the typed length', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      expect(box).toHaveValue(`17'-2 11/16"`)
+      expect(box).toHaveFocus()
+      expect(endX()).toBe(String(305 * zoom)) // released, but nothing moved yet
+
+      await userEvent.clear(box)
+      await userEvent.type(box, `20'-0"`)
+      // 20'-0" at 1/8" = 1'-0" is 180 pt: from x = 150 towards the pointer, to 330
+      await waitFor(() => expect(endX()).toBe(String(330 * zoom)))
+      await userEvent.keyboard('{Enter}')
+
+      expect(await screen.findByText(`Length now 20'-0"`)).toBeInTheDocument()
+      expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument()
+      await waitFor(() => expect(endX()).toBe(String(330 * zoom)))
+    })
+
+    it('keeps the drawing still and the end where it was placed while the move saves', async () => {
+      let release!: () => void
+      const held = new Promise<void>((resolve) => (release = resolve))
+      onTestFinished(release)
+      server.use(
+        http.patch('*/api/v1/members/:id/', async () => {
+          await held // then falls through to the default handler
+        }),
+      )
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, `20'-0"{Enter}`)
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument())
+
+      // A status line above the drawing would push it down for the length of the request
+      expect(screen.queryByText('Moving the end…')).not.toBeInTheDocument()
+      expect(endX()).toBe(String(330 * zoom)) // not back at 450 until the saved member arrives
+
+      release()
+      expect(await screen.findByText(`Length now 20'-0"`)).toBeInTheDocument()
+      expect(endX()).toBe(String(330 * zoom))
+    })
+
+    it("takes a fraction of an inch without whole inches (30' 3/16\")", async () => {
+      const { box } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, `30' 3/16"{Enter}`)
+      expect(box).not.toHaveAttribute('aria-invalid')
+      expect(await screen.findByText(`Length now 30'-0"`)).toBeInTheDocument() // the mock rounds to the inch
+    })
+
+    it('keeps the dragged place, snap and all, when Enter is pressed on the length as it was', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.type(box, '{Enter}')
+      expect(await screen.findByText("Length now 17'-3\"")).toBeInTheDocument()
+      await waitFor(() => expect(endX()).toBe(String(305 * zoom)))
+    })
+
+    it('leaves the member alone on Esc', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.type(box, '{Escape}')
+      expect(screen.queryByRole('textbox', { name: 'Member length' })).not.toBeInTheDocument()
+      expect(endX()).toBe(String(450 * zoom))
+      expect(screen.queryByText(/Length now/)).not.toBeInTheDocument()
+    })
+
+    it('says what a length looks like and stays open when what is typed is not one', async () => {
+      const { box, endX, zoom } = await dragEndWithCtrl()
+      await userEvent.clear(box)
+      await userEvent.type(box, 'abc{Enter}')
+      expect(box).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByText(`Type a length like 12'-6", 3/16" or 3810 mm`)).toBeInTheDocument()
+      expect(endX()).toBe(String(305 * zoom)) // the preview falls back to where the pointer was
+      expect(screen.queryByText(/Length now/)).not.toBeInTheDocument()
+    })
+  })
+
   it('undoes and redoes a dragged end, its line and its length, and the open form follows', async () => {
     const { container } = await openViewer()
-    const table = await runPlan()
-    await userEvent.click(within(table).getByRole('button', { name: 'Edit W12X26, member 2' }))
+    await runPlan()
+    await userEvent.click(editButton(2))
     const length = () => screen.getByRole('textbox', { name: 'Length' })
     expect(length()).toHaveValue("33'-4\"")
-    const undo = () => screen.getByRole('button', { name: 'Undo' })
+    const undo = () => screen.getByRole('button', { name: /^Undo/ })
     expect(undo()).toBeDisabled()
 
     await waitFor(() => expect(container.querySelector('.member-span__handle[data-end="end"]')).not.toBeNull())
@@ -433,7 +432,7 @@ describe('Page workspace', () => {
     fireEvent.pointerMove(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
     fireEvent.pointerUp(end, { clientX: 305 * zoom, clientY: (1684 - 99) * zoom })
     await waitFor(() => expect(length()).toHaveValue("17'-3\""))
-    expect(undo()).toHaveAttribute('title', 'Undo: W12X26 end moved (Ctrl+Z)')
+    expect(undo()).toHaveAttribute('aria-label', 'Undo: W12X26 end moved (Ctrl+Z)')
 
     await userEvent.keyboard('{Control>}z{/Control}')
     expect(await screen.findByText('Undone: W12X26 end moved')).toBeInTheDocument()
@@ -447,103 +446,32 @@ describe('Page workspace', () => {
     expect(endX()).toBe(String(305 * zoom))
   })
 
-  it('styles the member hint and the "not processed" notice apart, so neither is shifted off the drawing', async () => {
-    const style = document.createElement('style')
-    style.textContent = globalCss
-    document.head.append(style)
-    onTestFinished(() => style.remove())
-    await openViewer()
-
-    const notice = getComputedStyle(await screen.findByText(/^This page has not been processed yet\. Open Page/))
-    expect(notice.position).toBe('absolute')
-    expect(notice.transform).toBe('translateX(-50%)')
-
-    const table = await runPlan()
-    await userEvent.click(within(table).getByRole('button', { name: 'W12X26, member 2. Show on drawing' }))
-    const hint = getComputedStyle(await screen.findByText(/^Drag a purple end to move it/))
-    expect(hint.position).toBe('sticky')
-    expect(hint.transform).not.toContain('translate')
-  })
-
-  it('filters by section type and can hide the outlines', async () => {
-    const { container } = await openViewer()
-    const table = await runPlan()
-    const tabs = screen.getByRole('group', { name: 'Show section types' })
-    await userEvent.click(within(tabs).getByRole('button', { name: /^HSS/ }))
-    expect(within(table).getAllByRole('row')).toHaveLength(2) // header + 1
-    await waitFor(() => expect(shapes(container)).toHaveLength(1))
-
-    await userEvent.click(await showOption('Labels'))
-    expect(shapes(container)).toHaveLength(0)
-  })
-
-  it('lists members without quantities (totals are in the ABM draft)', async () => {
-    await openViewer()
-    const table = await runPlan()
-    expect(within(table).queryByRole('columnheader', { name: 'Qty' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Group by section' })).not.toBeInTheDocument()
-    expect(screen.getByText(/^3 members/)).toBeInTheDocument()
-  })
-
-  it('lists flags and the scale', async () => {
-    await openViewer()
-    await runPlan()
-    await userEvent.click(tab('Flags'))
-    const flags = screen.getByRole('list', { name: 'Flags on this page' })
-    expect(within(flags).getByText(/lengths are not measured yet/)).toBeInTheDocument()
-    expect(within(flags).getAllByText('Check')).toHaveLength(2)
-
-    await userEvent.click(tab('Scale'))
-    const panel = screen.getByRole('tabpanel')
-    expect(within(panel).getByText(/1\/8" = 1'-0"/)).toBeInTheDocument()
-    expect(within(panel).getByText('Confirm')).toBeInTheDocument()
-    expect(within(panel).getByText(/3 of 3 printed dimensions measure true at this scale: not enough/)).toBeInTheDocument()
-    // the printed grid spacing moved to the Grids tab
-    expect(within(panel).queryByRole('table', { name: 'Grid spacing, as printed' })).not.toBeInTheDocument()
-
-    await userEvent.click(tab('Page'))
-    expect(within(screen.getByRole('tabpanel')).getByText('Plan')).toBeInTheDocument()
-  })
-
-  it('points from the Scale tab to the Grids tab for the grid spacing', async () => {
-    await openViewer()
-    await runPlan()
-    await userEvent.click(tab('Scale'))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Grids tab' }))
-    expect(tab('Grids')).toHaveAttribute('aria-selected', 'true')
-    // the mock plan has one grid each way: nothing to space yet, but a view for each direction
-    const panel = screen.getByRole('tabpanel')
-    expect(await within(panel).findByText(/one grid in each direction/)).toBeInTheDocument()
-    expect(within(panel).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  it('lists the grids as they are exported, and marks one on the drawing when it is pressed', async () => {
+  it('lists the grids, and marks one on the drawing when it is pressed', async () => {
     const { container } = await openViewer()
     await runPlan()
     await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    // the mock plan draws grid 1 (vertical) and A (horizontal): a view for each direction
-    await userEvent.click(await within(panel).findByRole('button', { name: 'X grids' }))
-    expect(within(within(panel).getByRole('table', { name: 'X grids' })).getByRole('button', { name: '1' })).toBeInTheDocument()
+    // the mock plan draws grid 1 (vertical) and A (horizontal): a row for each
+    const table = await within(panel).findByRole('table', { name: 'Grids' })
+    expect(within(table).getByRole('button', { name: '1' })).toBeInTheDocument()
     expect(container.querySelector('.grid-overlay [data-highlighted="true"]')).toBeNull()
-
-    await userEvent.click(within(panel).getByRole('button', { name: 'Y grids' }))
-    expect(within(panel).queryByRole('table', { name: 'X grids' })).not.toBeInTheDocument()
-    await userEvent.click(within(panel).getByRole('button', { name: 'A' }))
-    expect(within(panel).getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(within(table).getByRole('button', { name: 'A' }))
+    expect(within(table).getByRole('button', { name: 'A' })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelector('.grid-overlay [data-highlighted="true"] title')).toHaveTextContent(/Grid A/)
     expect(container.querySelectorAll('.grid-overlay [data-highlighted="true"]')).toHaveLength(1)
+    // one direction at a time shows the spacing between its grids
+    await userEvent.click(within(panel).getByRole('button', { name: 'X grids' }))
+    expect(within(within(panel).getByRole('table', { name: 'X grids' })).getByRole('button', { name: '1' })).toBeInTheDocument()
   })
 
-  it('shows a grid on the drawing even when grids were hidden from the Show menu', async () => {
+  it('shows a grid on the drawing even when grids were hidden', async () => {
     const { container } = await openViewer()
     await runPlan()
-    await userEvent.click(await showOption(/Grids/))
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show on the drawing' })).getByRole('checkbox', { name: 'Grids' }))
     await waitFor(() => expect(container.querySelector('.grid-overlay')).toBeNull())
     await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    await userEvent.click(await within(panel).findByRole('button', { name: 'Y grids' }))
-    await userEvent.click(within(panel).getByRole('button', { name: 'A' }))
+    await userEvent.click(await within(panel).findByRole('button', { name: 'A' }))
     await waitFor(() => expect(container.querySelector('.grid-overlay [data-highlighted="true"]')).not.toBeNull())
   })
 
@@ -551,9 +479,7 @@ describe('Page workspace', () => {
     await openViewer()
     await runPlan()
     await userEvent.click(tab('Grids'))
-    const panel = screen.getByRole('tabpanel')
-    await userEvent.click(await within(panel).findByRole('button', { name: 'Y grids' }))
-    await userEvent.click(within(panel).getByRole('button', { name: 'Edit grid A' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit grid A' }))
     const dialog = await screen.findByRole('dialog', { name: 'Edit Grid Line' })
     expect(within(dialog).getByLabelText('Grid Label')).toHaveValue('A')
   })
@@ -587,12 +513,12 @@ describe('Page workspace', () => {
     await waitFor(() => expect(posted).toMatchObject({ action: 'edit', label: '2', grid: { reference: '1', distance: `16' 5"`, direction: '+' } }))
   })
 
-  it('changes the scale of this page, and goes back to the drawing\'s', async () => {
+  it('shows the scale as a field of the Grids tab: change it, and go back to the drawing\'s', async () => {
     await openViewer()
     await runPlan()
-    await userEvent.click(tab('Scale'))
+    await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     const field = within(dialog).getByRole('combobox', { name: 'Scale' })
     await userEvent.clear(field)
@@ -606,18 +532,19 @@ describe('Page workspace', () => {
     expect(await screen.findByText(/Scale 1\/4" = 1'-0" saved: 1 page run again/)).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(await within(panel).findByText('Set by you')).toBeInTheDocument()
-    expect(within(panel).getByText(/^1\/4" = 1'-0"/)).toBeInTheDocument()
+    expect(within(panel).getByText(/Scale 1\/4" = 1'-0"/)).toBeInTheDocument()
 
-    await userEvent.click(within(panel).getByRole('button', { name: 'Use the drawing’s scale' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Use the drawing’s scale' }))
     await waitFor(() => expect(within(panel).queryByText('Set by you')).not.toBeInTheDocument())
   })
 
   it('sets the project scale for pages whose scale is not clear', async () => {
     await openViewer()
     await runPlan() // its scale is 1/8" but unconfirmed (several on the sheet)
-    await userEvent.click(tab('Scale'))
+    await userEvent.click(tab('Grids'))
     const panel = screen.getByRole('tabpanel')
-    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }))
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     await userEvent.click(within(dialog).getByRole('radio', { name: 'All pages in the project' }))
     expect(within(dialog).getByText(/Pages with a clear printed scale keep their own/)).toBeInTheDocument()
@@ -626,17 +553,18 @@ describe('Page workspace', () => {
     await userEvent.type(field, '3/16" = 1\'-0"')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and run again' }))
     expect(await within(panel).findByText('Project scale')).toBeInTheDocument()
-    expect(within(panel).queryByRole('button', { name: 'Use the drawing’s scale' })).not.toBeInTheDocument()
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change the scale' }))
+    expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: 'Use the drawing’s scale' })).not.toBeInTheDocument()
   })
 
-  it('asks before replacing review work when the scale changes', async () => {
+  it('asks before replacing a page’s edits when the scale changes', async () => {
     const { page } = await openViewer()
     await runPlan()
-    await userEvent.click(screen.getByRole('button', { name: /^Accept all \(/ }))
-    await userEvent.click(within(await screen.findByRole('dialog', { name: /^Accept \d+ remaining/ })).getByRole('button', { name: 'Accept all remaining' }))
-    await screen.findByText(/^Accepted \d+ members?/)
-    await userEvent.click(tab('Scale'))
-    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Change' }))
+    await userEvent.click(editButton(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'Save changes' })) // someone edited the page
+    await screen.findByText('Saved')
+    await userEvent.click(tab('Grids'))
+    await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Change the scale' }))
     const dialog = await screen.findByRole('dialog', { name: 'Change the scale' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and run again' }))
     const confirm = await screen.findByRole('dialog', { name: 'This page has review work' })
@@ -646,34 +574,8 @@ describe('Page workspace', () => {
 
   it('offers no scale change to viewers', async () => {
     await openViewer(1, 'viewer')
-    await userEvent.click(tab('Scale'))
-    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
-  })
-
-  it('gives the drawing the whole window, with the page tools along the top', async () => {
-    const { container } = await openViewer()
-    const workspace = container.querySelector('.workspace')!
-    const header = container.querySelector('.workspace__header')!
-    expect(within(header as HTMLElement).getByRole('tablist', { name: 'Page tools' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Full drawing' }))
-    expect(workspace).toHaveAttribute('data-full', 'on')
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
-    expect(container.querySelector('.workspace__strip')).toBeNull()
-
-    await userEvent.click(tab('Flags')) // the tools stay at hand
-    expect(screen.getByRole('tabpanel')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Exit full drawing' }))
-    expect(workspace).toHaveAttribute('data-full', 'off')
-    expect(container.querySelector('.workspace__strip')).toBeNull() // back as it was: closed until asked for
-  })
-
-  it('collapses the panel when its tab is chosen again', async () => {
-    await openViewer()
-    expect(tab('Quantities')).toHaveAttribute('aria-selected', 'true')
-    await userEvent.click(tab('Quantities'))
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
-    expect(tab('Quantities')).toHaveAttribute('aria-selected', 'false')
+    await userEvent.click(tab('Grids'))
+    expect(within(screen.getByRole('tabpanel')).queryByRole('button', { name: 'Change the scale' })).not.toBeInTheDocument()
   })
 
   it('viewers can look but not run', async () => {
@@ -681,7 +583,7 @@ describe('Page workspace', () => {
     await userEvent.click(tab('Page'))
     const panel = screen.getByRole('tabpanel')
     expect(within(panel).getByText('This page has not been processed yet.')).toBeInTheDocument()
-    expect(within(panel).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Run extraction/ })).not.toBeInTheDocument()
   })
 
   it('shows a clear message for an unknown page', async () => {
@@ -689,6 +591,69 @@ describe('Page workspace', () => {
     mockBackend.startSession(OWNER)
     renderApp(`/projects/${project.id}/pages/00000000-0000-0000-0000-000000000000`)
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('Page tab sections', () => {
+  const sectionButtons = () => within(screen.getByRole('tabpanel')).getAllByRole('button', { expanded: undefined }).filter((b) => b.hasAttribute('aria-expanded'))
+
+  it('is a summary, then Flags, Level, Counted area, ABM, Export and Technical details, each folding', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Page'))
+    const panel = screen.getByRole('tabpanel')
+    const titles = within(panel)
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.querySelector('.page-section__title')?.textContent)
+    expect(titles).toEqual(['Flags', 'Level', 'Counted area', 'ABM', 'Export', 'Technical details'])
+    expect(sectionButtons().length).toBe(titles.length)
+  })
+
+  it('leaves the quiet sections closed and opens Export, the one action', async () => {
+    await openViewer()
+    await runPlan()
+    await userEvent.click(tab('Page'))
+    const panel = screen.getByRole('tabpanel')
+    const open = (name: RegExp) => within(panel).getByRole('button', { name }).getAttribute('aria-expanded')
+    expect(open(/^ABM/)).toBe('false')
+    expect(open(/^Technical details/)).toBe('false')
+    expect(open(/^Export CSV for Tekla/)).toBe('true')
+    expect(within(panel).getByRole('button', { name: 'Export CSV' })).toBeVisible()
+  })
+
+  it('opens the Level section when the page was opened from a link to it', async () => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    const page = mockDrawings.sets[0]!.pages[0]!
+    await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/run-plan/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
+    const level = await screen.findByRole('button', { name: /^Level/ })
+    expect(level).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'Save level' })).toBeVisible()
+  })
+})
+
+describe('Tekla export while a page runs again', () => {
+  it('is not requested: the backend refuses it for a page that is processing', async () => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    const page = mockDrawings.sets[0]!.pages[0]!
+    await fetch(`http://localhost/api/v1/drawing-pages/${page.id}/run-plan/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    // Running again: the old run stays current while the status is processing.
+    ;(mockDrawings.sets[0]!.pages[0] as { status: string }).status = 'processing'
+    const requested: string[] = []
+    server.use(
+      http.get('*/api/v1/drawing-pages/:id/tekla/', ({ request }) => {
+        requested.push(request.url)
+        return HttpResponse.json({ error: { code: 'page_not_processed', message: 'Run the page first.' } }, { status: 409 })
+      }),
+    )
+    renderApp(`/projects/${project.id}/pages/${page.id}`)
+    await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
+    await screen.findByRole('checkbox', { name: 'Columns 3' })
+    expect(requested).toEqual([])
   })
 })
 
@@ -742,8 +707,8 @@ describe('Slim page list (Step B)', () => {
     )
     renderApp(`/projects/${project.id}/pages/${page1!.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
-    expect(await screen.findByText('Column (3)')).toBeInTheDocument() // page 1's own overlays
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(await screen.findByRole('checkbox', { name: 'Columns 3' })).toBeInTheDocument() // page 1's own overlays
+    await userEvent.click(nextPage())
     await screen.findByRole('heading', { level: 1, name: /^Page 2 of 3/ })
     return { releaseDetail }
   }
@@ -753,20 +718,17 @@ describe('Slim page list (Step B)', () => {
 
     // Page 2 from its list item: no overlays or counts (not page 1's either), and no crash.
     expect(screen.getByText('Loading the drawing overlays…')).toBeInTheDocument()
-    expect(screen.queryByText(/^Column \(/)).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: /Grids/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns' })).toBeInTheDocument() // no count: not page 1's
     await userEvent.click(tab('Page'))
     expect(within(screen.getByRole('tabpanel')).getByText('Loading the page analysis…')).toBeInTheDocument()
-    await userEvent.click(tab('Scale'))
-    expect(within(screen.getByRole('tabpanel')).getByText('Loading the scale…')).toBeInTheDocument()
-    await userEvent.click(tab('Level'))
     expect(within(screen.getByRole('tabpanel')).getByText('Loading the grid intersections…')).toBeInTheDocument()
+    await userEvent.click(tab('Grids'))
+    expect(within(screen.getByRole('tabpanel')).getByText('Loading the scale…')).toBeInTheDocument()
 
     releaseDetail()
     await waitFor(() => expect(screen.queryByText('Loading the drawing overlays…')).not.toBeInTheDocument())
-    expect(screen.queryByText(/^Column \(/)).not.toBeInTheDocument() // page 2 has none
-    await userEvent.click(tab('Scale'))
-    expect(within(screen.getByRole('tabpanel')).getByText(/^1\/8" = 1'-0"/)).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Columns' })).toBeInTheDocument() // page 2 has none
+    expect(within(screen.getByRole('tabpanel')).getByText(/Scale 1\/8" = 1'-0"/)).toBeInTheDocument()
     await userEvent.click(tab('Page'))
     expect(within(screen.getByRole('tabpanel')).getByText('1,234')).toBeInTheDocument() // page 2's vector lines
   })
@@ -792,24 +754,48 @@ describe('Team feedback, 10 Dec 2026', () => {
     expect(of('A')).toHaveAttribute('data-confirmed', 'false')
   })
 
-  it('edits a grid by clicking its label as well as its line', async () => {
+  it('shows a grid’s row when its label on the drawing is clicked', async () => {
     const { container } = await openViewer()
     await runPlan()
-    await screen.findByRole('button', { name: 'Edit grid 1' })
-    const label = container.querySelector<SVGElement>('.grid-overlay [data-grid-label="1"]')!
-    await userEvent.click(label)
-    expect(await screen.findByRole('dialog', { name: 'Edit Grid Line' })).toBeInTheDocument()
+    await waitFor(() => expect(container.querySelector('.grid-overlay [data-grid-label="1"]')).not.toBeNull())
+    // the label bubbles of a grid select it, as its line does
+    await userEvent.click(container.querySelector('.grid-overlay__hit')!)
+    expect(await screen.findByRole('button', { name: 'Edit grid 1' })).toBeInTheDocument()
+    expect(tab('Grids')).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('runs the page from the drawing, also in the full drawing view', async () => {
+  it('runs the page from the top bar', async () => {
     await openViewer()
-    await userEvent.click(screen.getByRole('button', { name: 'Full drawing' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Run Plan — this page' }))
-    expect(await screen.findByRole('button', { name: 'Run again — this page' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Run extraction' }))
+    expect(await screen.findByRole('button', { name: 'Run extraction again' })).toBeInTheDocument()
+  })
+
+  it('pops up an alert on the run button when an older Steelo read the page', async () => {
+    mockDrawings.outdate([1])
+    await openViewer()
+    await runPlan()
+    const alert = await screen.findByRole('group', { name: 'Older version' })
+    expect(within(alert).getByRole('alert')).toHaveTextContent('Run again to read it with the latest rules')
+    expect(screen.queryByRole('button', { name: /Older version · run again/ })).not.toBeInTheDocument()
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Run again' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Run page 1 again?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('group', { name: 'Older version' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run extraction again' })).toHaveAccessibleDescription(/older version/i)
+  })
+
+  it('offers Fit plan under the drawing, and Fit drawing only as the F key', async () => {
+    await openViewer()
+    await runPlan()
+    expect(await screen.findByRole('button', { name: 'Fit plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Fit drawing/ })).not.toBeInTheDocument()
   })
 
   it('offers no run from the drawing to viewers', async () => {
     await openViewer(1, 'viewer')
-    expect(screen.queryByRole('button', { name: /— this page$/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Run extraction/ })).not.toBeInTheDocument()
   })
 })

@@ -9,6 +9,7 @@ import { ProfilePage } from '../pages/ProfilePage'
 import { RouteErrorPage } from '../pages/RouteErrorPage'
 import { UnauthorizedPage } from '../pages/UnauthorizedPage'
 import { AppShell } from './AppShell'
+import { WorkspaceShell } from './WorkspaceShell'
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
@@ -17,17 +18,23 @@ export const routes: RouteObject[] = [
     errorElement: <RouteErrorPage />,
     children: [
       {
+        // The drawing page has no app sidebar: the drawing gets the whole window.
+        element: <WorkspaceShell />,
+        children: [
+          {
+            // Lazy: keeps PDF.js out of the main bundle.
+            path: 'projects/:projectId/pages/:pageId',
+            lazy: async () => ({ Component: (await import('../features/viewer/PageViewerPage')).PageViewerPage }),
+          },
+        ],
+      },
+      {
         element: <AppShell />,
         children: [
           // No Home page for now (UX review, 29 Oct 2026): the app opens on Projects.
           { index: true, element: <Navigate to="/projects" replace /> },
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'projects/:projectId', element: <ProjectDetailPage /> },
-          {
-            // Lazy: keeps PDF.js out of the main bundle.
-            path: 'projects/:projectId/pages/:pageId',
-            lazy: async () => ({ Component: (await import('../features/viewer/PageViewerPage')).PageViewerPage }),
-          },
           {
             path: 'projects/:projectId/batches/:batchId',
             lazy: async () => ({ Component: (await import('../features/drawings/BatchPage')).BatchPage }),

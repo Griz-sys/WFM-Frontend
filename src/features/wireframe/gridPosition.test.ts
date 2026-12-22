@@ -31,11 +31,27 @@ describe('parseFeetInches', () => {
     ["1,410'-1 1/16\"", 429_794.99],
     ['0', 0],
     ['', 0],
+    // as the backend's parser reads them: a fraction on its own, words for the units, either quote
+    ["30' 3/16\"", 30 * 304.8 + 4.7625],
+    ['3/16"', 4.7625],
+    ["30'3/16\"", 30 * 304.8 + 4.7625],
+    ["30'6\"", 30 * 304.8 + 152.4],
+    ["30' 6 1/2\"", 30 * 304.8 + 165.1],
+    ['30 ft 6 in', 30 * 304.8 + 152.4],
+    ['2 feet', 609.6],
+    ['6 inches', 152.4],
+    ['30’-6”', 30 * 304.8 + 152.4],
+    ["2.5'", 762],
+    ['7391 mm', 7391],
+    ['7.391 m', 7391],
+    ['7391', 7391], // a bare number is mm
+    ["+2'-0\"", 609.6],
+    ["−2'-0\"", -609.6],
   ])('%s is %s mm', (text, mm) => {
     expect(parseFeetInches(text)).toBeCloseTo(mm, 1)
   })
 
-  it.each(['abc', "2'-x\"", '1/0"'])('%s is not a length', (text) => {
+  it.each(['abc', "2'-x\"", '1/0"', "30' 6", 'mm', '"', "'", '-', '--6"'])('%s is not a length', (text) => {
     expect(parseFeetInches(text)).toBeNull()
   })
 })

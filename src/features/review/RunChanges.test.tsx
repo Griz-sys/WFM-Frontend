@@ -7,7 +7,7 @@ import type { RunChangeMember, RunChanges as Changes } from '../../api/types'
 import { RunChanges } from './RunChanges'
 
 const column = { id: 'c1', designation: '', member_type: 'column', length_display: '', label_bbox: [482, 948, 490, 956], geometry: [[486, 952]], review_status: 'unreviewed' } as RunChangeMember
-const CHANGES: Changes = {
+let CHANGES: Changes = {
   previous_run: { id: 'r0', engine_version: '1.180', created_at: '2026-12-10T16:41:00Z' },
   new: [],
   gone: [column],
@@ -25,9 +25,21 @@ describe('Changes since the last run (team, 10 Dec 2026)', () => {
         <RunChanges pageId="p" runId="r1" onShow={() => {}} onShowOld={onShowOld} />
       </QueryClientProvider>,
     )
-    const panel = await screen.findByRole('region', { name: 'Changes since the last run' })
+    const panel = await screen.findByRole('region', { name: /^Changes since the last run/ })
     await userEvent.click(within(panel).getByRole('button', { name: /Changes since the last run/ }))
     await userEvent.click(within(panel).getByRole('button', { name: 'Column (no size) (was here)' }))
     expect(onShowOld).toHaveBeenCalledWith(column, 'Column (no size) (was here)')
+  })
+
+  it('opens itself when a fix was not kept', async () => {
+    CHANGES = { ...CHANGES, gone: [], not_carried: [column] }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RunChanges pageId="p" runId="r2" onShow={() => {}} onShowOld={() => {}} />
+      </QueryClientProvider>,
+    )
+    const panel = await screen.findByRole('region', { name: /^Changes since the last run/ })
+    expect(within(panel).getByRole('button', { name: /Changes since the last run/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel).getByText('1 fix not kept: check')).toBeInTheDocument()
   })
 })

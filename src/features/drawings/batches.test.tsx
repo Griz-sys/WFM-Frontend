@@ -15,13 +15,13 @@ async function openProject(members: Record<string, 'editor' | 'reviewer'> = {}) 
   mockBackend.startSession(OWNER)
   await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
   renderApp(`/projects/${project.id}`)
-  await screen.findByRole('list', { name: 'Pages of GA.pdf' })
+  await screen.findAllByRole('listitem', { name: 'Page 1' })
   return project
 }
 
 async function addToNewBatch(name: string, ...pages: number[]) {
   await tick(...pages)
-  await userEvent.click(screen.getByRole('button', { name: `Add to batch… (${pages.length})` }))
+  await chooseMore('Add to batch…')
   const dialog = await screen.findByRole('dialog', { name: `Add ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} to a batch` })
   const existing = within(dialog).queryByLabelText('Batch')
   if (existing) await userEvent.selectOptions(existing, 'New batch…')
@@ -30,11 +30,18 @@ async function addToNewBatch(name: string, ...pages: number[]) {
   await within(await screen.findByRole('list', { name: 'Batches' })).findByRole('link', { name })
 }
 
-const cards = (list: HTMLElement) => within(list).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))
+const cards = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole('listitem', { name: /^Page \d/ })
+    .map((li) => li.getAttribute('aria-label'))
+
+async function chooseMore(item: string) {
+  await userEvent.click(within(screen.getByRole('toolbar', { name: 'Selected pages' })).getByRole('button', { name: 'More for the selected pages' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
 
 async function tick(...pages: number[]) {
-  await userEvent.click(screen.getByRole('button', { name: 'Select pages' }))
-  for (const n of pages) await userEvent.click(screen.getByRole('checkbox', { name: `Select page ${n} of GA.pdf` }))
+  for (const n of pages) await userEvent.click(screen.getByRole('checkbox', { name: `Select Page ${n} of GA.pdf` }))
 }
 
 describe('Batches of pages', () => {
@@ -45,7 +52,7 @@ describe('Batches of pages', () => {
     expect(row).toHaveTextContent('Not assigned')
     expect(row).toHaveTextContent('2 pages')
     // every page stays on the project page, those in the batch marked with it
-    const all = screen.getByRole('list', { name: 'Pages of GA.pdf' })
+    const all = screen.getByRole('list', { name: 'Pages' })
     expect(cards(all)).toEqual(['Page 1', 'Page 2', 'Page 3'])
     expect(within(all).getAllByRole('link', { name: 'Level 2 framing' })).toHaveLength(2)
 
@@ -53,7 +60,7 @@ describe('Batches of pages', () => {
     const batch = await screen.findByRole('list', { name: 'Pages in Level 2 framing' })
     expect(screen.getByRole('heading', { level: 1, name: 'Level 2 framing' })).toBeInTheDocument()
     await waitFor(() => expect(cards(batch)).toEqual(['Page 3', 'Page 1']))
-    await userEvent.click(within(batch).getByRole('button', { name: 'Move page 1 earlier' }))
+    await userEvent.click(within(batch).getByRole('button', { name: 'Move Page 1 earlier' }))
     await waitFor(() => expect(cards(screen.getByRole('list', { name: 'Pages in Level 2 framing' }))).toEqual(['Page 1', 'Page 3']))
   })
 
@@ -61,7 +68,7 @@ describe('Batches of pages', () => {
     await openProject()
     await addToNewBatch('Roof', 1)
     await tick(2)
-    await userEvent.click(screen.getByRole('button', { name: 'Add to batch… (1)' }))
+    await chooseMore('Add to batch…')
     const dialog = await screen.findByRole('dialog', { name: 'Add 1 page to a batch' })
     await userEvent.selectOptions(within(dialog).getByLabelText('Batch'), 'Roof')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add pages' }))
@@ -73,7 +80,7 @@ describe('Batches of pages', () => {
     const confirm = await screen.findByRole('dialog', { name: 'Delete the batch “Roof”?' })
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete batch' }))
     // back on the project page, the pages out of any batch
-    await waitFor(() => expect(cards(screen.getByRole('list', { name: 'Pages of GA.pdf' }))).toEqual(['Page 1', 'Page 2', 'Page 3']))
+    await waitFor(() => expect(cards(screen.getByRole('list', { name: 'Pages' }))).toEqual(['Page 1', 'Page 2', 'Page 3']))
   })
 
   it('an owner assigns one or several engineers to a batch', async () => {
@@ -118,16 +125,17 @@ describe('Batches of pages', () => {
     mockBackend.startSession('ali@steelo.test')
     renderApp(`/projects/${project.id}`)
     const list = await screen.findByRole('list', { name: 'Batches' })
-    expect(cards(list)).toEqual(['Level 2', 'Level 1'])
+    expect(within(list).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual(['Level 2', 'Level 1'])
     expect(within(list).getByRole('listitem', { name: 'Level 2' })).toHaveTextContent('Assigned to you')
     // project-wide changes are a lead's once batches are assigned
-    expect(screen.queryByRole('button', { name: 'Upload PDF' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add drawings' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Assign batch/ })).not.toBeInTheDocument()
 
     await userEvent.click(within(list).getByRole('link', { name: 'Level 1' }))
     const theirs = await screen.findByRole('list', { name: 'Pages in Level 1' })
     expect(screen.getByText(/the engineers assigned work on them/)).toBeInTheDocument()
-    expect(within(theirs).queryByRole('button', { name: /Rename sheet/ })).not.toBeInTheDocument()
+    expect(within(theirs).queryByRole('button', { name: /^Rename Page/ })).not.toBeInTheDocument()
+    expect(within(theirs).queryByRole('button', { name: /to ABM$/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete batch Level 1' })).not.toBeInTheDocument()
   })
 })

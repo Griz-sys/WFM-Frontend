@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { DrawingPage, ExtractedMember, ExtractionIssue, ManualMemberRequest, MemberRevision, ReviewStatus, RunChanges } from './types'
+import type { DrawingPage, ExtractedMember, ExtractionIssue, GridPointInput, MemberRevision, PageThickness, ReviewStatus, Rotation, RunChanges } from './types'
 
 export async function listPageMembers(pageId: string): Promise<ExtractedMember[]> {
   const { data } = await apiClient.get<ExtractedMember[]>(`/api/v1/drawing-pages/${pageId}/members/`)
@@ -29,9 +29,20 @@ export interface MemberChanges {
   camber?: string
   /** The member's line moved on the drawing, [[x, y], [x, y]] in PDF points: the length follows. */
   geometry?: number[][]
-  /** A manual member only: the box round its printed label, [left, bottom, right, top] in PDF
-   *  points. Null takes the box away. */
-  label_bbox?: number[] | null
+  /** Front, Top, Back, Below; '' clears it (the design offers Top and Back). */
+  rotation?: Rotation
+  /** Where it starts and ends, by grid and offset (as typed: 2'-0", -1'-6 1/2", 0, 305 mm).
+   *  Sending only ``end`` moves only the end. */
+  start?: GridPointInput
+  end?: GridPointInput
+}
+
+
+/** Each member's line width (PDF points) on the page, and the widths used. A member with no
+ *  line under it is absent. 409 ``page_not_processed`` for a page never run. */
+export async function getPageThickness(pageId: string): Promise<PageThickness> {
+  const { data } = await apiClient.get<PageThickness>(`/api/v1/drawing-pages/${pageId}/thickness/`)
+  return data
 }
 
 export async function editMember(id: string, version: number, changes: MemberChanges, reason = '') {
@@ -53,7 +64,8 @@ export async function reviewMembers(
   const { data } = await apiClient.post<ExtractedMember[]>(`/api/v1/drawing-pages/${pageId}/members/bulk/`, {
     members: members.map(({ id, version }) => ({ id, version })),
     ...action,
-  })
+  // Up to 2,000 members: about 30 seconds on a development database, so no client timeout.
+  }, { timeout: 0 })
   return data
 }
 
@@ -72,7 +84,10 @@ export async function memberHistory(id: string): Promise<MemberRevision[]> {
   return data
 }
 
-export async function addManualMember(pageId: string, input: ManualMemberRequest) {
+export async function addManualMember(
+  pageId: string,
+  input: MemberChanges & { location?: [number, number] | null; reason?: string },
+) {
   const { data } = await apiClient.post<ExtractedMember>(`/api/v1/drawing-pages/${pageId}/members/`, input)
   return data
 }

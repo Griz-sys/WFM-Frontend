@@ -62,7 +62,7 @@ describe('Project review summary', () => {
       }),
     )
     await openCard(project.id)
-    await screen.findByRole('list', { name: 'Pages of GA.pdf' }) // the drawing sets have loaded too
+    await screen.findAllByRole('listitem', { name: 'Page 1' }) // the drawing sets have loaded too
     await new Promise((resolve) => setTimeout(resolve, 100))
     expect(requests).toBe(1)
   })
@@ -75,7 +75,7 @@ describe('Project review summary', () => {
     })
     onTestFinished(() => server.events.removeAllListeners())
     const { queryClient } = renderApp(`/projects/${project.id}`)
-    await screen.findByRole('list', { name: 'Pages of GA.pdf' })
+    await screen.findAllByRole('listitem', { name: 'Page 1' })
     await waitFor(() => expect(requests).toBeGreaterThan(0))
     const before = requests
     // Another set uploaded: the upload panel refreshes the project's drawing sets, as here.
@@ -90,26 +90,28 @@ describe('Project review summary', () => {
     const card = await openCard(project.id)
     expect(within(card).getByText('Not started')).toBeInTheDocument()
     expect(within(card).getByText('none yet')).toBeInTheDocument() // open items
-    const next = within(card).getByRole('group', { name: 'Next step' })
-    expect(within(next).getByText('Run Plan on the framing plans')).toBeInTheDocument()
-    expect(within(card).getByRole('listitem', { current: 'step' })).toHaveTextContent('Run Plan')
     expect(within(card).getByText(/Not generated/)).toBeInTheDocument() // wireframe
     expect(within(card).getByText('Not finalised')).toBeInTheDocument()
   })
 
-  it('counts pages by status and lists the pages to look at', async () => {
-    const { project, page } = await setup({ process: true })
+  it('says the ABM has nothing in it yet while pages are run but none is added', async () => {
+    const { project } = await setup({ process: true })
     const card = await openCard(project.id)
     expect(within(card).getByText('In progress')).toBeInTheDocument()
-    const counts = within(card).getByLabelText('Pages by status')
-    expect(within(counts).getByText('Pending').nextSibling).toHaveTextContent('1')
-    expect(within(counts).getByText('Processed').nextSibling).toHaveTextContent('1')
-    const pages = within(card).getByRole('list', { name: 'Pages to look at' })
-    expect(within(pages).getByRole('link', { name: 'Page 1 · GA.pdf' })).toHaveAttribute(
-      'href',
-      `/projects/${project.id}/pages/${page.id}`,
-    )
-    expect(within(pages).getByText('Not reviewed')).toBeInTheDocument()
+    expect(within(card).getByText(/entries from 0 pages of 2/)).toBeInTheDocument()
+    expect(within(card).queryByRole('list', { name: 'Workflow' })).not.toBeInTheDocument() // no review step to walk through
+    expect(within(card).queryByRole('link', { name: 'Open ABM' })).not.toBeInTheDocument()
+  })
+
+  it('repeats no link of the project header: history, the ABM and the wireframe are opened from there', async () => {
+    const { project } = await setup({ add: true })
+    const card = await openCard(project.id)
+    expect(within(card).getByText(/from 1 page of 2/)).toBeInTheDocument() // the ABM has something to open
+    for (const name of ['Project history', 'Open ABM', 'Open wireframe']) {
+      expect(within(card).queryByRole('link', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.getByRole('link', { name: 'Open ABM' })).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
   })
 
   it('lists unresolved exceptions with a way to each', async () => {
@@ -126,6 +128,17 @@ describe('Project review summary', () => {
     expect(within(card).getByText(/· not complete/)).toBeInTheDocument()
   })
 
+  it('says entries that need a look are open items, and shows them in the ABM entries', async () => {
+    const { project, page } = await setup({ process: true })
+    await call('POST', `/drawing-pages/${page.id}/add-to-project/`) // added as read: nothing was looked at
+    const card = await openCard(project.id)
+    const list = within(card).getByRole('list', { name: 'Unresolved exceptions' })
+    const item = within(list).getByText(/entries need a look/).closest('li')!
+    expect(within(item).getByRole('link', { name: 'Show' })).toHaveAttribute('href', `/projects/${project.id}/abm?view=entries`)
+    // the old reasons are gone: no page is "not reviewed" any more
+    expect(within(card).queryByText(/Not reviewed/)).not.toBeInTheDocument()
+  })
+
   it('says when the ABM is complete', async () => {
     const { project, page } = await setup({ add: true })
     const members: Member[] = await call('GET', `/drawing-pages/${page.id}/members/`)
@@ -137,38 +150,17 @@ describe('Project review summary', () => {
     const card = await openCard(project.id)
     expect(within(card).getByText('ABM complete')).toBeInTheDocument()
     expect(within(card).getByText('none in the ABM')).toBeInTheDocument()
-    // The model comes before finalising: levels, grids, columns and the 3D view, saved as
-    // reviewed. Finalising is still offered for a project that needs no model.
-    const steps = within(card).getByRole('list', { name: 'Workflow' })
-    expect(within(steps).getByText('Check the 3D model')).toBeInTheDocument()
-    const next = within(card).getByRole('group', { name: 'Next step' })
-    expect(within(next).getByText('Check the 3D model')).toBeInTheDocument()
-    expect(within(next).getByRole('link', { name: 'Go to the 3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
     expect(within(card).getByRole('button', { name: 'Finalise…' })).toBeInTheDocument()
     expect(within(card).getByText(/· complete/)).toBeInTheDocument()
-  })
-
-  it('moves on to finalising once the wireframe is saved as reviewed', async () => {
-    const { project, page } = await setup({ add: true })
-    const members: Member[] = await call('GET', `/drawing-pages/${page.id}/members/`)
-    const unmeasured = members.find((m) => m.profile === 'W' && m.length_mm == null)!
-    await call('PATCH', `/members/${unmeasured.id}/`, { version: unmeasured.version, length: "10'" })
-    const hss = members.find((m) => m.profile === 'HSS')!
-    await call('POST', `/members/${hss.id}/review/`, { version: hss.version, status: 'rejected', reason: 'Not ours' })
-    const wireframe = await call('POST', `/projects/${project.id}/wireframes/`)
-    await call('POST', `/wireframes/${wireframe.id}/mark-reviewed/`)
-
-    const card = await openCard(project.id)
-    const next = within(card).getByRole('group', { name: 'Next step' })
-    expect(within(next).getByText('Ready to finalise')).toBeInTheDocument()
   })
 })
 
 describe('Project history', () => {
   it('shows changes, runs and errors with who and when, and filters them', async () => {
     const { project } = await setup({ add: true })
-    const card = await openCard(project.id)
-    await userEvent.click(within(card).getByRole('link', { name: 'Project history' }))
+    await openCard(project.id)
+    await userEvent.click(screen.getByRole('button', { name: 'More for this project' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Project history' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Project history' })).toBeInTheDocument()
     expect(await screen.findByText('Created the project “Warehouse”')).toBeInTheDocument()
     expect(screen.getByText('Uploaded GA.pdf (2 pages)')).toBeInTheDocument()

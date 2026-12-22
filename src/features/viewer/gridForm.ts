@@ -56,7 +56,7 @@ export const BLANK_GRID_FORM: GridForm = {
 const turned = (rotation: number) => ((rotation % 360) + 360) % 180 !== 0
 
 /** A point in PDF space as seen on the sheet (y up), the page turned clockwise by ``rotation``. */
-function seen([x, y]: [number, number], rotation: number): [number, number] {
+export function seen([x, y]: [number, number], rotation: number): [number, number] {
   switch (((rotation % 360) + 360) % 360) {
     case 90:
       return [y, -x]

@@ -2,23 +2,27 @@ import { useMutation, usePrefetchQuery, useQuery, useQueryClient } from '@tansta
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { deleteProject, getProject, setArchived, updateProject } from '../../api/projects'
+import { getProject, markProjectOpened, setArchived, updateProject } from '../../api/projects'
 import { toApiError } from '../../api/errors'
 import { PROJECT_STATUS_LABELS, type Project } from '../../api/types'
 import { ErrorState, LoadingState } from '../../components/feedback/States'
-import { BackLink } from '../../components/ui/BackLink'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, TextField } from '../../components/ui/Field'
+import { IconLink } from '../../components/ui/IconButton'
+import { MoreMenu } from '../../components/ui/MoreMenu'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { ProjectAbmButtons } from '../abm/ProjectAbmCard'
+import { useScopeDialog } from '../abm/useScopeDialog'
 import { ProjectOutputsCard } from '../finalize/ProjectOutputsCard'
 import { ProjectReviewCard } from '../review-summary/ProjectReviewCard'
-import { DrawingsSection } from '../drawings/DrawingsSection'
+import { DrawingFiles } from '../drawings/DrawingFiles'
+import { ProjectPages } from '../drawings/ProjectPages'
 import { drawingSetsQuery } from '../drawings/queries'
 import { ProjectSectionData } from '../sections/ProjectSectionData'
+import { DeleteProjectDialog } from './DeleteProjectDialog'
 import { MembersSection } from './MembersSection'
 import { detailsOf, detailsPayload, formatDay } from './projectDetails'
 import { ProjectDetailsFields } from './ProjectDetailsFields'
@@ -32,6 +36,10 @@ export function ProjectDetailPage() {
   usePrefetchQuery(drawingSetsQuery(projectId))
   const heading = useRef<HTMLHeadingElement>(null)
   const loadedId = query.data?.id
+  // Who opened the project last, for the home page's cards. Nothing depends on it, so a failure is ignored.
+  useEffect(() => {
+    if (loadedId) void markProjectOpened(loadedId).catch(() => {})
+  }, [loadedId])
   // Move focus to the page title once per project, so screen readers announce the page.
   useEffect(() => {
     if (loadedId) heading.current?.focus()
@@ -54,23 +62,20 @@ export function ProjectDetailPage() {
   const project = query.data
   return (
     <>
-      <BackLink to="/projects" label="Back to projects" />
-      <nav aria-label="Breadcrumb" className="breadcrumb">
-        <Link to="/projects">Projects</Link> <span aria-hidden="true">/</span> <span>{project.name}</span>
-      </nav>
-      <div className="page-header">
-        <div>
+      <div className="project-head">
+        <IconLink icon="back" label="All projects" tip="right" to="/projects" />
+        <div className="project-head__title">
           <h1 ref={heading} tabIndex={-1}>
             {project.name}
           </h1>
           <p className="muted page-header__meta">
-            <StatusBadge
-              tone={project.status === 'archived' ? 'neutral' : project.status === 'finalized' ? 'info' : 'success'}
-              label={PROJECT_STATUS_LABELS[project.status]}
-            />
+            {project.status !== 'active' && (
+              <StatusBadge tone={project.status === 'archived' ? 'neutral' : 'info'} label={PROJECT_STATUS_LABELS[project.status]} />
+            )}
             {settingsLine(project) && <span>{settingsLine(project)}</span>}
           </p>
         </div>
+        <span className="project-head__spacer" />
         <ProjectActions project={project} />
       </div>
 
@@ -90,7 +95,12 @@ export function ProjectDetailPage() {
         </p>
       )}
 
-      <DrawingsSection project={project} />
+      <ProjectPages project={project} />
+
+      <details className="project-more">
+        <summary>Drawing files</summary>
+        <DrawingFiles project={project} />
+      </details>
 
       <details className="project-more">
         <summary>Review and finalise</summary>
@@ -113,6 +123,8 @@ export function ProjectDetailPage() {
 
 function ProjectActions({ project }: { project: Project }) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const { ask, dialog } = useScopeDialog(project.id)
   const [renaming, setRenaming] = useState(false)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -129,24 +141,29 @@ function ProjectActions({ project }: { project: Project }) {
   })
 
   return (
-    <div className="button-row button-row--tight">
-      <ProjectAbmButtons project={project} />
-      {projectCan(project, 'project.edit') && <Button onClick={() => setRenaming(true)}>Project settings</Button>}
-      {projectCan(project, 'project.archive') &&
-        (archived ? (
-          <Button variant="primary" loading={archive.isPending} onClick={() => archive.mutate()}>
-            Restore project
-          </Button>
-        ) : (
-          <Button onClick={() => setConfirmArchive(true)}>Archive</Button>
-        ))}
-      {projectCan(project, 'project.archive') && (
-        <Button variant="danger" onClick={() => setDeleting(true)}>
-          Delete
-        </Button>
-      )}
-      {deleting && <DeleteProjectDialog project={project} onClose={() => setDeleting(false)} />}
-
+    <>
+      <div className="toolgroup" role="group" aria-label="3D model">
+        <IconLink icon="cube" label="3D model" to={`/projects/${project.id}/wireframe`} />
+      </div>
+      <ProjectAbmButtons project={project} ask={(kind) => ask(kind)} />
+      <MoreMenu
+        label="More for this project"
+        items={[
+          ...(projectCan(project, 'project.edit') ? [{ label: 'Project settings', icon: 'edit' as const, onSelect: () => setRenaming(true) }] : []),
+          { label: 'Project history', icon: 'pages', onSelect: () => void navigate(`/projects/${project.id}/history`) },
+          { label: 'Column scheduler', icon: 'column', onSelect: () => void navigate(`/projects/${project.id}/columns`) },
+          ...(projectCan(project, 'project.archive')
+            ? [
+                archived
+                  ? { label: 'Restore project', icon: 'rerun' as const, separated: true, onSelect: () => archive.mutate() }
+                  : { label: 'Archive project', icon: 'lock' as const, separated: true, onSelect: () => setConfirmArchive(true) },
+                { label: 'Delete project', icon: 'trash' as const, danger: true, onSelect: () => setDeleting(true) },
+              ]
+            : []),
+        ]}
+      />
+      {dialog}
+      {deleting && <DeleteProjectDialog project={project} onClose={() => setDeleting(false)} onDeleted={() => navigate('/projects')} />}
       {renaming && <SettingsDialog project={project} onClose={() => setRenaming(false)} />}
       <ConfirmDialog
         open={confirmArchive}
@@ -162,52 +179,7 @@ function ProjectActions({ project }: { project: Project }) {
           owner can restore it at any time.
         </p>
       </ConfirmDialog>
-    </div>
-  )
-}
-
-/** Delete the project for everyone, typing its name to be sure (owners). Its data is kept. */
-function DeleteProjectDialog({ project, onClose }: { project: Project; onClose: () => void }) {
-  const queryClient = useQueryClient()
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const matches = name.trim() === project.name.trim()
-  const remove = useMutation({
-    mutationFn: () => deleteProject(project.id, name),
-    meta: { suppressErrorToast: true, successMessage: `Deleted “${project.name}”` },
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: ['project', project.id] })
-      await queryClient.invalidateQueries({ queryKey: ['projects'] })
-      navigate('/projects')
-    },
-  })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    if (matches) remove.mutate()
-  }
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()} title={`Delete “${project.name}”?`}>
-      <FormAlert message={remove.error ? toApiError(remove.error).message : null} />
-      <p>
-        The project, its drawings, ABM and 3D model leave Steelo for everyone on it. They are not erased: if it was
-        deleted by mistake, an administrator can bring it back.
-      </p>
-      <form onSubmit={submit} noValidate>
-        <TextField
-          label={`Type the project's name to confirm: ${project.name}`}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          autoComplete="off"
-          autoFocus
-        />
-        <div className="button-row">
-          <Button type="submit" variant="danger" disabled={!matches} loading={remove.isPending}>
-            Delete project
-          </Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
-      </form>
-    </Dialog>
+    </>
   )
 }
 

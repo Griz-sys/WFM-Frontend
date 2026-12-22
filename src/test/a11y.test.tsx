@@ -74,7 +74,7 @@ describe('Accessibility (axe)', () => {
   it('page workspace', async () => {
     const { project, page } = await projectWithAddedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}`)
-    await screen.findByRole('table', { name: /Detected members/ })
+    await screen.findByRole('list', { name: 'Members' })
     expect(await violations()).toEqual([])
   })
 

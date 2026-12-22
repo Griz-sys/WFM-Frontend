@@ -23,6 +23,7 @@ export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
 export type Project = Schemas['Project']
 export type ProjectListItem = Schemas['ProjectListItem']
 export type PageBatch = Schemas['Batch']
+export type ProjectCounts = Schemas['ProjectCounts']
 export type PaginatedProjects = Schemas['PaginatedProjectListItemList']
 export type ProjectRole = Schemas['ProjectRoleEnum']
 export type ProjectStatus = Schemas['ProjectStatusEnum']
@@ -88,7 +89,6 @@ export type JobStatus = Schemas['JobStatusEnum']
 export type PageKind = Schemas['PageKindEnum']
 
 export type ExtractedMember = Schemas['ExtractedMember']
-export type ManualMemberRequest = Schemas['ManualMemberRequest']
 export type ExtractionIssue = Schemas['ExtractionIssue']
 
 export type ReviewStatus = Schemas['ReviewStatusEnum']
@@ -108,6 +108,17 @@ export type PaginatedAbmEntries = Schemas['PaginatedAbmEntryList']
 export type AbmSource = 'detected' | 'corrected' | 'manual'
 export type AbmTotals = Schemas['AbmTotals']
 export type Weight = Schemas['Weight']
+export type AbmTypeGroup = Schemas['_TypeGroup']
+export type PageThickness = Schemas['PageThickness']
+/** A column's rotation: Front, Top, Back, Below, or '' for none. */
+export type Rotation = Schemas['RotationEnum'] | Schemas['BlankEnum']
+/** One end of a member by grid and offset, as an edit or a new member sends it. */
+export type GridPointInput = Schemas['GridPointRequest']
+export type AddedToAbm = Schemas['AddedToAbm']
+export type LookReason = Schemas['LookReason']
+export type GridRefs = Schemas['_GridRefs']
+export type GridRef = Schemas['_GridRef']
+export type ProjectPageStates = Schemas['_PageStates']
 
 export type ProjectSummary = Schemas['ProjectSummary']
 export type ProjectHistory = Schemas['ProjectHistory']

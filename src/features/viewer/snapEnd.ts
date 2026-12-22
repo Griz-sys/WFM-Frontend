@@ -9,9 +9,6 @@ export interface Snap {
   label: string | null
 }
 
-/** How near (screen px) an end being placed must come to snap to something. */
-export const SNAP_PX = 12
-
 /** Lines closer than this to the angle of a locked member are not snapped to. Detected lines are
  *  slightly off, so a beam drawn along a grid would cross it at an arbitrary point. */
 const MIN_CROSSING_SIN = Math.sin((3 * Math.PI) / 180)
@@ -34,19 +31,16 @@ export function snapEnd(
   })
 }
 
-/** Where a click lands while the two ends of a new line are picked: snapped as a dragged end is.
- *  With Shift, the second end is held level with or above ``first`` (whichever is nearer), since a
- *  new line has no angle of its own to keep. Alt: no snapping. */
-export function pickEnd(
-  at: Point,
-  { first, grids, members, scale, shift, alt }: { first?: Point | null; grids: GridLine[]; members: ExtractedMember[]; scale: number; shift: boolean; alt: boolean },
-): Snap {
-  let along: [Point, Point] | undefined
-  if (first && shift) {
-    const level = Math.abs(at[0] - first[0]) >= Math.abs(at[1] - first[1])
-    along = [first, level ? [first[0] + 1, first[1]] : [first[0], first[1] + 1]]
-  }
-  return snapEnd(at, { grids, members, tolerance: alt ? 0 : SNAP_PX / scale, along })
+/** Where a dragged end lands for a typed ``length`` from the ``fixed`` end: that far along the line
+ *  towards ``toward`` (the pointer or its snap), or towards ``fallback`` when the pointer is on the
+ *  fixed end. Null when the length is not above zero or there is no direction to go in. */
+export function endAtLength(fixed: Point, toward: Point, length: number, fallback: Point): Point | null {
+  if (!(length > 0)) return null
+  let [dx, dy] = [toward[0] - fixed[0], toward[1] - fixed[1]]
+  if (Math.hypot(dx, dy) === 0) [dx, dy] = [fallback[0] - fixed[0], fallback[1] - fixed[1]]
+  const reach = Math.hypot(dx, dy)
+  if (reach === 0) return null
+  return [fixed[0] + (dx / reach) * length, fixed[1] + (dy / reach) * length]
 }
 
 export interface SnapLine {

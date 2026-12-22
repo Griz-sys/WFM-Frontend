@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { colourCounts, elementColour, nextId, teklaColour } from './teklaColours'
+import { colourCounts, elementColour, nextId, stepId, teklaColour } from './teklaColours'
 
 const DATA = { classes: { a: '3', b: '13', c: '2', d: '4' }, skipped: [{ id: 'e' }] }
 
@@ -36,5 +36,16 @@ describe('Tekla colours', () => {
     expect(nextId(['a', 'b', 'c'], 'c')).toBe('a')
     expect(nextId(['a', 'b'], 'not-pink')).toBe('a')
     expect(nextId([], 'a')).toBeNull()
+  })
+
+  it('steps up and down a list, round again at either end', () => {
+    expect(stepId(['a', 'b', 'c'], 'b', 1)).toBe('c')
+    expect(stepId(['a', 'b', 'c'], 'b', -1)).toBe('a')
+    expect(stepId(['a', 'b', 'c'], 'c', 1)).toBe('a')
+    expect(stepId(['a', 'b', 'c'], 'a', -1)).toBe('c')
+    expect(stepId(['a', 'b', 'c'], null, 1)).toBe('a')
+    expect(stepId(['a', 'b', 'c'], null, -1)).toBe('c')
+    expect(stepId(['a', 'b', 'c'], 'gone', -1)).toBe('c')
+    expect(stepId([], 'a', -1)).toBeNull()
   })
 })

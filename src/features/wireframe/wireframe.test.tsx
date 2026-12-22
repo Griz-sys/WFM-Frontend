@@ -71,7 +71,7 @@ describe('Level set-up', () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
     const panel = await screen.findByRole('tabpanel')
-    expect(within(panel).getByRole('heading', { name: 'Level' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: /^Level/ })).toBeInTheDocument()
     await userEvent.type(within(panel).getByLabelText('Level'), 'Level 2')
     await userEvent.type(within(panel).getByLabelText('Elevation (top of steel)'), "14'")
     // Just the level and its elevation up front: the 3D reference point is folded away.
@@ -80,7 +80,7 @@ describe('Level set-up', () => {
     await userEvent.click(within(panel).getByText('Reference grid point: not set'))
     expect(reference).toHaveAttribute('open')
     await userEvent.type(within(panel).getByLabelText('Grid label'), 'A/1')
-    expect(within(panel).getByText('Not set')).toBeInTheDocument()
+    expect(within(reference).getByText('Not set')).toBeInTheDocument()
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Pick on the drawing' }))
     expect(screen.getByText(/reference grid intersection/)).toBeInTheDocument()
@@ -128,8 +128,8 @@ describe('Level set-up', () => {
   it('draws the grid lines and can hide them', async () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}`)
-    const toggle = await showOption(/Grids \(2\)/)
-    expect(screen.getByRole('button', { name: 'Fit plan' })).toBeInTheDocument() // zoom to the grids
+    const toggle = within(await screen.findByRole('group', { name: 'Show on the drawing' })).getByRole('checkbox', { name: 'Grids' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fit plan' })).toBeInTheDocument()) // zoom to the grids
     await waitFor(() => expect(container.querySelectorAll('.grid-overlay line:not(.grid-overlay__hit)')).toHaveLength(2))
     expect(container.querySelector('.grid-overlay [data-drawn="false"] title')).toHaveTextContent(/Grid A \(only a stub is drawn/)
     // A dimension printed from grid 1 gives a reference line at its other end: hidden until asked
@@ -412,6 +412,8 @@ describe('Project grids', () => {
       const grids = `/projects/${project.id}/wireframe#grids`
       renderApp(`/projects/${project.id}/pages/${page.id}?tab=level`)
       expect(await screen.findByRole('link', { name: 'Grid table' })).toHaveAttribute('href', grids)
+      // The top bar's 3D model button opens the wireframe: the Level tab does not say so again.
+      expect(screen.queryByRole('link', { name: 'Open the wireframe' })).not.toBeInTheDocument()
     })
   })
 
@@ -1012,22 +1014,23 @@ describe('Wireframe', () => {
     expect(screen.queryByRole('button', { name: /Generate/ })).not.toBeInTheDocument()
   })
 
-  it('is linked from the project review card', async () => {
+  it('is linked from the project header, not repeated in the review card', async () => {
     const { project } = await addedPage()
     await call('POST', `/projects/${project.id}/wireframes/`)
     renderApp(`/projects/${project.id}`)
     const card = await screen.findByRole('region', { name: 'Project review' })
     expect(await within(card).findByText('Draft')).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: 'Open wireframe' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
+    expect(within(card).queryByRole('link', { name: 'Open wireframe' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
   })
 })
 
 describe('Column symbols on the drawing', () => {
-  it('outlines each column found on the plan and lists it in the legend', async () => {
+  it('outlines each column found on the plan and counts them beside the Columns tick', async () => {
     const { project, page } = await addedPage()
     const { container } = renderApp(`/projects/${project.id}/pages/${page.id}`)
-    const legend = await screen.findByRole('list', { name: 'Legend' })
-    expect(within(legend).getByText('Column (3)')).toHaveAttribute('title', '1 I, 1 square, 1 round')
+    const columns = await screen.findByRole('checkbox', { name: 'Columns 3' })
+    expect(columns.closest('label')!.querySelector('.show__count')).toHaveAttribute('title', '1 I, 1 square, 1 round')
     await waitFor(() => expect(container.querySelectorAll('.column-overlay rect')).toHaveLength(2))
     expect(container.querySelectorAll('.column-overlay circle')).toHaveLength(1) // the round tube
     const titles = [...container.querySelectorAll('.column-overlay title')].map((t) => t.textContent)
@@ -1121,29 +1124,17 @@ describe('Editing the wireframe', () => {
     expect(screen.getByRole('button', { name: '+ Add element' })).toBeInTheDocument()
   })
 
-  it('shows the model beside the page, the member chosen in the list highlighted', async () => {
+  it('has no model on the Page tab: the top bar’s 3D model button opens it', async () => {
     const { project, page } = await openDraft()
-    const members = await call('GET', `/drawing-pages/${page.id}/members/`)
-    const measured = members.find((m: { geometry: unknown[] }) => m.geometry.length === 2)
-    renderApp(`/projects/${project.id}/pages/${page.id}?member=${measured.id}`)
-    await userEvent.click(await screen.findByRole('tab', { name: /3D/ }))
-    const panel = await screen.findByRole('tabpanel')
-    expect(await within(panel).findByRole('img', { name: /Wireframe view/ })).toBeInTheDocument()
-    expect(within(panel).getByText(/Revision 1/)).toBeInTheDocument()
-    expect(within(panel).getByText(/W12X26 highlighted/)).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: 'Open the full 3D view' })).toHaveAttribute(
-      'href',
-      `/projects/${project.id}/wireframe?member=${measured.id}`,
-    )
-  })
-
-  it('says how to get a model when there is none yet', async () => {
-    const { project, page } = await addedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}`)
-    await userEvent.click(await screen.findByRole('tab', { name: /3D/ }))
+    await userEvent.click(await screen.findByRole('tab', { name: /^Page/ }))
     const panel = await screen.findByRole('tabpanel')
-    expect(await within(panel).findByText(/No wireframe yet/)).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: 'Go to the wireframe' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
+    // The panel is up once the page's own card is.
+    expect(await within(panel).findByRole('heading', { name: 'Page' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('heading', { name: '3D model' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('img', { name: /Wireframe view/ })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('link', { name: /3D view|the wireframe/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '3D model' })).toHaveAttribute('href', `/projects/${project.id}/wireframe`)
   })
 
   it('opens at a member linked from the plan', async () => {

@@ -9,18 +9,38 @@ export interface GridOffset {
   offset: string
 }
 
-const LENGTH = /^(-)?\s*(?:(\d+(?:\.\d+)?)\s*')?\s*-?\s*(?:(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?\s*")?$/
+// The forms the backend's parse_length_mm reads (steelo/members/lengths.py), so a length typed
+// into a field checked here is never refused where the server would take it.
+const METRIC = /^(\d+(?:\.\d+)?)\s*(mm|m)$/i
+const BARE = /^\d+(?:\.\d+)?$/
+const FEET_INCHES = /^(?:(\d+(?:\.\d+)?)\s*(?:'|ft|feet)\s*-?\s*)?(?:(\d+(?:\.\d+)?)?\s*(\d+\/\d+)?\s*(?:"|in|inch|inches))?$/i
 
-/** Millimetres of a feet-inches length (2'-6", -6", 1'-0 1/2", 10'; 1,410' too); blank or 0 is 0;
- *  null when it isn't a length. */
+/** Millimetres of a typed length, signed (+ or -; a minus sign in U+2212 too). Every form has the
+ *  same shape: optional feet, optional whole inches, optional fraction, each marked by its unit.
+ *  2'-6", 30' 3/16", 3/16", 6", 1'-0 1/2", 2.5', 10', 30 ft 6 in, 6 inches, curly quotes and
+ *  1,410' all read. Metric reads too: 7391 mm, 7.391 m, and a bare number is mm. Blank or 0 is 0;
+ *  null when it isn't a length (inches without a unit, 30' 6, are not). */
 export function parseFeetInches(text: string): number | null {
-  const value = text.trim().replace(/,/g, '')
+  const value = text
+    .trim()
+    .replace(/,/g, '')
+    .replace(/[’′]/g, "'")
+    .replace(/[”″]/g, '"')
+    .replace(/\u2212/g, '-')
   if (value === '' || value === '0') return 0
-  const m = LENGTH.exec(value)
-  if (!m || (m[2] === undefined && m[3] === undefined)) return null
-  if (m[5] !== undefined && Number(m[5]) === 0) return null
-  const inches = Number(m[2] ?? 0) * 12 + Number(m[3] ?? 0) + (m[4] ? Number(m[4]) / Number(m[5]) : 0)
-  return (m[1] ? -1 : 1) * inches * 25.4
+  const sign = value.startsWith('-') ? -1 : 1
+  const body = value.replace(/^[+-]\s*/, '')
+  const metric = METRIC.exec(body)
+  if (metric) return sign * Number(metric[1]) * (metric[2]!.toLowerCase() === 'm' ? 1000 : 1)
+  if (BARE.test(body)) return sign * Number(body)
+  const m = FEET_INCHES.exec(body)
+  if (!m) return null
+  const [, feet, whole, fraction] = m
+  if (feet === undefined && whole === undefined && fraction === undefined) return null
+  const [top, bottom] = (fraction ?? '0/1').split('/').map(Number)
+  if (bottom === 0) return null
+  const inches = Number(feet ?? 0) * 12 + Number(whole ?? 0) + top! / bottom!
+  return sign * inches * 25.4
 }
 
 /** The project's straight grid lines of one direction ("x": lines across X, at an X position),

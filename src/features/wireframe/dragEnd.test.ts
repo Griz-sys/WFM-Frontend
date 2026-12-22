@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { WireframeElement, WireframeGrid } from '../../api/types'
-import { canDragEnds, endsAfterMove, snapModelEnd } from './dragEnd'
+import { canDragEnds, endsAfterMove, endsAtLength, snapModelEnd } from './dragEnd'
 
 const grid = (label: string, direction: 'x' | 'y', position: number): WireframeGrid =>
   ({ label, direction, position_mm: String(position), angle_deg: null, start_mm: null, end_mm: null }) as WireframeGrid
@@ -42,6 +42,25 @@ describe('dragging a member end in the 3D model (team, 10 Dec 2026)', () => {
     const b = beam('m', [0, 9000, 4000], [6000, 9000, 4000])
     expect(endsAfterMove(b, 'end', [7500, 9000])).toEqual({ start: [0, 9000, 4000], end: [7500, 9000, 4000] })
     expect(endsAfterMove(b, 'start', [500, 8000])).toEqual({ start: [500, 8000, 4000], end: [6000, 9000, 4000] })
+  })
+
+  it('puts an end at a typed length, towards the pointer, keeping its level', () => {
+    const b = beam('m', [0, 9000, 4000], [6000, 9000, 4000])
+    const ends = endsAtLength(b, 'end', [7000, 9000], 9000)
+    expect(ends?.start).toEqual([0, 9000, 4000])
+    expect(ends?.end[0]).toBeCloseTo(9000)
+    expect(ends?.end[1]).toBeCloseTo(9000)
+    expect(ends?.end[2]).toBe(4000)
+  })
+
+  it('counts the length in 3D: a sloping beam is shorter in plan', () => {
+    const sloped = beam('s', [0, 0, 0], [6000, 0, 3000])
+    // 5000 along a 3000 rise leaves 4000 in plan
+    const ends = endsAtLength(sloped, 'end', [8000, 0], 5000)
+    expect(ends?.end[0]).toBeCloseTo(4000)
+    expect(ends?.end[2]).toBe(3000)
+    expect(endsAtLength(sloped, 'end', [8000, 0], 3000)).toBeNull() // no longer than its rise
+    expect(endsAtLength(sloped, 'end', [8000, 0], 2000)).toBeNull()
   })
 
   it('offers its ends on straight beams only', () => {

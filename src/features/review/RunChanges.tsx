@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
 
 import { getRunChanges } from '../../api/members'
 import type { RunChangeMember } from '../../api/types'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { memberName } from '../viewer/memberAppearance'
+import { PageSection } from '../viewer/PageSection'
 
 const FIELD_NAMES: Record<string, string> = {
   designation: 'section',
@@ -34,10 +34,8 @@ interface RunChangesProps {
 export function RunChanges({ pageId, runId, onShow, onShowOld }: RunChangesProps) {
   const changes = useQuery({ queryKey: ['drawing-page', pageId, 'run-changes', runId], queryFn: () => getRunChanges(pageId) })
   const data = changes.data
-  const [open, setOpen] = useState<boolean | null>(null)
   if (!data?.previous_run) return null
   const { new: found, gone, changed, carried, not_carried: lost } = data
-  const expanded = open ?? lost.length > 0
   const nothing = found.length + gone.length + changed.length + carried.length + lost.length === 0
 
   const item = (m: RunChangeMember, text: string, old = false) => (
@@ -49,25 +47,22 @@ export function RunChanges({ pageId, runId, onShow, onShowOld }: RunChangesProps
   )
   const named = (m: RunChangeMember) => [memberName(m), m.length_display].filter(Boolean).join(' · ')
 
+  const meta = nothing ? (
+    'The same members as before'
+  ) : (
+    <span className="run-changes__summary">
+      {found.length > 0 && <span>{plural(found.length, 'new member')}</span>}
+      {gone.length > 0 && <span>{plural(gone.length, 'member')} gone</span>}
+      {changed.length > 0 && <span>{plural(changed.length, 'member')} read differently</span>}
+      {carried.length > 0 && <span>{plural(carried.length, 'fix', 'fixes')} kept</span>}
+      {lost.length > 0 && <StatusBadge tone="warning" label={`${plural(lost.length, 'fix', 'fixes')} not kept: check`} />}
+    </span>
+  )
+
   return (
-    <section className="run-changes" aria-label="Changes since the last run">
-      <button type="button" className="run-changes__toggle" aria-expanded={expanded} onClick={() => setOpen(!expanded)}>
-        <strong>Changes since the last run</strong> <span className="muted">(engine {data.previous_run.engine_version} before)</span>
-      </button>
-      <p className="run-changes__summary">
-        {nothing ? (
-          <span className="muted">The same members as before.</span>
-        ) : (
-          <>
-            {found.length > 0 && <span>{plural(found.length, 'new member')}</span>}
-            {gone.length > 0 && <span>{plural(gone.length, 'member')} gone</span>}
-            {changed.length > 0 && <span>{plural(changed.length, 'member')} read differently</span>}
-            {carried.length > 0 && <span>{plural(carried.length, 'fix', 'fixes')} kept</span>}
-            {lost.length > 0 && <StatusBadge tone="warning" label={`${plural(lost.length, 'fix', 'fixes')} not kept: check`} />}
-          </>
-        )}
-      </p>
-      {expanded && !nothing && (
+    <PageSection title="Changes since the last run" meta={meta} defaultOpen={lost.length > 0}>
+      <p className="muted">Compared with the run before it (engine {data.previous_run.engine_version}).</p>
+      {!nothing && (
         <div className="run-changes__lists">
           {lost.length > 0 && (
             <>
@@ -119,6 +114,6 @@ export function RunChanges({ pageId, runId, onShow, onShowOld }: RunChangesProps
           )}
         </div>
       )}
-    </section>
+    </PageSection>
   )
 }

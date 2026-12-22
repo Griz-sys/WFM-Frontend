@@ -37,8 +37,15 @@ describe('memberStep', () => {
   it('says what was done, to how many', () => {
     const b = member({ id: 'b' })
     expect(memberStep([member()], [member({ geometry: [[100, 100], [250, 100]], length_mm: '5000.0' })])!.label).toBe('W12X26 end moved')
-    expect(memberStep([member()], [member({ review_status: 'rejected' })])!.label).toBe('W12X26 marked rejected')
+    expect(memberStep([member()], [member({ review_status: 'rejected' })])!.label).toBe('W12X26 deleted')
     expect(memberStep([member(), b], [member({ quantity: 2 }), member({ id: 'b', quantity: 2 })])!.label).toBe('2 members edited')
+  })
+
+  it('calls a deleted member that is accepted again brought back, not saved', () => {
+    const deleted = member({ review_status: 'rejected' })
+    expect(memberStep([deleted], [member({ review_status: 'accepted', version: 2 })])!.label).toBe('W12X26 brought back')
+    expect(memberStep([deleted, member({ id: 'b', review_status: 'rejected' })], [member({ review_status: 'accepted' }), member({ id: 'b', review_status: 'accepted' })])!.label).toBe('2 members brought back')
+    expect(memberStep([member({ review_status: 'needs_review' })], [member({ review_status: 'accepted' })])!.label).toBe('W12X26 saved')
   })
 })
 
@@ -91,20 +98,6 @@ describe('planReversal', () => {
   it('refuses to take the section away again: the API has no blank section', () => {
     const unnamed = member({ designation: '', member_type: 'column', warnings: ['size_not_shown'] })
     expect(() => undoOf([unnamed], [member({ member_type: 'column' })])).toThrow(/had no size/)
-  })
-
-  it('refuses to take a picked line away again: the API has no empty line', () => {
-    const step = memberStep([member({ geometry: [] })], [member({ version: 2 })])!
-    expect(step.label).toBe('W12X26 ends picked')
-    expect(() => planReversal(step, [member({ version: 2 })])).toThrow(CannotReverse)
-    expect(() => planReversal(step, [member({ version: 2 })])).toThrow(/had no line before/)
-  })
-
-  it('puts a label box back as it was, or takes it away', () => {
-    const step = memberStep([member({ label_bbox: null })], [member({ label_bbox: [1, 2, 3, 4], version: 2 })])!
-    expect(step.label).toBe('W12X26 label boxed')
-    const [group] = planReversal(step, [member({ label_bbox: [1, 2, 3, 4], version: 2 })]).groups
-    expect(group).toMatchObject({ changes: { label_bbox: null }, single: true })
   })
 
   it('says when a column height no longer follows the levels', () => {

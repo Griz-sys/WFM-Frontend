@@ -18,6 +18,16 @@ beforeEach(() => {
 
 const signedInAs = (email: string) => mockBackend.startSession(email)
 
+/** An action in the project page's ⋯ menu. */
+async function choose(item: string) {
+  await userEvent.click(await screen.findByRole('button', { name: 'More for this project' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
+async function menuItems() {
+  await userEvent.click(await screen.findByRole('button', { name: 'More for this project' }))
+  return (await screen.findAllByRole('menuitem')).map((i) => i.textContent)
+}
+
 describe('Projects list', () => {
   it('offers to create the first project when there are none', async () => {
     signedInAs(OWNER)
@@ -26,24 +36,27 @@ describe('Projects list', () => {
     expect(screen.getByRole('button', { name: 'Create your first project' })).toBeInTheDocument()
   })
 
-  it('lists projects as cards with a page-1 thumbnail, text status and tonnage', async () => {
+  it('lists projects as cards, not a table, with the cover thumbnail', async () => {
     const p = mockProjects.create('Warehouse Extension', OWNER, { 'detailer@steelo.test': 'editor' })
-    Object.assign(p, {
-      cover_page: 'page-1',
-      tonnage: { lb: '12340.0', kg: '5597.3', short_tons: '6.170', tonnes: '5.597' },
-    })
+    Object.assign(p, { cover_page: 'page-1' })
     signedInAs('detailer@steelo.test')
     renderApp('/projects')
     expect(await screen.findByRole('list', { name: /Projects/ })).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     const card = (await screen.findByRole('link', { name: 'Warehouse Extension' })).closest('li')!
     expect(within(card).getByRole('heading', { name: 'Warehouse Extension' })).toBeInTheDocument()
-    expect(within(card).getByText('Active')).toBeInTheDocument()
-    expect(within(card).getByText('Tonnage')).toBeInTheDocument()
-    expect(within(card).getByText('6.17 US tons')).toBeInTheDocument()
-    expect(within(card).getByText('5.60 t')).toBeInTheDocument()
-    expect(within(card).getByText('Updated')).toBeInTheDocument()
-    expect(within(card).getByRole('img', { name: 'Page 1 of Warehouse Extension' })).toBeInTheDocument()
+  })
+
+  it('says a project is finalised or archived on its card, and nothing for an active one', async () => {
+    mockProjects.create('Old Depot', OWNER, {}, 'archived')
+    mockProjects.create('New Mall', OWNER)
+    signedInAs(OWNER)
+    renderApp('/projects')
+    const mall = (await screen.findByRole('link', { name: 'New Mall' })).closest('li')!
+    expect(within(mall).queryByText('Active')).not.toBeInTheDocument()
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show projects' })).getByRole('button', { name: /^Archived/ }))
+    const depot = (await screen.findByRole('link', { name: 'Old Depot' })).closest('li')!
+    expect(within(depot).getByText('Archived')).toBeInTheDocument()
   })
 
   it('shows a placeholder on the card of a project with no drawings', async () => {
@@ -54,14 +67,14 @@ describe('Projects list', () => {
     expect(within(card).getByText('No drawings')).toBeInTheDocument()
   })
 
-  it('separates archived projects behind the status filter', async () => {
+  it('separates archived projects behind their own pill', async () => {
     mockProjects.create('Old Depot', OWNER, {}, 'archived')
     mockProjects.create('New Mall', OWNER)
     signedInAs(OWNER)
     renderApp('/projects')
     await screen.findByRole('link', { name: 'New Mall' })
     expect(screen.queryByRole('link', { name: 'Old Depot' })).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Status'), 'archived')
+    await userEvent.click(within(screen.getByRole('group', { name: 'Show projects' })).getByRole('button', { name: /^Archived/ }))
     expect(await screen.findByRole('link', { name: 'Old Depot' })).toBeInTheDocument()
   })
 
@@ -81,7 +94,7 @@ describe('Projects list', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create project' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Airport Hangar' })).toBeInTheDocument()
     expect(screen.getByText(/Acme Builders · Tekla 2024 SP3/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Project settings' })).toBeInTheDocument() // owner actions
+    expect(await menuItems()).toContain('Project settings') // owner actions
   })
 })
 
@@ -99,17 +112,16 @@ describe('Project details', () => {
     renderApp(`/projects/${p.id}`)
     await screen.findByRole('heading', { level: 1, name: 'Warehouse' })
     await screen.findByRole('table')
-    for (const name of ['Project settings', 'Archive', 'Add member']) {
-      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
-    }
+    expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('table')).getByText('Owner')).toBeInTheDocument() // role as text, no select
+    expect(await menuItems()).toEqual(['Project history', 'Column scheduler'])
   })
 
   it('renames the project and changes its settings', async () => {
     const p = mockProjects.create('Warehouse', OWNER)
     signedInAs(OWNER)
     renderApp(`/projects/${p.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Project settings' }))
+    await choose('Project settings')
     const dialog = await screen.findByRole('dialog', { name: 'Project settings' })
     expect(within(dialog).getByText('No drawings uploaded yet')).toBeInTheDocument() // upload date, read-only
     const input = within(dialog).getByLabelText('Project name')
@@ -126,7 +138,7 @@ describe('Project details', () => {
     p.pens = { member: [{ width: 1.08, colour: '#000000' }, { width: 0.84, colour: '' }], grid: [] }
     signedInAs(OWNER)
     renderApp(`/projects/${p.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Project settings' }))
+    await choose('Project settings')
     const pens = within(await screen.findByRole('dialog', { name: 'Project settings' })).getByRole('region', { name: 'Pens' })
     expect(within(pens).getByText('0.84 pt · any colour')).toBeInTheDocument()
     expect(within(pens).getAllByText('any (as usual)')).toHaveLength(2) // no grid pen, no column pen
@@ -140,7 +152,7 @@ describe('Project details', () => {
     const p = mockProjects.create('Warehouse', OWNER)
     signedInAs(OWNER)
     renderApp(`/projects/${p.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Project settings' }))
+    await choose('Project settings')
     const dialog = await screen.findByRole('dialog', { name: 'Project settings' })
     p.version += 1 // someone else saved meanwhile
     p.name = 'Renamed elsewhere'
@@ -155,16 +167,16 @@ describe('Project details', () => {
     const p = mockProjects.create('Warehouse', OWNER)
     signedInAs(OWNER)
     renderApp(`/projects/${p.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+    await choose('Archive project')
     const dialog = await screen.findByRole('dialog', { name: /Archive “Warehouse”/ })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Archive project' }))
 
     expect(await screen.findByText(/This project is archived and read-only/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Project settings' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Restore project' }))
-    expect(await screen.findByRole('button', { name: 'Project settings' })).toBeInTheDocument()
+    expect(await menuItems()).toEqual(['Project history', 'Column scheduler', 'Restore project', 'Delete project'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Restore project' }))
+    await waitFor(() => expect(screen.queryByText(/This project is archived and read-only/)).not.toBeInTheDocument())
+    expect(await menuItems()).toContain('Project settings')
   })
 })
 
@@ -174,7 +186,7 @@ describe('Deleting a project', () => {
     mockProjects.create('Depot', OWNER)
     signedInAs(OWNER)
     renderApp(`/projects/${p.id}`)
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await choose('Delete project')
     const dialog = await screen.findByRole('dialog', { name: /Delete “Warehouse”/ })
     const confirm = within(dialog).getByRole('button', { name: 'Delete project' })
     expect(confirm).toBeDisabled()
