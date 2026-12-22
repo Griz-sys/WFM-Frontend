@@ -1,4 +1,4 @@
-import type { ExtractedMember } from '../../api/types'
+import type { ExtractedMember, GridRef } from '../../api/types'
 import { isColumnMember } from './memberAppearance'
 
 export type MemberFilter = 'all' | 'beam' | 'column' | 'look' | 'rejected'
@@ -6,11 +6,18 @@ export type MemberFilter = 'all' | 'beam' | 'column' | 'look' | 'rejected'
 /** The warnings the engine puts on a member it rejects itself: a person did not delete those. */
 const ENGINE_REJECTIONS = ['reference_view', 'outside_area']
 
-/** The text a member is found by in the search box: section, mark and where it is. */
+const onGrid = (ref: GridRef) => Boolean(ref.grid_x || ref.grid_y)
+const gridName = (ref: GridRef, slash: string) => `${ref.grid_x ?? '—'}${slash}${ref.grid_y ?? '—'}`
+
+/** Where a member is by grid: both ends of a beam, or the one point of a column. Empty without any grid. */
 export const memberRef = (m: ExtractedMember): string => {
-  const start = m.grid_refs?.start
-  return start && (start.grid_x || start.grid_y) ? `${start.grid_x ?? '—'} / ${start.grid_y ?? '—'}` : ''
+  const { start, end } = m.grid_refs ?? {}
+  if (!start || !(onGrid(start) || (end && onGrid(end)))) return ''
+  return end ? `${gridName(start, '/')} → ${gridName(end, '/')}` : gridName(start, ' / ')
 }
+
+/** So that a search for A/1 also finds A / 1. */
+const searchText = (text: string) => text.trim().toLowerCase().replace(/\s*\/\s*/g, '/')
 
 /** A member a person deleted (Del, or removing its column): it can be brought back. */
 export const isDeletedByPerson = (m: ExtractedMember): boolean => m.review_status === 'rejected' && !m.warnings.some((w) => ENGINE_REJECTIONS.includes(w))
@@ -30,6 +37,6 @@ export function memberShown(m: ExtractedMember, filter: MemberFilter, query: str
     filter === 'rejected'
       ? isDeletedByPerson(m)
       : m.review_status !== 'rejected' && (filter === 'all' || (filter === 'look' ? m.needs_look : filter === 'column' ? isColumnMember(m) : !isColumnMember(m)))
-  const q = query.trim().toLowerCase()
-  return kind && (!q || `${m.designation} ${m.mark} ${memberRef(m)}`.toLowerCase().includes(q))
+  const q = searchText(query)
+  return kind && (!q || searchText(`${m.designation} ${m.mark} ${memberRef(m)}`).includes(q))
 }

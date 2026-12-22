@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ExtractedMember } from '../../api/types'
-import { columnSymbolPoint, isDeletedByPerson, memberShown, type MemberFilter } from './memberList'
+import { columnSymbolPoint, isDeletedByPerson, memberRef, memberShown, type MemberFilter } from './memberList'
 
 const member = (over: Partial<ExtractedMember> = {}) =>
   ({
@@ -43,6 +43,35 @@ describe('memberShown', () => {
     const deleted = member({ review_status: 'rejected', designation: 'W10X12', mark: 'B7' })
     expect(memberShown(deleted, 'rejected', 'b7')).toBe(true)
     expect(memberShown(deleted, 'rejected', 'W12X26')).toBe(false)
+  })
+})
+
+const gridRef = (grid_x: string | null, grid_y: string | null) => ({ grid_x, offset_x: null, grid_y, offset_y: null })
+const beamRefs = { start: gridRef('A', '1'), end: gridRef('B', '1') }
+
+describe('memberRef', () => {
+  it('names both ends of a beam', () => {
+    expect(memberRef(member({ grid_refs: beamRefs }))).toBe('A/1 → B/1')
+  })
+
+  it('names the one point of a column', () => {
+    expect(memberRef(member({ grid_refs: { start: gridRef('A', '1'), end: null } }))).toBe('A / 1')
+  })
+
+  it('dashes a grid that is missing', () => {
+    expect(memberRef(member({ grid_refs: { start: gridRef(null, null), end: gridRef('B', null) } }))).toBe('—/— → B/—')
+  })
+
+  it('is empty without any grid', () => {
+    expect(memberRef(member({ grid_refs: { start: gridRef(null, null), end: gridRef(null, null) } }))).toBe('')
+    expect(memberRef(member({ grid_refs: { start: gridRef(null, null), end: null } }))).toBe('')
+    expect(memberRef(member({ grid_refs: null }))).toBe('')
+  })
+
+  it('is searched by either end, with or without spaces around the slash', () => {
+    const beam = member({ grid_refs: beamRefs })
+    for (const query of ['a/1', 'A / 1', 'b/1', 'B / 1']) expect(memberShown(beam, 'all', query)).toBe(true)
+    expect(memberShown(beam, 'all', 'c/1')).toBe(false)
   })
 })
 
