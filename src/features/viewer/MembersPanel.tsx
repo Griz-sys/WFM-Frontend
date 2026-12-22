@@ -154,7 +154,7 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
                 type="button"
                 className="mrow__main"
                 aria-pressed={selected}
-                aria-label={`${name}${m.mark ? `, ${m.mark}` : ''}${ref ? `, ${ref}` : ''}`}
+                aria-label={`${name}${m.mark ? `, ${m.mark}` : ''}${ref ? `, ${ref.replace('→', 'to')}` : ''}`}
                 onClick={(event) => {
                   if (event.ctrlKey || event.metaKey) return onOpen(m.id)
                   if (event.detail > 1) return

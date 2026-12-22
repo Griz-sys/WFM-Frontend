@@ -285,6 +285,19 @@ describe('Members: click, double-click, Ctrl or ⌘ + click', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
   })
 
+  it('names both ends of a beam in its row, and the one point of a column', async () => {
+    await openProcessedPage()
+    const pills = screen.getByRole('group', { name: 'Show members' })
+    await userEvent.click(within(pills).getByRole('button', { name: /^Beams 2/ }))
+    for (const row of rows()) {
+      expect(row).toHaveTextContent('A/1 → B/1')
+      expect(within(row).getByRole('button', { name: /, A\/1 to B\/1$/ })).toBeInTheDocument()
+    }
+    await userEvent.click(within(pills).getByRole('button', { name: /^Columns 1/ }))
+    expect(rows()[0]).toHaveTextContent('A / 1')
+    expect(rows()[0]).not.toHaveTextContent('→')
+  })
+
   it('filters the list: beams, columns, those that need a look, and a search', async () => {
     await openProcessedPage()
     const pills = screen.getByRole('group', { name: 'Show members' })

@@ -49,7 +49,7 @@ import { gridsBox } from './grids'
 import { isColumnMember } from './memberAppearance'
 import { MembersPanel } from './MembersPanel'
 import { PanelTabs } from './PanelTabs'
-import { columnSymbolPoint, memberShown, type MemberFilter } from './memberList'
+import { columnSymbolPoint, memberRef, memberShown, type MemberFilter } from './memberList'
 import { NewMemberCard } from './NewMemberCard'
 import { addedStep, memberStep, type BoxTake } from './pageHistory'
 import type { AreaBox } from './PageAreaControls'
@@ -1382,12 +1382,8 @@ export function PageViewerPage() {
             {peekMember.designation || 'No section'}
             {peekMember.mark ? ` · ${peekMember.mark}` : ''}
           </b>
-          {peekMember.grid_refs?.start && (
-            <span className="muted">
-              {peekMember.grid_refs.start.grid_x ?? '—'}/{peekMember.grid_refs.start.grid_y ?? '—'}
-              {peekMember.grid_refs.end ? ` → ${peekMember.grid_refs.end.grid_x ?? '—'}/${peekMember.grid_refs.end.grid_y ?? '—'}` : ''}
-              {peekMember.length_display ? ` · ${peekMember.length_display}` : ''}
-            </span>
+          {(memberRef(peekMember) || peekMember.length_display) && (
+            <span className="muted">{[memberRef(peekMember), peekMember.length_display].filter(Boolean).join(' · ')}</span>
           )}
           {peekMember.needs_look && <span className="peek__look">{peekMember.look_reasons.map((r) => r.message).join(' ') || 'Needs a look'}</span>}
         </div>
