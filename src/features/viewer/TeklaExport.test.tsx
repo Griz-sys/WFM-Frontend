@@ -31,6 +31,7 @@ beforeEach(() => {
     skipped: [{ id: 'x', kind: 'column', designation: '', reasons: [LEVEL] }],
     elevation_assumed: false,
     reference_assumed: false,
+    column_height_assumed: [],
     grid_spacing: { from_table: [], order_differs: [] },
   }
 })

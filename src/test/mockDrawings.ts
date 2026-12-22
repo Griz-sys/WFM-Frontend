@@ -208,6 +208,7 @@ function teklaFor(projectId: string, chosen: string[] | null) {
     skipped: [],
     elevation_assumed: false,
     reference_assumed: false,
+    column_height_assumed: [],
     grid_spacing: { from_table: [], order_differs: [] },
   }
 }
@@ -1649,6 +1650,7 @@ export const drawingHandlers = [
       skipped: [],
       elevation_assumed: false,
       reference_assumed: false,
+      column_height_assumed: [],
       grid_spacing: { from_table: [], order_differs: [] },
     })
   }),

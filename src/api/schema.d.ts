@@ -3648,6 +3648,8 @@ export interface components {
             start?: components["schemas"]["GridPointRequest"];
             /** @description Instead of geometry: the end by grid */
             end?: components["schemas"]["GridPointRequest"];
+            /** @description The box round the member's printed label, [left, bottom, right, top] in PDF points. Without one, a small box is put at the location. Not for a column. */
+            label_bbox?: number[] | null;
             /** @default  */
             reason: string;
         };
@@ -4034,6 +4036,8 @@ export interface components {
             skipped: components["schemas"]["TeklaSkipped"][];
             /** @description A plan with no elevation set was exported at elevation 0 */
             elevation_assumed: boolean;
+            /** @description COMPONENT_IDs of the columns the levels give no height (no level below, or none above a foundation), sent 10'-0" tall */
+            column_height_assumed: string[];
             /** @description A plan with no reference point and no grid was placed from the sheet's corner */
             reference_assumed: boolean;
             /** @description What the project grid table's spacing placed on this export */
@@ -4224,6 +4228,8 @@ export interface components {
             start?: components["schemas"]["GridPointRequest"];
             /** @description Instead of geometry: the end by grid */
             end?: components["schemas"]["GridPointRequest"];
+            /** @description A manual member only: the box round its printed label, [left, bottom, right, top] in PDF points. Null takes the box away. Not for a column. */
+            label_bbox?: number[] | null;
             /** @default  */
             reason: string;
         };
