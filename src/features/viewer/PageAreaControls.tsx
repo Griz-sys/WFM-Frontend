@@ -7,6 +7,7 @@ import type { DrawingPageListItem } from '../../api/types'
 import { notify } from '../../components/feedback/toastStore'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { PageSection } from './PageSection'
 
 export type AreaBox = [number, number, number, number]
 
@@ -51,17 +52,22 @@ export function PageAreaControls({ page, canEdit, drawing, onDraw, proposed, onP
     save.reset()
   }
 
-  if (!canEdit || !page.current_run || page.status !== 'processed') return null
+  if (!canEdit || !page.current_run || !['processed', 'reviewed', 'added'].includes(page.status)) return null
   return (
     <>
-      <Button
-        aria-pressed={drawing}
-        title="Drag a box around the part of the sheet to count: what is outside is not counted"
-        onClick={onDraw}
-      >
-        {area ? 'Change area' : 'Area'}
-      </Button>
-      {area && <Button onClick={() => onPropose({ area: null })}>Clear area</Button>}
+      <PageSection title="Counted area" meta={area ? 'Part of the sheet' : 'Whole sheet'} defaultOpen={drawing}>
+        <p className="muted">
+          {area
+            ? 'Only the box is counted: what is outside it is set aside on every run.'
+            : 'The whole sheet is counted. Drag a box around the part to count and the rest is set aside.'}
+        </p>
+        <div className="button-row button-row--tight">
+          <Button aria-pressed={drawing} title="Drag a box around the part of the sheet to count: what is outside is not counted" onClick={onDraw}>
+            {area ? 'Change area' : 'Area'}
+          </Button>
+          {area && <Button onClick={() => onPropose({ area: null })}>Clear area</Button>}
+        </div>
+      </PageSection>
       <ConfirmDialog
         open={proposed !== null && discardWarning === null}
         title={proposed?.area ? 'Count only inside this area?' : 'Count the whole sheet again?'}

@@ -27,57 +27,70 @@ async function openProject() {
   mockDrawings.sheetRead(3, { kind: 'detail', number: 'AZP3', title: 'DETAILS' })
   for (const page of mockDrawings.sets[0]!.pages) await call(`/drawing-pages/${page.id}/run-plan/`)
   renderApp(`/projects/${project.id}`)
-  return screen.findByRole('list', { name: 'Pages of GA.pdf' })
+  return screen.findByRole('list', { name: 'Pages' })
 }
 
 const card = (n: number) => screen.getByRole('listitem', { name: `Page ${n}` })
+const sheets = () => screen.getByRole('group', { name: 'Sheets' })
 
 describe('Sheet names and kinds', () => {
-  it('names each card by its sheet and says what kind of sheet it is', async () => {
+  it('shows each card’s sheet number and name', async () => {
     await openProject()
-    expect(await within(card(1)).findByText('S302 · THIRD FLOOR FRAMING PLAN')).toBeInTheDocument()
-    expect(within(card(1)).getByText('Plan')).toBeInTheDocument()
+    expect(await within(card(1)).findByText('S302')).toBeInTheDocument()
+    expect(within(card(1)).getByText('THIRD FLOOR FRAMING PLAN')).toBeInTheDocument()
     // A "number" printed on every sheet of a file (a job code) is not the sheet's number.
+    expect(within(card(2)).getByText('Page 2')).toBeInTheDocument()
     expect(within(card(2)).getByText('ROOF FRAMING PLAN')).toBeInTheDocument()
-    expect(within(card(3)).getByText('Detail')).toBeInTheDocument()
+    expect(within(card(3)).getByText('DETAILS')).toBeInTheDocument()
   })
 
-  it('shows only plans, or only another kind of sheet', async () => {
+  it('splits the pages by kind of sheet: tabs above the grid with their counts', async () => {
     await openProject()
-    await within(card(1)).findByText('S302 · THIRD FLOOR FRAMING PLAN')
-    await userEvent.click(screen.getByRole('button', { name: 'Plans (2)' }))
+    await within(card(1)).findByText('S302')
+    await userEvent.click(within(sheets()).getByRole('button', { name: 'Plans 2' }))
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Page 3' })).not.toBeInTheDocument())
     expect(card(1)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Details (1)' }))
+    await userEvent.click(within(sheets()).getByRole('button', { name: 'Details 1' }))
     await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Page 1' })).not.toBeInTheDocument())
-    await userEvent.click(screen.getByRole('button', { name: 'All (3)' }))
+    await userEvent.click(within(sheets()).getByRole('button', { name: 'All 3' }))
     expect(await screen.findByRole('listitem', { name: 'Page 1' })).toBeInTheDocument()
+  })
+
+  it('keeps the tab in the address, so coming back from a page opens the same tab', async () => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:3'], 'GA.pdf'))
+    mockDrawings.sheetRead(3, { kind: 'detail', number: 'D1', title: 'DETAILS' })
+    for (const page of mockDrawings.sets[0]!.pages) await call(`/drawing-pages/${page.id}/run-plan/`)
+    renderApp(`/projects/${project.id}?tab=detail`)
+    await screen.findByRole('listitem', { name: 'Page 3' })
+    expect(screen.queryByRole('listitem', { name: 'Page 1' })).not.toBeInTheDocument()
+    expect(within(sheets()).getByRole('button', { name: 'Details 1' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('moves a page to another tab, keeps the tab open and puts it back as read', async () => {
     await openProject()
     await within(card(3)).findByText('DETAILS')
-    await userEvent.click(within(card(3)).getByRole('button', { name: 'Move page 3 to another tab' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select Page 3 of GA.pdf' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move the 1 selected pages to another tab' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Plans' }))
-    expect(await within(card(3)).findByText('(moved)')).toBeInTheDocument()
-    expect(within(card(3)).getByText('Plan')).toBeInTheDocument()
+    expect(await screen.findByText('1 page moved to Plans')).toBeInTheDocument()
     // Every page is a plan now: no tabs to choose from.
-    expect(screen.queryByRole('button', { name: 'Details (1)' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Sheets' })).not.toBeInTheDocument())
 
-    await userEvent.click(within(card(3)).getByRole('button', { name: 'Move page 3 to another tab' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'As read (Details)' }))
-    expect(await screen.findByRole('button', { name: 'Details (1)' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select Page 3 of GA.pdf' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move the 1 selected pages to another tab' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'As read' }))
+    expect(await within(sheets()).findByRole('button', { name: 'Details 1' })).toBeInTheDocument()
   })
 
-  it('lets a person correct a sheet name', async () => {
+  it('lets a person correct a sheet name on its card', async () => {
     await openProject()
-    await within(card(1)).findByText('S302 · THIRD FLOOR FRAMING PLAN')
-    await userEvent.click(within(card(1)).getByRole('button', { name: 'Rename sheet, page 1' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Sheet name' })
-    const input = within(dialog).getByLabelText('Sheet name')
+    await within(card(1)).findByText('S302')
+    await userEvent.click(within(card(1)).getByRole('button', { name: 'Rename Page 1' }))
+    const input = await within(card(1)).findByRole('textbox', { name: 'Sheet name, Page 1' })
     await userEvent.clear(input)
-    await userEvent.type(input, 'S-302 Level 3 framing')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-    expect(await within(card(1)).findByText('S-302 Level 3 framing')).toBeInTheDocument()
+    await userEvent.type(input, 'Level 3 framing{Enter}')
+    expect(await within(card(1)).findByText('Level 3 framing')).toBeInTheDocument()
   })
 })

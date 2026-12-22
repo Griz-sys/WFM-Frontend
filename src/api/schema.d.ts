@@ -630,6 +630,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drawing-pages/{id}/thickness/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description How thick each member of the page is drawn, read from the PDF (and kept per run): for the
+         *     thickness switch, where a click on a line picks every member drawn at that thickness.
+         */
+        get: operations["drawing_pages_thickness_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drawing-pages/{id}/thumbnail/": {
         parameters: {
             query?: never;
@@ -1024,6 +1044,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/abm/export/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Download ABM: the pages added to the ABM as it stands, as an Excel workbook. Not a draft
+         *     and not a version. Always the whole project.
+         */
+        get: operations["projects_abm_export_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/abm/marks/": {
         parameters: {
             query?: never;
@@ -1100,7 +1140,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Every processed page of the project into the ABM: all members, or beams or columns. */
+        /**
+         * @description Processed pages of the project into the ABM (the chosen ``pages``, or every one): all
+         *     members, or beams or columns.
+         */
         post: operations["projects_add_to_abm_create"];
         delete?: never;
         options?: never;
@@ -1407,6 +1450,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{id}/opened/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Note that the user opened the project (the projects home says who, and when). */
+        post: operations["projects_opened_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{id}/outputs/": {
         parameters: {
             query?: never;
@@ -1486,7 +1546,8 @@ export interface paths {
          */
         get: operations["projects_tekla_retrieve"];
         put?: never;
-        post?: never;
+        /** @description The same, for the chosen pages only (Push to Tekla from selected pages). */
+        post: operations["projects_tekla_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1712,7 +1773,7 @@ export interface paths {
         put?: never;
         /**
          * @description Run Plan on the pages a person ticked (pages not run yet; with ``run_again`` processed
-         *     ones too; pages people reviewed are skipped).
+         *     ones and pages in the ABM too; pages people reviewed are skipped unless ``discard_review``).
          */
         post: operations["projects_pages_run_plan_create"];
         delete?: never;
@@ -1772,6 +1833,23 @@ export interface paths {
         put?: never;
         /** @description Pin a project to an approved section data version; its members are re-matched. */
         post: operations["projects_section_dataset_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/counts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The number behind each filter pill, for the same search and status as the list. */
+        get: operations["projects_counts_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2145,6 +2223,7 @@ export interface components {
             readonly size: string;
             /** Format: decimal */
             readonly length_mm: string | null;
+            readonly rotation: components["schemas"]["RotationEnum"];
             readonly quantity: number;
             readonly studs: number | null;
             readonly studs_text: string;
@@ -2154,7 +2233,7 @@ export interface components {
             readonly camber_display: string;
             /** @description [left, bottom, right, top] in PDF points, unrotated page space */
             label_bbox: number[] | null;
-            /** @description Member centreline points in PDF points (empty if not determined) */
+            /** @description Member centreline points in PDF points (empty if not determined); a column is its one point */
             geometry: number[][];
             /** Format: double */
             readonly confidence: number;
@@ -2177,6 +2256,12 @@ export interface components {
             readonly section: components["schemas"]["MatchedSection"] | null;
             /** @description unit weight × length × quantity; null without a matched section and a length */
             readonly weight: components["schemas"]["Weight"] | null;
+            /** @description Each end's nearest vertical and horizontal grid and the distance from them; null when the page can't be placed (no scale, not a plan) or the member has no points */
+            readonly grid_refs: components["schemas"]["_GridRefs"] | null;
+            /** @description Nobody has decided on it and it has a gap a person should check */
+            readonly needs_look: boolean;
+            /** @description Why it needs a look, in plain language */
+            readonly look_reasons: components["schemas"]["LookReason"][];
             readonly page_number: number;
             readonly drawing_set: components["schemas"]["_DrawingSetRef"];
             /** @description detected (as extracted), corrected (changed by a person) or manual */
@@ -2209,10 +2294,12 @@ export interface components {
         AbmTotals: {
             units: components["schemas"]["_Units"];
             section_dataset: string | null;
-            /** @description Accepted entries with a matched section and a length: the total */
+            /** @description Entries with a matched section and a length that need no look: the total */
             reviewed: components["schemas"]["_Bucket"];
-            /** @description Weighed but not accepted yet: not final */
+            /** @description Weighed but needing a look: not final */
             incomplete: components["schemas"]["_IncompleteBucket"];
+            /** @description Every entry that needs a look, weighable or not */
+            needs_look: components["schemas"]["_Count"];
             /** @description No length, not in section data, or unsupported type */
             not_weighed: components["schemas"]["_NotWeighed"];
             /** @description Joists and joist girders: in the ABM, zero weight in the tonnage */
@@ -2223,9 +2310,11 @@ export interface components {
             connection_material: components["schemas"]["_ConnectionTotals"];
             /** @description The estimate plus connection material */
             estimate_with_connections: components["schemas"]["_Amounts"];
-            /** @description Every entry is reviewed and weighed */
+            /** @description No entry needs a look and every entry is weighed */
             complete: boolean;
             groups: components["schemas"]["_TotalsGroup"][];
+            /** @description Rows by section and type: the ABM page's table */
+            groups_by_type: components["schemas"]["_TypeGroup"][];
         };
         /**
          * @description * `user` - user
@@ -2259,10 +2348,24 @@ export interface components {
          * @enum {string}
          */
         AddConnectionMaterialScopeEnum: "entry" | "page" | "project";
+        /** @description Which members: beams (braces and joists with them), columns, or both (the default). */
+        AddToAbmRequest: {
+            /**
+             * @default [
+             *       "beams",
+             *       "columns"
+             *     ]
+             */
+            kinds: components["schemas"]["KindsEnum"][];
+            /** @description Only these pages; omitted: every processed page of the project */
+            pages?: string[];
+        };
         AddedToAbm: {
             added: number;
-            /** @description Pages in another engineer's batch */
+            /** @description Pages in another engineer's batch, or being run again */
             skipped: number;
+            /** @description Of the pages chosen, those not added and why (empty when none were chosen) */
+            not_added: components["schemas"]["_NotAdded"][];
         };
         ApplyProposalsRequest: {
             pages: string[];
@@ -2280,6 +2383,8 @@ export interface components {
             updated: number;
             /** @description On reviewed pages: they update once added */
             locked: number;
+            /** @description On pages being run again: left as they are, apply again when the run is done */
+            running: number;
             /** @description Columns added in the model: no ABM entry */
             not_in_abm: number;
         };
@@ -2342,6 +2447,7 @@ export interface components {
             member_type?: string;
             /** @description Feet-inches (24'-3"), inches (291"), or mm (7391 mm) */
             length?: string | null;
+            rotation?: components["schemas"]["RotationEnum"] | components["schemas"]["BlankEnum"];
             quantity?: number;
             /** @description Shear studs: 44, or by segment 36, 4, 4, 40 */
             studs?: string;
@@ -2437,13 +2543,14 @@ export interface components {
         /**
          * @description * `no_section_data` - no_section_data
          *     * `test_section_data` - test_section_data
-         *     * `entries_awaiting_review` - entries_awaiting_review
+         *     * `entries_needs_look` - entries_needs_look
          *     * `entries_no_length` - entries_no_length
+         *     * `entries_columns_await_levels` - entries_columns_await_levels
          *     * `entries_not_in_section_data` - entries_not_in_section_data
          *     * `entries_unsupported` - entries_unsupported
          * @enum {string}
          */
-        CodeEnum: "no_section_data" | "test_section_data" | "entries_awaiting_review" | "entries_no_length" | "entries_not_in_section_data" | "entries_unsupported";
+        CodeEnum: "no_section_data" | "test_section_data" | "entries_needs_look" | "entries_no_length" | "entries_columns_await_levels" | "entries_not_in_section_data" | "entries_unsupported";
         ColumnBulkEditRequest: {
             items: components["schemas"]["_ColumnRefRequest"][];
             changes: components["schemas"]["ColumnChangesRequest"];
@@ -2829,6 +2936,28 @@ export interface components {
             readonly tekla_beams_pushed_at: string | null;
             /** Format: date-time */
             readonly tekla_columns_pushed_at: string | null;
+            /** @description A run is queued or running on it (a page in the ABM keeps its status then) */
+            readonly running: boolean;
+            /** Format: date-time */
+            readonly abm_added_at: string | null;
+            /** Format: date-time */
+            readonly members_changed_at: string | null;
+            /** Format: date-time */
+            readonly beams_changed_at: string | null;
+            /** Format: date-time */
+            readonly columns_changed_at: string | null;
+            /** @description In the ABM, and its members, grids or level changed after it was last added */
+            readonly abm_changed: boolean;
+            /** @description Beams were pushed to Tekla, and the page changed after */
+            readonly tekla_beams_changed: boolean;
+            /** @description Columns were pushed to Tekla, and the page changed after */
+            readonly tekla_columns_changed: boolean;
+            /** @description Current members that need a look (``members.flags``) */
+            readonly look_count: number;
+            /** @description Current members that are not columns (braces and joists with them) */
+            readonly beam_count: number;
+            /** @description Current column members */
+            readonly column_count: number;
         };
         /**
          * @description A page as a drawing set's page list gives it: its run without overlay data or summary
@@ -2875,6 +3004,28 @@ export interface components {
             readonly tekla_beams_pushed_at: string | null;
             /** Format: date-time */
             readonly tekla_columns_pushed_at: string | null;
+            /** @description A run is queued or running on it (a page in the ABM keeps its status then) */
+            readonly running: boolean;
+            /** Format: date-time */
+            readonly abm_added_at: string | null;
+            /** Format: date-time */
+            readonly members_changed_at: string | null;
+            /** Format: date-time */
+            readonly beams_changed_at: string | null;
+            /** Format: date-time */
+            readonly columns_changed_at: string | null;
+            /** @description In the ABM, and its members, grids or level changed after it was last added */
+            readonly abm_changed: boolean;
+            /** @description Beams were pushed to Tekla, and the page changed after */
+            readonly tekla_beams_changed: boolean;
+            /** @description Columns were pushed to Tekla, and the page changed after */
+            readonly tekla_columns_changed: boolean;
+            /** @description Current members that need a look (``members.flags``) */
+            readonly look_count: number;
+            /** @description Current members that are not columns (braces and joists with them) */
+            readonly beam_count: number;
+            /** @description Current column members */
+            readonly column_count: number;
         };
         DrawingSet: {
             /** Format: uuid */
@@ -2923,6 +3074,11 @@ export interface components {
              * @default false
              */
             confirm_duplicate: boolean;
+            /**
+             * @description Run Plan on every page as soon as the set is ready, as the uploader.
+             * @default false
+             */
+            run_when_ready: boolean;
         };
         ElementAddRequest: {
             element_type: components["schemas"]["WireframeElementTypeEnum"];
@@ -2957,6 +3113,7 @@ export interface components {
             readonly size: string;
             /** Format: decimal */
             readonly length_mm: string | null;
+            readonly rotation: components["schemas"]["RotationEnum"];
             readonly quantity: number;
             readonly studs: number | null;
             readonly studs_text: string;
@@ -2966,7 +3123,7 @@ export interface components {
             readonly camber_display: string;
             /** @description [left, bottom, right, top] in PDF points, unrotated page space */
             label_bbox: number[] | null;
-            /** @description Member centreline points in PDF points (empty if not determined) */
+            /** @description Member centreline points in PDF points (empty if not determined); a column is its one point */
             geometry: number[][];
             /** Format: double */
             readonly confidence: number;
@@ -2989,6 +3146,12 @@ export interface components {
             readonly section: components["schemas"]["MatchedSection"] | null;
             /** @description unit weight × length × quantity; null without a matched section and a length */
             readonly weight: components["schemas"]["Weight"] | null;
+            /** @description Each end's nearest vertical and horizontal grid and the distance from them; null when the page can't be placed (no scale, not a plan) or the member has no points */
+            readonly grid_refs: components["schemas"]["_GridRefs"] | null;
+            /** @description Nobody has decided on it and it has a gap a person should check */
+            readonly needs_look: boolean;
+            /** @description Why it needs a look, in plain language */
+            readonly look_reasons: components["schemas"]["LookReason"][];
         };
         ExtractionIssue: {
             /** Format: uuid */
@@ -3261,6 +3424,16 @@ export interface components {
             y: number;
         };
         /**
+         * @description A point named by grid lines: ``grid_x`` a vertical line, ``grid_y`` a horizontal one, and
+         *     the signed distance from each (feet-inches, inches or mm).
+         */
+        GridPointRequest: {
+            grid_x: string;
+            offset_x: string;
+            grid_y: string;
+            offset_y: string;
+        };
+        /**
          * @description * `+` - Right / above
          *     * `-` - Left / below
          * @enum {string}
@@ -3453,6 +3626,10 @@ export interface components {
             login: string;
             password: string;
         };
+        LookReason: {
+            code: string;
+            message: string;
+        };
         ManualMemberRequest: {
             designation: string;
             /** @default  */
@@ -3465,10 +3642,12 @@ export interface components {
             quantity: number;
             /** @description [x, y] in PDF points (unrotated page space) where the member is */
             location?: number[] | null;
-            /** @description The member's line on the drawing: [[x, y], [x, y]] in PDF points. Its length follows at the page's scale unless a length is given. A column takes a location instead. */
+            /** @description Its points on the drawing, in PDF points: a beam's start and end, a column's one point. Its length follows the page's scale unless one is given. */
             geometry?: number[][];
-            /** @description The box round the member's printed label, [left, bottom, right, top] in PDF points. Without one, a small box is put at the location. Not for a column. */
-            label_bbox?: number[] | null;
+            /** @description Instead of geometry: the start (a column's point) by grid */
+            start?: components["schemas"]["GridPointRequest"];
+            /** @description Instead of geometry: the end by grid */
+            end?: components["schemas"]["GridPointRequest"];
             /** @default  */
             reason: string;
         };
@@ -3835,6 +4014,8 @@ export interface components {
         PageTekla: {
             /** @description The pages whose members are sent */
             pages: string[];
+            /** @description Of the pages chosen (POST), those not run, so nothing of theirs could be sent */
+            not_sent: components["schemas"]["TeklaNotSent"][];
             /** @description For the file names: <set>_p<page> */
             file_stem: string;
             /** @description The old Wireframer's beams CSV (mm) */
@@ -3857,6 +4038,14 @@ export interface components {
             reference_assumed: boolean;
             /** @description What the project grid table's spacing placed on this export */
             grid_spacing: components["schemas"]["TeklaGridSpacing"];
+        };
+        PageThickness: {
+            /** @description Member id → the width (PDF points) of the line it is drawn on; a member with no line under it has none */
+            members: {
+                [key: string]: number;
+            };
+            /** @description The distinct widths, thin to thick */
+            widths: number[];
         };
         /**
          * @description * `plan` - plan
@@ -3889,10 +4078,15 @@ export interface components {
         PagesRunRequestRequest: {
             pages: string[];
             /**
-             * @description Also run processed pages again. Pages people reviewed are skipped.
+             * @description Also run processed pages again, and pages in the ABM (they stay in it). Pages people reviewed or corrected are skipped (reason review_in_progress) unless discard_review.
              * @default false
              */
             run_again: boolean;
+            /**
+             * @description Run pages people reviewed or corrected too: their fixes are carried over to the same members of the new run.
+             * @default false
+             */
+            discard_review: boolean;
         };
         PaginatedAbmEntryList: {
             /** @example 123 */
@@ -4010,15 +4204,26 @@ export interface components {
             member_type?: string;
             /** @description Feet-inches (24'-3"), inches (291"), or mm (7391 mm) */
             length?: string | null;
+            /**
+             * @description A column's rotation: F front, T top, B back, BL below; empty: the default
+             *
+             *     * `F` - Front
+             *     * `T` - Top
+             *     * `B` - Back
+             *     * `BL` - Below
+             */
+            rotation?: components["schemas"]["RotationEnum"] | components["schemas"]["BlankEnum"];
             quantity?: number;
             /** @description Shear studs: 44, or by segment 36, 4, 4, 40 */
             studs?: string;
             /** @description Camber in inches: 3/4", 1 1/2", 0.75 */
             camber?: string | null;
-            /** @description The member's line moved on the drawing: [[x, y], [x, y]] in PDF points. Its length follows at the page's scale unless a length is given too. */
+            /** @description The member's points moved on the drawing, in PDF points: a beam's [[x, y], [x, y]], a column's [[x, y]]. A beam's length follows at the page's scale unless a length is given too. */
             geometry?: number[][];
-            /** @description A manual member only: the box round its printed label, [left, bottom, right, top] in PDF points. Null takes the box away. */
-            label_bbox?: number[] | null;
+            /** @description Instead of geometry: the start (a column's point) by grid */
+            start?: components["schemas"]["GridPointRequest"];
+            /** @description Instead of geometry: the end by grid */
+            end?: components["schemas"]["GridPointRequest"];
             /** @default  */
             reason: string;
         };
@@ -4156,6 +4361,15 @@ export interface components {
         ProjectActionRequest: {
             version?: number;
         };
+        ProjectCounts: {
+            all: number;
+            /** @description With members to look at */
+            look: number;
+            /** @description With pages extracting */
+            running: number;
+            /** @description Every page run, nothing to look at */
+            clear: number;
+        };
         ProjectCreateRequest: {
             client_name?: string;
             team_name?: string;
@@ -4215,7 +4429,10 @@ export interface components {
             /** Format: date-time */
             next_before: string | null;
         };
-        /** @description A project as the projects list shows it: its cover page and reviewed tonnage too. */
+        /**
+         * @description A project as the projects list shows it: its cover page, reviewed tonnage and what its
+         *     card shows (page states, what to look at, ABM and Tekla pages, who opened it last).
+         */
         ProjectListItem: {
             /** Format: uuid */
             readonly id: string;
@@ -4255,6 +4472,16 @@ export interface components {
             readonly cover_page: string | null;
             /** @description Reviewed ABM weight */
             readonly tonnage: components["schemas"]["_Amounts"];
+            /** @description Its pages by state; they add up to total */
+            readonly pages: components["schemas"]["_PageStates"];
+            /** @description Members to look at, on pages that are not running */
+            readonly look_count: number;
+            /** @description Pages in the ABM */
+            readonly abm_pages: number;
+            /** @description Pages with beams or columns pushed */
+            readonly tekla_pages: number;
+            /** @description Null until someone opens it */
+            readonly last_opened: components["schemas"]["_LastOpened"] | null;
         };
         ProjectPensRequest: {
             member?: components["schemas"]["PenRequest"][];
@@ -4324,14 +4551,6 @@ export interface components {
          * @enum {string}
          */
         ProvenanceEnum: "generated" | "edited" | "added";
-        /**
-         * @description * `failed` - failed
-         *     * `needs_review` - needs_review
-         *     * `not_reviewed` - not_reviewed
-         *     * `not_added` - not_added
-         * @enum {string}
-         */
-        ReasonEnum: "failed" | "needs_review" | "not_reviewed" | "not_added";
         RemoveColumnRequest: {
             /**
              * Format: double
@@ -4825,6 +5044,23 @@ export interface components {
             /** @description Grids the table orders otherwise than the sheet draws them: the page keeps its own spacing */
             order_differs: string[];
         };
+        TeklaNotSent: {
+            /** Format: uuid */
+            id: string;
+            reason: components["schemas"]["TeklaNotSentReasonEnum"];
+        };
+        /**
+         * @description * `hidden` - hidden
+         *     * `not_run` - not_run
+         *     * `failed` - failed
+         *     * `running` - running
+         * @enum {string}
+         */
+        TeklaNotSentReasonEnum: "hidden" | "not_run" | "failed" | "running";
+        TeklaPagesRequest: {
+            /** @description The pages whose members are sent; the others only give their levels */
+            pages: string[];
+        };
         /** @description Which members: beams (braces and joists with them), columns, or both (the default). */
         TeklaPushedRequest: {
             /**
@@ -4851,6 +5087,14 @@ export interface components {
          * @enum {string}
          */
         ThumbnailStatusEnum: "pending" | "ready" | "failed";
+        /**
+         * @description * `beam` - beam
+         *     * `column` - column
+         *     * `brace` - brace
+         *     * `joist` - joist
+         * @enum {string}
+         */
+        TypeEnum: "beam" | "column" | "brace" | "joist";
         UploadLimits: {
             allowed_extensions: string[];
             max_upload_mb: number;
@@ -5112,9 +5356,16 @@ export interface components {
             page_number: number;
             drawing_set: components["schemas"]["_DrawingSetRef"];
             status: string;
-            reason: components["schemas"]["ReasonEnum"];
+            reason: components["schemas"]["_AttentionPageReasonEnum"];
             message: string;
         };
+        /**
+         * @description * `failed` - failed
+         *     * `needs_review` - needs_review
+         *     * `not_added` - not_added
+         * @enum {string}
+         */
+        _AttentionPageReasonEnum: "failed" | "needs_review" | "not_added";
         _Blocking: {
             code: string;
             message: string;
@@ -5127,7 +5378,6 @@ export interface components {
         _ByReason: {
             failed: number;
             needs_review: number;
-            not_reviewed: number;
             not_added: number;
         };
         _Change: {
@@ -5196,6 +5446,21 @@ export interface components {
             count: number;
             message: string;
         };
+        _GridRef: {
+            /** @description Nearest vertical grid line */
+            grid_x: string | null;
+            /** @description Signed feet-inches from it, plus to the right as shown */
+            offset_x: string | null;
+            /** @description Nearest horizontal grid line */
+            grid_y: string | null;
+            /** @description Signed feet-inches from it, plus upwards as shown */
+            offset_y: string | null;
+        };
+        _GridRefs: {
+            start: components["schemas"]["_GridRef"];
+            /** @description Null for a column: it is one point */
+            end: components["schemas"]["_GridRef"] | null;
+        };
         _Group: {
             profile: string;
             entries: number;
@@ -5238,13 +5503,19 @@ export interface components {
             reasons: components["schemas"]["_IncompleteReasons"];
         };
         _IncompleteReasons: {
-            awaiting_review: number;
+            /** @description Weighable entries that need a look */
+            needs_look: number;
         };
         _LastActivity: {
             /** Format: date-time */
             occurred_at: string;
             actor: string | null;
             action: string;
+        };
+        _LastOpened: {
+            /** Format: date-time */
+            at: string;
+            by: components["schemas"]["UserSummary"] | null;
         };
         _Member: {
             /** Format: uuid */
@@ -5261,6 +5532,20 @@ export interface components {
             camber_display: string;
             label_bbox: number[] | null;
         };
+        _NotAdded: {
+            /** Format: uuid */
+            id: string;
+            reason: components["schemas"]["_NotAddedReasonEnum"];
+        };
+        /**
+         * @description * `hidden` - hidden
+         *     * `not_run` - not_run
+         *     * `failed` - failed
+         *     * `running` - running
+         *     * `batch_assigned` - batch_assigned
+         * @enum {string}
+         */
+        _NotAddedReasonEnum: "hidden" | "not_run" | "failed" | "running" | "batch_assigned";
         _NotInTonnage: {
             entries: number;
             quantity: number;
@@ -5278,6 +5563,8 @@ export interface components {
         };
         _NotWeighedReasons: {
             no_length: components["schemas"]["_Count"];
+            /** @description Columns with a section whose height comes from the levels, not set yet */
+            columns_await_levels: components["schemas"]["_Count"];
             not_in_section_data: components["schemas"]["_Count"];
             unsupported: components["schemas"]["_Count"];
         };
@@ -5313,6 +5600,18 @@ export interface components {
             id: string;
             page_number: number;
             drawing_set: components["schemas"]["_DrawingSetRef"];
+        };
+        _PageStates: {
+            /** @description Pages shown: not hidden, not removed */
+            total: number;
+            /** @description Run, nothing to look at */
+            clear: number;
+            /** @description Run, with members to look at */
+            look: number;
+            /** @description Extracting now (also pages in the ABM) */
+            running: number;
+            failed: number;
+            not_run: number;
         };
         _ProposalSource: {
             /** Format: uuid */
@@ -5454,6 +5753,25 @@ export interface components {
             not_weighed: number;
             /** @description False for joists: counted and measured, zero weight in the tonnage */
             counted_in_tonnage: boolean;
+        };
+        _TypeGroup: {
+            profile: string;
+            /** @description Section */
+            designation: string;
+            type: components["schemas"]["TypeEnum"];
+            entries: number;
+            quantity: number;
+            /**
+             * Format: decimal
+             * @description Σ length × quantity
+             */
+            total_length_mm: string | null;
+            /** Format: decimal */
+            unit_weight_lb_per_ft: string | null;
+            /** Format: decimal */
+            unit_weight_kg_per_m: string | null;
+            /** @description Every weighable entry of the row */
+            weight: components["schemas"]["_Amounts"] | null;
         };
         _Units: {
             length: string;
@@ -6491,6 +6809,27 @@ export interface operations {
             };
         };
     };
+    drawing_pages_thickness_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageThickness"];
+                };
+            };
+        };
+    };
     drawing_pages_thumbnail_retrieve: {
         parameters: {
             query?: never;
@@ -6993,10 +7332,26 @@ export interface operations {
                 limit?: number;
                 /** @description The initial index from which to return the results. */
                 offset?: number;
+                /**
+                 * @description opened: last opened first; name; look: most to look at first. Default: last changed
+                 *
+                 *     * `opened` - opened
+                 *     * `name` - name
+                 *     * `look` - look
+                 */
+                ordering?: "opened" | "name" | "look";
+                /**
+                 * @description look: members to look at; running: pages extracting; clear: all clear
+                 *
+                 *     * `look` - look
+                 *     * `running` - running
+                 *     * `clear` - clear
+                 */
+                progress?: "look" | "running" | "clear";
                 /** @description Name contains */
                 search?: string;
-                /** @description Default: current (active and finalised) */
-                status?: "active" | "all" | "archived" | "current" | "finalized";
+                /** @description current (default: active and finalised), active, finalized, archived or all */
+                status?: string;
             };
             header?: never;
             path?: never;
@@ -7172,6 +7527,27 @@ export interface operations {
             };
         };
     };
+    projects_abm_export_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+        };
+    };
     projects_abm_marks_list: {
         parameters: {
             query?: never;
@@ -7277,7 +7653,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["KindsRequest"];
+                "application/json": components["schemas"]["AddToAbmRequest"];
             };
         };
         responses: {
@@ -7832,6 +8208,26 @@ export interface operations {
             };
         };
     };
+    projects_opened_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     projects_outputs_list: {
         parameters: {
             query?: never;
@@ -7933,6 +8329,31 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageTekla"];
+                };
+            };
+        };
+    };
+    projects_tekla_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeklaPagesRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -8437,6 +8858,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+        };
+    };
+    projects_counts_retrieve: {
+        parameters: {
+            query?: {
+                /**
+                 * @description opened: last opened first; name; look: most to look at first. Default: last changed
+                 *
+                 *     * `opened` - opened
+                 *     * `name` - name
+                 *     * `look` - look
+                 */
+                ordering?: "opened" | "name" | "look";
+                /**
+                 * @description look: members to look at; running: pages extracting; clear: all clear
+                 *
+                 *     * `look` - look
+                 *     * `running` - running
+                 *     * `clear` - clear
+                 */
+                progress?: "look" | "running" | "clear";
+                /** @description Name contains */
+                search?: string;
+                /** @description current (default: active and finalised), active, finalized, archived or all */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectCounts"];
                 };
             };
         };

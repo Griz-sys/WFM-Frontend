@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+
+import type { ExtractedMember } from '../../api/types'
+import { columnSymbolPoint, isDeletedByPerson, memberShown, type MemberFilter } from './memberList'
+
+const member = (over: Partial<ExtractedMember> = {}) =>
+  ({
+    id: 'a',
+    designation: 'W12X26',
+    mark: '',
+    member_type: 'beam',
+    geometry: [[100, 100], [300, 100]],
+    review_status: 'unreviewed',
+    needs_look: false,
+    warnings: [],
+    original: {},
+    ...over,
+  }) as unknown as ExtractedMember
+
+const FILTERS: MemberFilter[] = ['all', 'beam', 'column', 'look']
+
+describe('memberShown', () => {
+  it('shows only the members people deleted under Rejected', () => {
+    expect(memberShown(member({ review_status: 'rejected' }), 'rejected', '')).toBe(true)
+    expect(memberShown(member(), 'rejected', '')).toBe(false)
+    expect(memberShown(member({ review_status: 'accepted' }), 'rejected', '')).toBe(false)
+  })
+
+  it('leaves out what the engine rejected itself', () => {
+    for (const warning of ['reference_view', 'outside_area']) {
+      expect(memberShown(member({ review_status: 'rejected', warnings: [warning] }), 'rejected', '')).toBe(false)
+    }
+    expect(memberShown(member({ review_status: 'rejected', warnings: ['low_confidence'] }), 'rejected', '')).toBe(true)
+  })
+
+  it('keeps deleted members out of every other filter', () => {
+    const deleted = member({ review_status: 'rejected', needs_look: true })
+    for (const filter of FILTERS) expect(memberShown(deleted, filter, '')).toBe(false)
+    expect(memberShown(member({ needs_look: true }), 'look', '')).toBe(true)
+  })
+
+  it('searches within Rejected', () => {
+    const deleted = member({ review_status: 'rejected', designation: 'W10X12', mark: 'B7' })
+    expect(memberShown(deleted, 'rejected', 'b7')).toBe(true)
+    expect(memberShown(deleted, 'rejected', 'W12X26')).toBe(false)
+  })
+})
+
+describe('isDeletedByPerson', () => {
+  it('is a rejected member without an engine warning', () => {
+    expect(isDeletedByPerson(member({ review_status: 'rejected' }))).toBe(true)
+    expect(isDeletedByPerson(member({ review_status: 'rejected', warnings: ['outside_area'] }))).toBe(false)
+    expect(isDeletedByPerson(member())).toBe(false)
+  })
+})
+
+describe('columnSymbolPoint', () => {
+  it('is where the column symbol was read', () => {
+    expect(columnSymbolPoint(member({ original: { source: 'column_symbol', symbol: { x: 512.5, y: 340 } } }))).toEqual([512.5, 340])
+  })
+
+  it('is null for any other member, or a symbol without a position', () => {
+    expect(columnSymbolPoint(member())).toBeNull()
+    expect(columnSymbolPoint(member({ original: { source: 'label', symbol: { x: 1, y: 2 } } }))).toBeNull()
+    expect(columnSymbolPoint(member({ original: { source: 'column_symbol' } }))).toBeNull()
+    expect(columnSymbolPoint(member({ original: { source: 'column_symbol', symbol: { x: '1', y: 2 } } }))).toBeNull()
+    expect(columnSymbolPoint(member({ original: { source: 'column_symbol', symbol: null } }))).toBeNull()
+  })
+})

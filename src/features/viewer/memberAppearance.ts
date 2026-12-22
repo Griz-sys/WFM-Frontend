@@ -131,3 +131,12 @@ export function labelExtras(member: { studs_text?: string; camber_display?: stri
  *  Column Scheduler added for a symbol with no size beside it). */
 export const memberName = (m: { designation: string; member_type: string }) =>
   m.designation || `${m.member_type ? m.member_type[0]!.toUpperCase() + m.member_type.slice(1) : 'Member'} (no size)`
+
+/** What the drawing says of a member: it needs a look (orange, with a "!"), was added or edited by
+ *  hand (purple, dashed), or is as extracted (blue). Never colour alone: the list names each. */
+export type MemberState = 'look' | 'manual' | 'ok'
+
+export function memberState(member: { needs_look?: boolean; origin?: string; is_corrected?: boolean }): MemberState {
+  if (member.needs_look) return 'look'
+  return member.origin === 'manual' || member.is_corrected ? 'manual' : 'ok'
+}

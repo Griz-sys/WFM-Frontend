@@ -15,7 +15,7 @@ import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { projectCan } from '../projects/useProjectPermissions'
-import { PageCard } from './PageCard'
+import { PageCard, type PageActions } from './PageCard'
 import type { BatchPageItem } from './batchPages'
 import type { KindGroup } from './sheets'
 
@@ -199,6 +199,7 @@ export function BatchSection({
   canArrange,
   canAssign,
   kind,
+  actions,
   onDeleted,
 }: {
   projectId: string
@@ -207,6 +208,7 @@ export function BatchSection({
   canArrange: boolean
   canAssign: boolean
   kind: KindGroup
+  actions?: PageActions
   onDeleted?: () => void
 }) {
   const refresh = useRefresh(projectId)
@@ -266,7 +268,7 @@ export function BatchSection({
         <p className="muted">No pages yet. Select pages on the project page, then choose Add to batch.</p>
       ) : (
         <ol className="page-grid" aria-label={`Pages in ${batch.name}`}>
-          {pages.map(({ page, set, name }, index) => (
+          {pages.map(({ page, set, number, name }, index) => (
             <PageCard
               key={page.id}
               page={page}
@@ -274,7 +276,8 @@ export function BatchSection({
               setName={set.original_filename}
               canRun={batch.can_work}
               batchId={batch.id}
-              sheetName={name}
+              sheet={{ number, name }}
+              actions={batch.can_work ? actions : undefined}
               tab={kind}
               move={
                 canArrange

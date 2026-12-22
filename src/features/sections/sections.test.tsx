@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -36,25 +36,23 @@ async function processedPage() {
   await acceptUpload(project.id, new File(['%PDF-1.7 pages:1'], 'GA.pdf'))
   renderApp(`/projects/${project.id}/pages/${mockDrawings.sets[0]!.pages[0]!.id}`)
   await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
-  await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
-  await userEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Run Plan' }))
-  await within(screen.getByRole('tabpanel')).findByText('Completed')
-  await userEvent.click(screen.getByRole('tab', { name: /^Quantities/ }))
-  return screen.findByRole('table', { name: /Detected members/ })
+  await userEvent.click(screen.getByRole('button', { name: 'Run extraction' }))
+  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Members' })).getAllByRole('listitem')).toHaveLength(3))
+  return screen.getByRole('list', { name: 'Members' })
 }
 
 describe('Section weights in Quantities', () => {
   it('shows weight per foot for matched sections and flags the rest', async () => {
     const table = await processedPage()
-    const rows = within(table).getAllByRole('row').slice(1)
-    expect(within(rows[0]!).getByText('26')).toBeInTheDocument() // W12X26 = 26 lb/ft
+    const rows = within(table).getAllByRole('listitem')
+    expect(within(rows[0]!).getByText(/26 lb\/ft/)).toBeInTheDocument() // W12X26 = 26 lb/ft
     expect(within(rows[2]!).getByText(/Unsupported type/)).toBeInTheDocument() // HSS
   })
 
   it('re-matches after a correction and explains a missing match', async () => {
     const table = await processedPage()
-    await userEvent.click(within(table).getByRole('button', { name: 'Edit W12X26, member 1' }))
-    const editor = screen.getByRole('region', { name: /member 1$/ })
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Edit W12X26/ })[0]!)
+    const editor = await screen.findByRole('region', { name: /W12X26/ })
     expect(within(editor).getByText(/26 lb\/ft \(38\.692 kg\/m\)/)).toBeInTheDocument()
 
     const section = within(editor).getByLabelText('Section')
@@ -62,7 +60,8 @@ describe('Section weights in Quantities', () => {
     await userEvent.type(section, 'W99X1')
     await userEvent.click(within(editor).getByRole('button', { name: 'Save changes' }))
     expect(await within(editor).findByText('Not in section data')).toBeInTheDocument()
-    const row = screen.getByRole('button', { name: 'W99X1, member 1. Show on drawing' }).closest('tr')!
+    await userEvent.click(within(editor).getByRole('button', { name: 'Close member details' }))
+    const row = screen.getByRole('button', { name: /^W99X1/ }).closest('li')!
     expect(within(row).getByText(/Not in section data/)).toBeInTheDocument()
   })
 })

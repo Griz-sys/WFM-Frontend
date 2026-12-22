@@ -226,6 +226,13 @@ export async function getProjectTekla(projectId: string): Promise<PageTekla> {
   return data
 }
 
+/** The chosen pages' members for Tekla, as the project's GET gives them. ``not_sent`` names the
+ *  chosen pages left out and why (not run, failed, running). */
+export async function getPagesTekla(projectId: string, pages: string[]): Promise<PageTekla> {
+  const { data } = await apiClient.post<PageTekla>(`/api/v1/projects/${projectId}/tekla/`, { pages })
+  return data
+}
+
 /** The project's column meta-groups: named groups of columns (by their members). */
 export async function listColumnMetaGroups(projectId: string): Promise<ColumnMetaGroup[]> {
   const { data } = await apiClient.get<ColumnMetaGroup[]>(`/api/v1/projects/${projectId}/column-groups/`)

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -29,11 +29,9 @@ async function openProject(role: 'owner' | 'viewer' = 'owner', status: 'active' 
   return { project, ...view }
 }
 
-async function chooseFile(container: HTMLElement, file: File) {
-  await screen.findByRole('button', { name: 'Choose PDF…' })
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Choose PDF…' })).toBeEnabled())
-  const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
-  await userEvent.upload(input, file, { applyAccept: false })
+async function chooseFiles(files: File | File[]) {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add drawings' })).toBeEnabled())
+  await userEvent.upload(screen.getByLabelText('Choose PDF drawings to add'), files, { applyAccept: false })
 }
 
 beforeEach(() => {
@@ -42,45 +40,54 @@ beforeEach(() => {
 })
 
 describe('Drawing upload', () => {
-  it('explains supported files and limits before upload', async () => {
+  it('explains supported files and limits before the first upload', async () => {
     await openProject()
-    expect(await screen.findByText(/up to 250 MB · up to 500 pages per set/)).toBeInTheDocument()
-    expect(screen.getByText('Password-protected PDFs cannot be processed.')).toBeInTheDocument()
-    expect(screen.getByText('No drawings yet')).toBeInTheDocument()
+    expect(await screen.findByText(/PDF, up to 250 MB and 500 pages a set/)).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem', { name: /^Page \d/ })).toHaveLength(0)
   })
 
   it('uploads a set and shows every page with its status', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('GA Plans.pdf', 3))
+    await openProject()
+    await chooseFiles(pdfFile('GA Plans.pdf', 3))
 
     expect(await screen.findByText('Drawing set uploaded')).toBeInTheDocument()
     const set = await screen.findByRole('article', { name: 'GA Plans.pdf' })
     expect(await within(set).findByText('Ready')).toBeInTheDocument()
-    const pages = await screen.findByRole('list', { name: 'Pages of GA Plans.pdf' })
-    expect(within(pages).getAllByRole('listitem')).toHaveLength(3)
-    expect(within(pages).getAllByText('Pending')).toHaveLength(3)
-    expect(within(pages).getByText('Page 3')).toBeInTheDocument()
+    const pages = await screen.findByRole('list', { name: 'Pages' })
+    await waitFor(() => expect(within(pages).getAllByRole('listitem', { name: /^Page \d/ })).toHaveLength(3))
+    expect(within(pages).getAllByText('Not run yet')).toHaveLength(3)
+    expect(within(pages).getAllByRole('button', { name: 'Run extraction' })).toHaveLength(3)
+    expect(within(pages).getByRole('listitem', { name: 'Page 3' })).toBeInTheDocument()
   })
 
   it('rejects unsupported files before uploading', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, new File(['x'], 'model.dwg'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('“model.dwg” is not a supported file. Supported: .pdf.')
+    await openProject()
+    await chooseFiles(new File(['x'], 'model.dwg'))
+    expect(await screen.findByText('“model.dwg” is not a supported file. Supported: .pdf.')).toBeInTheDocument()
     expect(mockDrawings.sets).toHaveLength(0)
   })
 
   it('shows the server’s reason when a file is not really a PDF', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, new File(['PK zip'], 'fake.pdf'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('This file is not a PDF')
+    await openProject()
+    await chooseFiles(new File(['PK zip'], 'fake.pdf'))
+    expect(await screen.findByText('Could not upload fake.pdf')).toBeInTheDocument()
+    expect(screen.getByText('This file is not a PDF, even though its name ends in .pdf.')).toBeInTheDocument()
+  })
+
+  it('uploads several PDFs one after another, each as its own set', async () => {
+    await openProject()
+    await chooseFiles([pdfFile('One.pdf', 1, 'a'), pdfFile('Two.pdf', 2, 'b')])
+    expect(await screen.findByRole('article', { name: 'One.pdf' })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Two.pdf' })).toBeInTheDocument()
+    expect(mockDrawings.sets.map((x) => x.set.original_filename)).toEqual(['One.pdf', 'Two.pdf'])
   })
 
   it('asks before uploading a duplicate and keeps both copies', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('GA.pdf', 2, 'same'))
+    await openProject()
+    await chooseFiles(pdfFile('GA.pdf', 2, 'same'))
     await screen.findByRole('article', { name: 'GA.pdf' })
 
-    await chooseFile(container, pdfFile('GA again.pdf', 2, 'same'))
+    await chooseFiles(pdfFile('GA again.pdf', 2, 'same'))
     const dialog = await screen.findByRole('dialog', { name: 'This file is already in the project' })
     expect(within(dialog).getByText(/already uploaded to this project as “GA.pdf”/)).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Upload anyway' }))
@@ -89,29 +96,29 @@ describe('Drawing upload', () => {
     expect(mockDrawings.sets).toHaveLength(2)
   })
 
-  it('flags a failed page, keeps the rest, and retries only what failed', async () => {
+  it('flags a failed page on its card, keeps the rest, and retries only what failed', async () => {
     mockDrawings.failPages('Mixed.pdf', [2])
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('Mixed.pdf', 3))
+    await openProject()
+    await chooseFiles(pdfFile('Mixed.pdf', 3))
 
     const set = await screen.findByRole('article', { name: 'Mixed.pdf' })
     expect(await within(set).findByText('Ready — 1 page failed')).toBeInTheDocument()
-    const pages = await screen.findByRole('list', { name: 'Pages of Mixed.pdf' })
-    const page2 = within(pages).getByText('Page 2').closest('li')!
-    expect(within(page2).getByText('Failed')).toBeInTheDocument()
+    const pages = await screen.findByRole('list', { name: 'Pages' })
+    const page2 = await within(pages).findByRole('listitem', { name: 'Page 2' })
+    expect(within(page2).getByText('Could not read this page')).toBeInTheDocument()
     expect(within(page2).getByText(/Page 2 could not be read/)).toBeInTheDocument()
-    expect(within(pages).getAllByText('Pending')).toHaveLength(2)
+    expect(within(pages).getAllByText('Not run yet')).toHaveLength(2)
 
     await userEvent.click(within(set).getByRole('button', { name: 'Retry failed pages' }))
     expect(await within(set).findByText('Ready')).toBeInTheDocument()
-    await waitFor(() => expect(within(set).queryByText('Failed')).not.toBeInTheDocument())
+    await waitFor(() => expect(within(pages).queryByText('Could not read this page')).not.toBeInTheDocument())
     expect(within(set).queryByRole('button', { name: 'Retry failed pages' })).not.toBeInTheDocument()
     expect(mockDrawings.sets[0]!.pages).toHaveLength(3) // no duplicate pages
   })
 
   it('says preparing the pages timed out and prepares the rest on Retry', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('Big.pdf', 3))
+    await openProject()
+    await chooseFiles(pdfFile('Big.pdf', 3))
     await screen.findByRole('article', { name: 'Big.pdf' })
     const stored = mockDrawings.sets[0]!
     Object.assign(stored.set, {
@@ -132,25 +139,22 @@ describe('Drawing upload', () => {
     expect(within(set).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
 
-  it('shows every page in one Pages block, with a compact strip of files', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('GA.pdf', 2))
-    expect(await screen.findByRole('heading', { level: 2, name: 'Pages (2)' })).toBeInTheDocument()
+  it('shows every page in one grid, with a compact list of files folded below', async () => {
+    await openProject()
+    await chooseFiles(pdfFile('GA.pdf', 2))
+    expect(await screen.findByRole('region', { name: 'Pages (2)' })).toBeInTheDocument()
     const file = await screen.findByRole('article', { name: 'GA.pdf' })
     expect(within(file).getByText('2 pages')).toBeInTheDocument()
     expect(within(file).queryByText(/uploaded by/)).not.toBeInTheDocument() // details live in the file menu
-    expect(await screen.findByRole('list', { name: 'Pages of GA.pdf' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Hide pages|Show pages/ })).not.toBeInTheDocument()
-
-    // The upload area is out of the way once there are drawings, one click away.
-    expect(screen.queryByRole('button', { name: 'Choose PDF…' })).toBeInTheDocument() // still open from this upload
-    await userEvent.click(screen.getByRole('button', { name: 'Upload PDF' }))
-    expect(screen.queryByRole('button', { name: 'Choose PDF…' })).not.toBeInTheDocument()
+    expect(file.closest('details')).not.toHaveAttribute('open') // folded away
+    expect(await screen.findByRole('list', { name: 'Pages' })).toBeInTheDocument()
+    // The way to add more is the card at the end of the grid.
+    expect(screen.getByText('or drop PDFs anywhere on this page')).toBeInTheDocument()
   })
 
   it('offers Download PDF from the file menu', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('GA.pdf', 1))
+    await openProject()
+    await chooseFiles(pdfFile('GA.pdf', 1))
     const file = await screen.findByRole('article', { name: 'GA.pdf' })
     await userEvent.click(within(file).getByRole('button', { name: 'Actions for GA.pdf' }))
     expect(await screen.findByRole('menuitem', { name: 'Download PDF' })).toBeInTheDocument()
@@ -158,10 +162,37 @@ describe('Drawing upload', () => {
   })
 })
 
+describe('Dropping PDFs on the project page', () => {
+  it('adds PDFs dropped anywhere on the page, and shows the drop target while they are held over it', async () => {
+    await openProject()
+    fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'] } })
+    expect(await screen.findByText('Drop PDFs to add them to this project')).toBeInTheDocument()
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: [pdfFile('GA.pdf', 2)] } })
+    expect(await screen.findByRole('article', { name: 'GA.pdf' })).toBeInTheDocument()
+    expect(screen.queryByText('Drop PDFs to add them to this project')).not.toBeInTheDocument()
+  })
+
+  it('ignores files that are not PDFs', async () => {
+    await openProject()
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'notes.txt', { type: 'text/plain' })] } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it('does nothing for a viewer, who cannot add drawings', async () => {
+    await openProject('viewer')
+    fireEvent.dragEnter(window, { dataTransfer: { types: ['Files'] } })
+    fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: [pdfFile('GA.pdf', 2)] } })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(screen.queryByText('Drop PDFs to add them to this project')).not.toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'GA.pdf' })).not.toBeInTheDocument()
+  })
+})
+
 describe('Removing a drawing set', () => {
   it('removes a set after confirmation', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('E101-RA.pdf', 1))
+    await openProject()
+    await chooseFiles(pdfFile('E101-RA.pdf', 1))
     const set = await screen.findByRole('article', { name: 'E101-RA.pdf' })
     await userEvent.click(within(set).getByRole('button', { name: 'Actions for E101-RA.pdf' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }))
@@ -171,12 +202,12 @@ describe('Removing a drawing set', () => {
 
     expect(await screen.findByText('Removed “E101-RA.pdf”')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('article', { name: 'E101-RA.pdf' })).not.toBeInTheDocument())
-    expect(screen.getByText('No drawings yet')).toBeInTheDocument()
+    expect(screen.queryAllByRole('listitem', { name: /^Page \d/ })).toHaveLength(0)
   })
 
   it('removes a processed set, warning when its pages are in the ABM', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('Used.pdf', 1))
+    await openProject()
+    await chooseFiles(pdfFile('Used.pdf', 1))
     const set = await screen.findByRole('article', { name: 'Used.pdf' })
     Object.assign(mockDrawings.sets[0]!.pages[0]!, { status: 'added' }) // its members are in the ABM
     await userEvent.click(within(set).getByRole('button', { name: 'Actions for Used.pdf' }))
@@ -188,8 +219,8 @@ describe('Removing a drawing set', () => {
   })
 
   it('explains when a set is still being processed', async () => {
-    const { container } = await openProject()
-    await chooseFile(container, pdfFile('Busy.pdf', 1))
+    await openProject()
+    await chooseFiles(pdfFile('Busy.pdf', 1))
     const set = await screen.findByRole('article', { name: 'Busy.pdf' })
     Object.assign(mockDrawings.sets[0]!.pages[0]!, { status: 'processing' })
     await userEvent.click(within(set).getByRole('button', { name: 'Actions for Busy.pdf' }))
@@ -210,12 +241,12 @@ describe('Drawing permissions', () => {
   it('viewers see drawings but cannot upload', async () => {
     await openProject('viewer')
     expect(await screen.findByText('Drawing sets uploaded to this project appear here.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Choose PDF…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add drawings' })).not.toBeInTheDocument()
   })
 
-  it('archived projects hide the upload panel', async () => {
+  it('archived projects offer no upload', async () => {
     await openProject('owner', 'archived')
     await screen.findByText(/archived and read-only/)
-    expect(screen.queryByRole('button', { name: 'Choose PDF…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add drawings' })).not.toBeInTheDocument()
   })
 })

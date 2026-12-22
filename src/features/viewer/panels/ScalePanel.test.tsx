@@ -1,8 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import type { ExtractionRun } from '../../../api/types'
+import type { DrawingPage, ExtractionRun, Project } from '../../../api/types'
 import { ScalePanel } from './ScalePanel'
 
 function run(
@@ -21,45 +22,43 @@ function run(
   } as unknown as ExtractionRun
 }
 
+/** Renders the panel as someone who may change the scale, and opens its dialog. */
+async function openDialog(value: ExtractionRun) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ScalePanel run={value} page={{ scale: '' } as DrawingPage} project={{ scale: '' } as Project} canEdit />
+    </QueryClientProvider>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Change the scale' }))
+}
+
 describe('Scale panel', () => {
-  it('shows a scale confirmed by the printed dimensions', () => {
+  it('shows the scale as one badge, saying how it was checked on hover', () => {
     render(<ScalePanel run={run({})} />)
-    expect(screen.getByText('Confirmed by dimensions')).toBeInTheDocument()
-    expect(screen.getByText('90 of 93 printed dimensions measure true at this scale.')).toBeInTheDocument()
+    expect(screen.getByText('Scale 1/8" = 1\'-0"')).toBeInTheDocument()
+    expect(screen.getByText('Confirmed by dimensions')).toHaveClass('visually-hidden')
+    expect(screen.getByTitle('90 of 93 printed dimensions measure true at this scale.')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('warns when the printed dimensions point to another scale', () => {
-    render(<ScalePanel run={run({ agree: 0, implied_ratio: 48, implied_text: '1/4" = 1\'-0"', verdict: 'disagrees' })} />)
-    expect(screen.getByText('Dimensions disagree')).toBeInTheDocument()
+  it('warns in the open when the printed dimensions point to another scale', async () => {
+    await openDialog(run({ agree: 0, implied_ratio: 48, implied_text: '1/4" = 1\'-0"', verdict: 'disagrees' }))
+    expect(screen.getByText('Dimensions disagree')).not.toHaveClass('visually-hidden')
     expect(screen.getByText(/as if the plan were drawn at 1\/4" = 1'-0"\. Lengths were measured at 1\/8" = 1'-0"/)).toBeInTheDocument()
   })
 
-  it('points to the Grids tab for the grid spacing instead of listing it', async () => {
-    const onShowGrids = vi.fn()
-    render(<ScalePanel run={run({}, { agrees: false, drawn_mm: 9144 })} onShowGrids={onShowGrids} />)
-    expect(screen.queryByRole('table', { name: 'Grid spacing, as printed' })).toBeNull()
-    expect(screen.queryByRole('row', { name: /3 – 4/ })).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Grids tab' }))
-    expect(onShowGrids).toHaveBeenCalledOnce()
-  })
-
-  it('has no pointer to the Grids tab when no spacing is printed', () => {
-    render(<ScalePanel run={run({})} onShowGrids={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'Grids tab' })).toBeNull()
-  })
-
-  it('says a sheet is marked not to scale instead of "not found"', () => {
+  it('says a sheet is marked not to scale instead of "not found"', async () => {
     const marked = { scale_text: '', review_reasons: [{ code: 'not_to_scale', message: '' }] } as Partial<ExtractionRun>
-    render(<ScalePanel run={run({ checked: 15, agree: 0, verdict: 'unknown' }, undefined, marked)} />)
-    expect(screen.getByText('Not to scale')).toBeInTheDocument()
+    await openDialog(run({ checked: 15, agree: 0, verdict: 'unknown' }, undefined, marked))
+    expect(screen.getByText('Scale Not to scale')).toBeInTheDocument()
     expect(screen.getByText('Marked on the drawing')).toBeInTheDocument()
     expect(screen.getByText(/marks this sheet or its views “not to scale”/)).toBeInTheDocument()
     expect(screen.queryByText(/measure true at this scale/)).toBeNull()
   })
 
-  it('does not talk about "this scale" when none was found', () => {
-    render(<ScalePanel run={run({ checked: 15, agree: 0, verdict: 'unknown' }, undefined, { scale_text: '' })} />)
-    expect(screen.getByText('Not found')).toBeInTheDocument()
+  it('does not talk about "this scale" when none was found', async () => {
+    await openDialog(run({ checked: 15, agree: 0, verdict: 'unknown' }, undefined, { scale_text: '' }))
+    expect(screen.getByText('Scale Not found')).toBeInTheDocument()
     expect(screen.getByText('No scale was found to check the 15 printed dimensions against.')).toBeInTheDocument()
   })
 

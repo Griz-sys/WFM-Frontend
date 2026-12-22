@@ -1,13 +1,12 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http } from 'msw'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { notify } from '../../components/feedback/toastStore'
 import { mockBackend } from '../../test/mockBackend'
 import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
 import { preloadRoutes, renderApp } from '../../test/renderApp'
-import { server } from '../../test/server'
 
 vi.mock('../viewer/pdf', () => ({ loadPdf: async () => ({ numPages: 2 }) }))
 vi.mock('../viewer/PdfPageCanvas', async () => {
@@ -21,7 +20,6 @@ vi.mock('../viewer/PdfPageCanvas', async () => {
           height: 1684 * zoom,
           convertToViewportRectangle: ([l, b, r, t]: number[]) => [l! * zoom, (1684 - b!) * zoom, r! * zoom, (1684 - t!) * zoom],
           convertToViewportPoint: (x: number, y: number) => [x * zoom, (1684 - y) * zoom],
-          convertToPdfPoint: (x: number, y: number) => [x / zoom, 1684 - y / zoom],
         })
       }, [zoom, onViewport])
       return <div role="img" aria-label={label} data-zoom={zoom} />
@@ -62,7 +60,7 @@ async function projectWithReviewedPage({ add = true } = {}) {
 
 const shapes = (container: HTMLElement) => [...container.querySelectorAll<SVGRectElement>('.member-overlay rect')]
 
-async function openAbm(path = '') {
+async function openAbm(path = '?view=entries') {
   const setup = await projectWithReviewedPage()
   const view = renderApp(`/projects/${setup.project.id}/abm${path}`)
   const table = await screen.findByRole('table', { name: /ABM/ })
@@ -70,19 +68,44 @@ async function openAbm(path = '') {
 }
 
 describe('ABM', () => {
-  it('shows the whole design as a draft, before any page is reviewed or added', async () => {
-    const project = mockProjects.create('Warehouse', OWNER)
-    mockBackend.startSession(OWNER)
-    await acceptUpload(project.id, new File(['%PDF-1.7 pages:2'], 'GA.pdf'))
-    await call('POST', `/drawing-pages/${mockDrawings.sets[0]!.pages[0]!.id}/run-plan/`) // run only
+  it('opens on the summary: a row per section and type, with a total row', async () => {
+    const { project } = await projectWithReviewedPage()
     renderApp(`/projects/${project.id}/abm`)
-    await userEvent.click(await screen.findByRole('checkbox', { name: /Show every processed page/ }))
-    const table = await screen.findByRole('table', { name: /ABM/ })
-    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3)
-    expect(screen.getByText(/Draft ABM: every page that has been run/)).toBeInTheDocument()
-    expect(screen.getByText('Draft tonnage')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Download draft (Excel)' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument() // only versions are final
+    const table = await screen.findByRole('table', { name: 'The ABM by section and type' })
+    const rows = within(table).getAllByRole('row')
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Section',
+      'Type',
+      'Quantity',
+      'Total length',
+      'Unit weight (lb/ft)',
+      'Weight (tons)',
+    ])
+    expect(within(table).getByRole('rowheader', { name: 'W12X26' }).closest('tr')).toHaveTextContent(/^W12X26Beam2/)
+    expect(rows[rows.length - 1]).toHaveTextContent(/^Total/)
+    expect(screen.getByText(/whole project · 1 of 2 pages added/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Show every processed page/ })).not.toBeInTheDocument()
+  })
+
+  it('searches the summary by section', async () => {
+    const { project } = await projectWithReviewedPage()
+    renderApp(`/projects/${project.id}/abm`)
+    const table = await screen.findByRole('table', { name: 'The ABM by section and type' })
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search section' }), 'nothing')
+    expect(within(table).getByText('No section matches.')).toBeInTheDocument()
+  })
+
+  it('downloads the ABM of the whole project, and says so when no page is added', async () => {
+    const error = vi.spyOn(notify, 'error')
+    const { project } = await projectWithReviewedPage({ add: false })
+    const url = vi.fn(() => 'blob:abm')
+    Object.assign(URL, { createObjectURL: url, revokeObjectURL: vi.fn() })
+    renderApp(`/projects/${project.id}/abm?view=entries`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Download ABM' }))
+    await waitFor(() => expect(error).toHaveBeenCalledWith('No page is in the ABM yet', 'Add pages to the ABM first.'))
+    await call('POST', `/drawing-pages/${mockDrawings.sets[0]!.pages[0]!.id}/add-to-project/`)
+    await userEvent.click(screen.getByRole('button', { name: 'Download ABM' }))
+    await waitFor(() => expect(url).toHaveBeenCalled())
   })
 
   it('is reached from the project page', async () => {
@@ -137,7 +160,7 @@ describe('ABM', () => {
     await userEvent.clear(quantity)
     await userEvent.type(quantity, '4')
     await userEvent.click(within(editor).getByRole('button', { name: 'Save changes' }))
-    expect(await within(editor).findByText('Changes saved')).toBeInTheDocument()
+    expect(await within(editor).findByText('Saved')).toBeInTheDocument()
 
     const summary = screen.getByLabelText('ABM summary')
     await waitFor(() => expect(within(summary).getByText('Quantity').nextSibling).toHaveTextContent('6'))
@@ -162,7 +185,7 @@ describe('ABM', () => {
     const batch = await call('POST', `/projects/${setup.project.id}/batches/`, { name: 'Roof' })
     await call('POST', `/projects/${setup.project.id}/batches/`, { name: 'Level 2' })
     await call('POST', `/projects/${setup.project.id}/batches/arrange/`, { batch: batch.id, pages: [setup.page.id] })
-    const { router } = renderApp(`/projects/${setup.project.id}/abm`)
+    const { router } = renderApp(`/projects/${setup.project.id}/abm?view=entries`)
     const table = await screen.findByRole('table', { name: /ABM/ })
     await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(4))
 
@@ -196,51 +219,9 @@ describe('ABM', () => {
     expect(within(manual.closest('tr')!).getByText('Manual')).toBeInTheDocument()
   })
 
-  /** Opens the ABM with "Add entry" pressed; ``sent`` collects what the drawing's picks send. */
-  async function addingEntry(method: 'post' | 'patch', path: string) {
-    const sent: Record<string, unknown>[] = []
-    server.use(
-      http[method](path, async ({ request }) => {
-        sent.push((await request.clone().json()) as Record<string, unknown>)
-      }),
-    )
-    const { table } = await openAbm()
-    await userEvent.click(screen.getByRole('button', { name: '+ Add entry' }))
-    return { sent, table }
-  }
-
-  const clickDrawing = async (clientX: number) =>
-    fireEvent.click(await screen.findByRole('img', { name: /Drawing/ }), { clientX, clientY: 20, altKey: true })
-
-  async function pickEnds() {
-    await userEvent.click(screen.getByRole('button', { name: 'Pick its ends on the drawing' }))
-    await clickDrawing(10)
-    await clickDrawing(40)
-  }
-
-  it('picks the two ends of a missed beam while adding it', async () => {
-    const { sent, table } = await addingEntry('post', '*/api/v1/drawing-pages/:id/members/')
-    await pickEnds()
-    await userEvent.type(screen.getByLabelText('Section'), 'W10X12')
-    await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
-    await within(table).findByRole('button', { name: /^W10X12, entry 4/ })
-    expect(sent[0]!.geometry).toHaveLength(2)
-  })
-
-  it('picks the two ends of a beam added without them', async () => {
-    const { sent } = await addingEntry('patch', '*/api/v1/members/:id/')
-    await userEvent.type(screen.getByLabelText('Section'), 'W10X15')
-    await userEvent.click(screen.getByRole('button', { name: 'Add member' }))
-    await screen.findByText(/No line on the drawing/)
-    await pickEnds()
-    await waitFor(() => expect(screen.queryByText(/No line on the drawing/)).not.toBeInTheDocument())
-    expect(sent[0]!.geometry).toHaveLength(2)
-    expect(sent[0]).not.toHaveProperty('length')
-  })
-
   it('explains how pages get into the ABM when there are none', async () => {
     const { project } = await projectWithReviewedPage({ add: false })
-    renderApp(`/projects/${project.id}/abm`)
+    renderApp(`/projects/${project.id}/abm?view=entries`)
     expect(await screen.findByRole('heading', { name: 'No pages in the ABM yet' })).toBeInTheDocument()
     expect(screen.getByText(/1 reviewed and 0 processed/)).toBeInTheDocument()
   })
@@ -248,7 +229,7 @@ describe('ABM', () => {
   it('viewers can look but not add entries', async () => {
     const { project } = await projectWithReviewedPage()
     mockBackend.startSession('viewer@steelo.test')
-    renderApp(`/projects/${project.id}/abm`)
+    renderApp(`/projects/${project.id}/abm?view=entries`)
     await screen.findByRole('table', { name: /ABM/ })
     expect(screen.queryByRole('button', { name: '+ Add entry' })).not.toBeInTheDocument()
   })
@@ -259,30 +240,35 @@ describe('Adding pages to the project', () => {
     const { project, page } = await projectWithReviewedPage({ add: false })
     renderApp(`/projects/${project.id}/pages/${page.id}`)
     await screen.findByRole('heading', { level: 1, name: /^Page 1/ })
-    expect(await screen.findByText(/Adding puts the 3 non-rejected members/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add to ABM' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'All' }))
-    expect(await screen.findByText('Page 1 added to the ABM')).toBeInTheDocument()
-    const link = await screen.findByRole('link', { name: 'Open ABM' })
-    expect(link).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to ABM' }))
+    const add = await screen.findByRole('dialog', { name: 'Add to ABM' })
+    expect(within(add).getByRole('radio', { name: /^This page/ })).toBeChecked()
+    await userEvent.click(within(add).getByRole('button', { name: 'Add to ABM' }))
+    expect(await screen.findByText('Added 1 page to the ABM')).toBeInTheDocument()
 
-    // Entries stay editable once the page is in the project (OD-31).
-    await userEvent.click(screen.getByRole('button', { name: 'Edit W12X26, member 1' }))
-    const editor = screen.getByRole('region', { name: /member 1$/ })
+    // Members stay editable once the page is in the ABM (OD-31), and link to their entry.
+    await userEvent.click((await screen.findAllByRole('button', { name: /^Edit W12X26/ }))[0]!)
+    const editor = await screen.findByRole('region', { name: /W12X26/ })
     expect(within(editor).getByLabelText('Quantity')).toBeEnabled()
     expect(screen.getByRole('link', { name: 'Show in ABM' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close member details' }))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Remove from project' }))
+    await userEvent.click(screen.getByRole('tab', { name: /^Page/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^ABM/ }))
+    expect(await screen.findByRole('link', { name: 'Open ABM' })).toHaveAttribute('href', `/projects/${project.id}/abm`)
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from the ABM' }))
     const dialog = await screen.findByRole('dialog', { name: 'Remove page 1 from the project?' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove from project' }))
-    expect(await screen.findByRole('button', { name: 'Add to ABM' })).toBeInTheDocument()
+    expect(await screen.findByText(/Not in the ABM yet/)).toBeInTheDocument()
   })
 
   it('opens the page workspace at a member linked from the ABM', async () => {
     const { project, page, members } = await projectWithReviewedPage()
     renderApp(`/projects/${project.id}/pages/${page.id}?member=${members[1].id}`)
-    const row = await screen.findByRole('button', { name: 'W12X26, member 2. Show on drawing' })
-    expect(row).toHaveAttribute('aria-pressed', 'true')
+    // opened for editing at the linked member, which is lit on the drawing
+    expect(await screen.findByRole('region', { name: /W12X26/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Close member details' }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^W12X26/ })[1]).toHaveAttribute('aria-pressed', 'true'))
   })
 })
 
@@ -311,7 +297,7 @@ describe('Tonnage', () => {
     expect(within(lines).getByText(/pcs × 1'-0"/)).toBeInTheDocument()
     expect(within(lines).getByText(/\d+(\.\d)? lb/)).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Totals by section' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tonnage' }))
     expect(await screen.findByText(/Connection material: 1 line/)).toHaveTextContent(/Estimate including it/)
   })
 
@@ -357,7 +343,7 @@ describe('Tonnage', () => {
   it('viewers see connection material but cannot add or remove it', async () => {
     const { project } = await projectWithReviewedPage()
     mockBackend.startSession('viewer@steelo.test')
-    renderApp(`/projects/${project.id}/abm`)
+    renderApp(`/projects/${project.id}/abm?view=entries`)
     const table = await screen.findByRole('table', { name: /ABM/ })
     await userEvent.click(within(table).getByRole('button', { name: /^W12X26, entry 1/ }))
     const panel = await screen.findByRole('region', { name: 'Connection material' })
@@ -374,7 +360,7 @@ describe('Tonnage', () => {
   it('splits totals into reviewed, not final and not weighed, with the reasons', async () => {
     const { table } = await openAbm()
     expect(within(table).getAllByRole('row')[2]).toHaveTextContent('867') // weight column (lb)
-    await userEvent.click(screen.getByRole('button', { name: 'Totals by section' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tonnage' }))
     const reviewed = await screen.findByRole('region', { name: 'Reviewed total' })
     expect(within(reviewed).getByText('0.43 US tons')).toBeInTheDocument()
     expect(within(reviewed).getByText(/0\.39 t · 867 lb · 393 kg/)).toBeInTheDocument()

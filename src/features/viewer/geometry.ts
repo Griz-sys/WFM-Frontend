@@ -1,4 +1,3 @@
-import { signedFeetInchesSixteenths } from '../abm/format'
 import type { PageViewport } from './pdf'
 
 const PAD = 3 // px around the label box so thin text is easy to hit
@@ -23,12 +22,4 @@ export function toViewportRect(viewport: PageViewport, bbox: number[]): Rect {
     width: Math.abs(x2! - x1!) + 2 * PAD,
     height: Math.abs(y2! - y1!) + 2 * PAD,
   }
-}
-
-/** The real length of a line drawn on the page (PDF points) at its scale (real ÷ drawing), in
- *  words; null on a page without a scale. */
-export function spanText(a: number[], b: number[], scaleRatio: number | null | undefined): string | null {
-  if (!scaleRatio) return null
-  const mm = (Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / 72) * scaleRatio * 25.4
-  return signedFeetInchesSixteenths(mm.toFixed(1))
 }

@@ -9,6 +9,7 @@ import { projectCan } from '../projects/useProjectPermissions'
 import { useBatchPages } from './batchPages'
 import { BatchSection } from './Batches'
 import { batchesQuery, drawingSetsQuery } from './queries'
+import { usePageActions } from './usePageActions'
 
 /** One batch on its own page: its pages, who works on them, and (for whoever may) its actions. */
 export function BatchPage() {
@@ -19,6 +20,8 @@ export function BatchPage() {
   const batches = useQuery(batchesQuery(projectId))
   const batch = batches.data?.find((b) => b.id === batchId)
   const pages = useBatchPages(sets.data ?? [], batch, false, 'all')
+  const labels = new Map(pages.map((p) => [p.page.id, p.number || `Page ${p.page.page_number}`]))
+  const { actions, dialogs } = usePageActions(projectId, (page) => labels.get(page.id) ?? `Page ${page.page_number}`, labels)
 
   const error = project.error ?? sets.error ?? batches.error
   if (error) {
@@ -70,9 +73,11 @@ export function BatchPage() {
           canArrange={canEdit && (isLead || !assigned)}
           canAssign={isLead}
           kind="all"
+          actions={canEdit ? actions : undefined}
           onDeleted={() => void navigate(`/projects/${projectId}`)}
         />
       </section>
+      {dialogs}
     </>
   )
 }

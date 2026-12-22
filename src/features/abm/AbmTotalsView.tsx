@@ -41,14 +41,14 @@ export function AbmTotalsView({ totals, onShow }: AbmTotalsViewProps) {
         </section>
 
         <section className="tonnage__card tonnage__card--incomplete" aria-labelledby="t-incomplete">
-          <h3 id="t-incomplete">Not final: awaiting review</h3>
+          <h3 id="t-incomplete">Not final: needs a look</h3>
           <p className="tonnage__value">{formatTons(incomplete.weight)}</p>
           <p>
             {formatTonnes(incomplete.weight)} · {formatLb(incomplete.weight)}
           </p>
           {incomplete.entries > 0 ? (
             <Button onClick={() => onShow({ status: 'open' })}>
-              Show {plural(incomplete.entries, 'entry', 'entries')} to review
+              Show {plural(incomplete.entries, 'entry', 'entries')} to look at
             </Button>
           ) : (
             <p className="muted">Nothing weighed is waiting for review.</p>
@@ -102,7 +102,7 @@ export function AbmTotalsView({ totals, onShow }: AbmTotalsViewProps) {
       <p className={totals.complete ? 'notice notice--success' : 'muted'} role="status">
         {totals.complete
           ? 'Every entry is reviewed and weighed: the reviewed total is complete.'
-          : `The reviewed total is not complete yet. Including entries awaiting review, the estimate is ${formatTons(totals.estimate_all_weighed)} (${formatTonnes(totals.estimate_all_weighed)}); entries that cannot be weighed are not included.`}
+          : `The reviewed total is not complete yet. Including entries that need a look, the estimate is ${formatTons(totals.estimate_all_weighed)} (${formatTonnes(totals.estimate_all_weighed)}); entries that cannot be weighed are not included.`}
       </p>
 
       {totals.connection_material.lines > 0 && (

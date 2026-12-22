@@ -27,6 +27,8 @@ interface GridDialogProps {
   onPickSlope: () => void
   /** The page's grid edits before this change (for Undo), once saved. */
   onSaved: (before: PageGridEdits, message: string) => void
+  /** Opens at the question "Delete this grid?" (the Delete button of a row in the grid table). */
+  startWithDelete?: boolean
   onClose: () => void
 }
 
@@ -35,10 +37,10 @@ interface GridDialogProps {
  *  group, typed, or picked from two points. Shown at once; the page runs again when asked. */
 type GridAction = 'add' | 'edit' | 'delete' | 'pick'
 
-export function GridDialog({ page, grids, point, editing, line, form, onForm, hidden, onPickSlope, onSaved, onClose }: GridDialogProps) {
+export function GridDialog({ page, grids, point, editing, line, form, onForm, hidden, onPickSlope, onSaved, onClose, startWithDelete = false }: GridDialogProps) {
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS)
   const [reviewWarning, setReviewWarning] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(startWithDelete)
   // a misidentified label: Delete removes every line with it, not just the one clicked
   const [removeAll, setRemoveAll] = useState(false)
   const set = (changes: Partial<GridForm>) => onForm({ ...form, ...changes })

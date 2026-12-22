@@ -1,6 +1,7 @@
 import type { ExtractedMember, ExtractionIssue } from '../../../api/types'
 import { StatusBadge } from '../../../components/ui/StatusBadge'
 import type { StatusTone } from '../../../components/ui/StatusIcon'
+import { PageSection } from '../PageSection'
 
 const SEVERITY: Record<string, { label: string; tone: StatusTone }> = {
   info: { label: 'Note', tone: 'info' },
@@ -21,12 +22,10 @@ export function FlagsPanel({ issues, members, loading, onShowMember }: FlagsPane
   const unsupported = members.filter((m) => m.warnings.includes('unsupported_profile')).length
   const byId = new Map(members.map((m) => [m.id, m]))
 
+  const meta = loading ? 'Loading…' : issues.length === 0 ? 'None' : `${issues.length} to check`
+
   return (
-    <div className="panel">
-      <div className="panel__header">
-        <h2>Flags</h2>
-        <p className="muted">Items that need checking before results are used.</p>
-      </div>
+    <PageSection title="Flags" meta={meta} defaultOpen={issues.length > 0}>
       {loading && <p className="muted">Loading…</p>}
       {!loading && issues.length === 0 && <p className="muted">Nothing flagged on this page.</p>}
       <ul className="issue-list" aria-label="Flags on this page">
@@ -61,6 +60,6 @@ export function FlagsPanel({ issues, members, loading, onShowMember }: FlagsPane
           )}
         </dl>
       )}
-    </div>
+    </PageSection>
   )
 }

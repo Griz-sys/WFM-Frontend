@@ -1,9 +1,13 @@
 import { apiClient } from './client'
-import type { Membership, PaginatedProjects, Project, ProjectRole, UserLookup } from './types'
+import type { Membership, PaginatedProjects, Project, ProjectCounts, ProjectRole, UserLookup } from './types'
 
 export interface ProjectFilters {
   search?: string
   status?: 'current' | 'active' | 'finalized' | 'archived' | 'all'
+  /** The home page's pills: projects with members to look at, pages running, or all clear. */
+  progress?: 'look' | 'running' | 'clear'
+  /** Last changed when omitted. */
+  ordering?: 'opened' | 'name' | 'look'
   limit: number
   offset: number
 }
@@ -14,6 +18,18 @@ export async function listProjects(filters: ProjectFilters): Promise<PaginatedPr
   const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '' && v != null))
   const { data } = await apiClient.get<PaginatedProjects>(base, { params })
   return data
+}
+
+/** The pills' totals, for the same search and status as the list. */
+export async function getProjectCounts(filters: Pick<ProjectFilters, 'search' | 'status'>): Promise<ProjectCounts> {
+  const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '' && v != null))
+  const { data } = await apiClient.get<ProjectCounts>(`${base}counts/`, { params })
+  return data
+}
+
+/** Note that the person opened the project (the home page's "Opened … by …"). */
+export async function markProjectOpened(id: string): Promise<void> {
+  await apiClient.post(`${base}${id}/opened/`)
 }
 
 export async function getProject(id: string): Promise<Project> {
