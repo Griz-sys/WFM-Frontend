@@ -291,11 +291,58 @@ describe('Members: click, double-click, Ctrl or ⌘ + click', () => {
     await userEvent.click(within(pills).getByRole('button', { name: /^Beams 2/ }))
     for (const row of rows()) {
       expect(row).toHaveTextContent('A/1 → B/1')
+      expect(row).not.toHaveTextContent(`2'-0"`)
       expect(within(row).getByRole('button', { name: /, A\/1 to B\/1$/ })).toBeInTheDocument()
     }
     await userEvent.click(within(pills).getByRole('button', { name: /^Columns 1/ }))
     expect(rows()[0]).toHaveTextContent('A / 1')
     expect(rows()[0]).not.toHaveTextContent('→')
+  })
+
+  it('expands only the selected row into the offsets of its ends', async () => {
+    await openProcessedPage()
+    const pills = screen.getByRole('group', { name: 'Show members' })
+    await userEvent.click(within(pills).getByRole('button', { name: /^Beams 2/ }))
+    const [first, second] = rows() as [HTMLElement, HTMLElement]
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+    await userEvent.click(within(first).getByRole('button', { name: /to B\/1$/ }))
+    const table = within(first).getByRole('table', { name: 'Position and length' })
+    expect(within(table).getByRole('row', { name: `Start A +2'-0" 1 0'-0"` })).toBeInTheDocument()
+    expect(within(table).getByRole('row', { name: `End B 0'-0" 1 0'-0"` })).toBeInTheDocument()
+
+    await userEvent.click(within(second).getByRole('button', { name: /to B\/1$/ }))
+    expect(screen.getAllByRole('table')).toHaveLength(1)
+    expect(within(second).getByRole('table')).toBeInTheDocument()
+
+    await userEvent.click(within(pills).getByRole('button', { name: /^Columns 1/ }))
+    const column = rows()[0]!
+    await userEvent.click(within(column).getByRole('button', { name: /A \/ 1$/ }))
+    expect(within(column).getByRole('row', { name: `At A +2'-0" 1 0'-0"` })).toBeInTheDocument()
+  })
+
+  it('says the studs and camber in the name, and the length in the expanded row', async () => {
+    await openProcessedPage('owner', (pageId) => {
+      const [first, second] = mockDrawings.members(pageId)
+      Object.assign(first!, { studs_text: '44', camber_display: `1 1/2"`, length_display: `30'-0"` })
+      Object.assign(second!, { studs_text: '', camber_display: '', length_display: `12'-0"` })
+      Object.assign(second!, { refs: { start: { grid_x: null, offset_x: null, grid_y: null, offset_y: null }, end: null } })
+    })
+    const [first, second, third] = rows() as [HTMLElement, HTMLElement, HTMLElement]
+    expect(first).toHaveTextContent(`(44) C=1 1/2"`)
+    expect(second).not.toHaveTextContent('C=')
+
+    await userEvent.click(within(first).getByRole('button', { name: /^W12X26 \(44\) C=1 1\/2"/ }))
+    expect(within(first).getByRole('row', { name: `Length 30'-0"` })).toBeInTheDocument()
+
+    // a length without a grid still expands
+    await userEvent.click(within(second).getAllByRole('button')[0]!)
+    expect(within(second).getByRole('row', { name: `Length 12'-0"` })).toBeInTheDocument()
+    expect(within(second).queryByRole('columnheader')).not.toBeInTheDocument()
+
+    await userEvent.click(within(third).getAllByRole('button')[0]!)
+    expect(within(third).getByRole('table', { name: 'Position and length' })).toBeInTheDocument()
+    expect(within(third).queryByRole('row', { name: /^Length/ })).not.toBeInTheDocument()
   })
 
   it('filters the list: beams, columns, those that need a look, and a search', async () => {

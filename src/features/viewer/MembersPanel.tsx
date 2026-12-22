@@ -6,8 +6,8 @@ import { ErrorState, LoadingState } from '../../components/feedback/States'
 import { Icon } from '../../components/ui/Icon'
 import { IconButton } from '../../components/ui/IconButton'
 import { Pills } from '../../components/ui/Pills'
-import { isColumnMember, matchNote, MATCH_LABELS, weightPerFoot } from './memberAppearance'
-import { memberRef, memberShown, type MemberFilter } from './memberList'
+import { isColumnMember, labelExtras, matchNote, MATCH_LABELS, weightPerFoot } from './memberAppearance'
+import { memberEnds, memberRef, memberShown, type MemberFilter } from './memberList'
 
 interface MembersPanelProps {
   members: ExtractedMember[]
@@ -95,11 +95,16 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
           const ref = memberRef(m)
           const selected = m.id === selectedId
           const name = m.designation || 'No section'
+          const extras = labelExtras(m)
+          const fullName = extras ? `${name} ${extras}` : name
           const body = (
             <>
               <Icon name={isColumnMember(m) ? 'column' : 'beam'} size={18} />
               <span className="mrow__txt">
-                <b>{name}</b>
+                <b title={extras ? fullName : undefined}>
+                  {name}
+                  {extras && <span className="mrow__extras"> {extras}</span>}
+                </b>
                 <span className="muted">
                   {m.mark || '—'}
                   {(weightPerFoot(m) ?? matchNote(m) ?? (m.match_status === 'unsupported' ? MATCH_LABELS.unsupported : null)) && (
@@ -141,6 +146,7 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
               </li>
             )
           }
+          const ends = selected ? memberEnds(m) : []
           return (
             <li
               key={m.id}
@@ -154,7 +160,7 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
                 type="button"
                 className="mrow__main"
                 aria-pressed={selected}
-                aria-label={`${name}${m.mark ? `, ${m.mark}` : ''}${ref ? `, ${ref.replace('→', 'to')}` : ''}`}
+                aria-label={`${fullName}${m.mark ? `, ${m.mark}` : ''}${ref ? `, ${ref.replace('→', 'to')}` : ''}`}
                 onClick={(event) => {
                   if (event.ctrlKey || event.metaKey) return onOpen(m.id)
                   if (event.detail > 1) return
@@ -165,6 +171,34 @@ export function MembersPanel({ members, loading, error, onRetry, filter, onFilte
                 {body}
               </button>
               <IconButton icon="edit" small variant="flat" tip="left" label={`Edit ${name}${m.mark ? ` ${m.mark}` : ''}`} className="mrow__edit" onClick={() => onOpen(m.id)} />
+              {selected && (ends.length > 0 || m.length_display) && (
+                <table className="mrow__ends" aria-label="Position and length">
+                  {ends.length > 0 && (
+                    <thead>
+                      <tr>
+                        <td />
+                        <th scope="col">Grid X</th>
+                        <th scope="col">Grid Y</th>
+                      </tr>
+                    </thead>
+                  )}
+                  <tbody>
+                    {ends.map((e) => (
+                      <tr key={e.label}>
+                        <th scope="row">{e.label}</th>
+                        <td>{e.x}</td>
+                        <td>{e.y}</td>
+                      </tr>
+                    ))}
+                    {m.length_display && (
+                      <tr>
+                        <th scope="row">Length</th>
+                        <td colSpan={2}>{m.length_display}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
             </li>
           )
         })}
