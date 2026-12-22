@@ -70,7 +70,7 @@ import { middleOf, nearestGridPointOf } from './sheetPoints'
 import { toolHint } from './toolHint'
 import { columnBreakdown } from './columnSymbols'
 import { ViewerLegend } from './ViewerLegend'
-import { ViewerStatusBar, ViewerTopBar, type PagerPage, type Tool } from './ViewerBars'
+import { StageHint, ViewerStatusBar, ViewerTopBar, type PagerPage, type Tool } from './ViewerBars'
 
 /** Find similar is hidden for now (16 Nov 2026): its results were not good enough. Set to true to
  * bring the button back; the code behind it is kept. */
@@ -961,7 +961,7 @@ export function PageViewerPage() {
       : []),
   ]
 
-  // ---- the hint under the drawing, and the legend ----
+  // ---- the hint over the drawing, and the legend ----
   const movable = canRun && selected && selected.geometry.length === 2 && !isColumnMember(selected)
   const hint = toolHint({
     tool,
@@ -1162,6 +1162,7 @@ export function PageViewerPage() {
       <div className="ws-notes">{notes}</div>
       <div className="ws-body">
         <div className="stage-col">
+          <StageHint>{hint}</StageHint>
           <DrawingStage
             widthPt={current.width_pt ?? 0}
             heightPt={current.height_pt ?? 0}
@@ -1218,10 +1219,8 @@ export function PageViewerPage() {
             statusBar={(zoom) => (
               <ViewerStatusBar
                 legend={legend}
-                hint={hint}
                 bulk={
-                  // While a Shift + S box is armed the hint takes the bar's place: the picks come back after the box.
-                  pickedIds.size > 0 && !boxAdding
+                  pickedIds.size > 0
                     ? {
                         text: `${pickedIds.size} picked${pickedWidth !== null ? ` · thickness ${Number(pickedWidth.toFixed(2))}` : ''}${editablePicks.length < pickedIds.size ? ` · ${editablePicks.length} shown` : ''}`,
                         onEdit: canRun ? () => (setBulkEditing(true), setEditingId(null), setDraft(null), setTab('members'), setPanelOpen(true)) : undefined,

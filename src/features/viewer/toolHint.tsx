@@ -4,7 +4,7 @@ import type { Tool } from './ViewerBars'
 
 const THICK_HINT = 'Click any member to pick every member drawn at that thickness. Click it again to unpick.'
 
-/** What the tool in use asks for, said under the drawing (or a tip about moving a member's end);
+/** What the tool in use asks for, said over the drawing (or a tip about moving a member's end);
  *  null when there is nothing to say, which lets the legend show instead. */
 export function toolHint({ tool, boxAdding, beamStart, gridDir, onGridDir, gridPick, pickingPen, boxRemoving, drawingArea, findingSimilar, pickingReference, hasGridPoints, thicknessOn, thicknessLoading, movable }: {
   tool: Tool | null

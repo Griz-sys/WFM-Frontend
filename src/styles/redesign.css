@@ -362,8 +362,11 @@ button.pin { cursor: pointer; }
 .sw--ok { border-color: var(--extracted-stroke); background: var(--extracted-fill); }
 .sw--manual { border-color: var(--color-manual); border-style: dashed; background: rgb(109 40 217 / 22%); }
 .sw--look { border-color: var(--state-look); background: rgb(234 88 12 / 25%); }
-.hint { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hint .pills { flex: none; flex-wrap: nowrap; }
+/* A tool's instruction, over the top of the drawing and below the first row of docked grid labels.
+   Clicks and drags pass through it to the drawing */
+.stage-hint { position: absolute; top: 40px; left: 0; right: 0; z-index: 4; display: flex; justify-content: center; padding: 0 16px; pointer-events: none; }
+.hint { display: flex; align-items: center; gap: 10px; max-width: 720px; padding: 8px 16px; border: 2px solid var(--color-primary); border-radius: var(--radius); background: var(--color-bg); box-shadow: var(--shadow); font-size: 0.9rem; font-weight: 600; color: var(--color-primary); }
+.hint .pills { flex: none; flex-wrap: nowrap; pointer-events: auto; }
 .hint .pills button { padding: 4px 10px; font-size: 0.78rem; }
 .bulk { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .bulk > span { color: var(--state-look); margin-right: 4px; white-space: nowrap; }
@@ -410,7 +413,7 @@ button.pin { cursor: pointer; }
 .viewer-members .pills { align-self: stretch; flex: none; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .viewer-members .pills button { flex: 1 1 auto; justify-content: center; padding: 6px 5px; gap: 3px; font-size: 0.76rem; }
 .members-list { list-style: none; margin: 0 -6px; padding: 2px 6px; display: flex; flex-direction: column; }
-.mrow { display: flex; align-items: center; border-radius: 10px; border-left: 3px solid transparent; }
+.mrow { display: flex; flex-wrap: wrap; align-items: center; border-radius: 10px; border-left: 3px solid transparent; }
 .mrow:hover, .mrow.is-hover { background: var(--color-surface-raised); }
 .mrow.is-sel { background: var(--color-primary-soft); border-left-color: var(--color-primary); }
 .mrow.is-picked { box-shadow: inset 0 0 0 2px #ea580c; }
@@ -420,7 +423,13 @@ button.pin { cursor: pointer; }
 .mrow__txt { display: flex; flex-direction: column; min-width: 0; }
 .mrow__txt b { font-weight: 600; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow__txt .muted { font-size: 0.78rem; }
+.mrow__extras { font-weight: 400; }
+.mrow.is-sel .mrow__txt b { white-space: normal; }
 .mrow__ref { margin-left: auto; font-size: 0.78rem; color: var(--color-text-muted); white-space: nowrap; }
+.mrow__ends { flex-basis: 100%; margin: 0 10px 8px; border-collapse: collapse; font-size: 0.78rem; text-align: left; white-space: nowrap; }
+.mrow__ends th, .mrow__ends td { padding: 3px 8px 3px 0; text-align: left; }
+.mrow__ends thead th { border-bottom: 1px solid var(--color-border); }
+.mrow__ends th { font-weight: 600; color: var(--color-text-muted); }
 .mrow__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-manual); flex: none; }
 .mrow__warn { color: var(--state-look); display: inline-flex; }
 .mrow__edit { visibility: hidden; }
@@ -442,7 +451,7 @@ button.pin { cursor: pointer; }
 .member-editor__refs dt { color: var(--color-text-muted); font-weight: 600; }
 .member-editor__refs dd { margin: 0; }
 
-/* The small card while hovering a member: the only thing that sits over the drawing */
+/* The small card while hovering a member or grid */
 .peek { position: fixed; z-index: 70; pointer-events: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; font-size: 0.8rem; border-radius: 14px; background: var(--color-bg); box-shadow: var(--neu-raised-sm); max-width: 260px; }
 .peek b { font-size: 0.88rem; }
 .peek__look { color: var(--state-look); font-weight: 600; }

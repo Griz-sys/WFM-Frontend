@@ -9,12 +9,33 @@ const ENGINE_REJECTIONS = ['reference_view', 'outside_area']
 const onGrid = (ref: GridRef) => Boolean(ref.grid_x || ref.grid_y)
 const gridName = (ref: GridRef, slash: string) => `${ref.grid_x ?? '—'}${slash}${ref.grid_y ?? '—'}`
 
-/** Where a member is by grid: both ends of a beam, or the one point of a column. Empty without any grid. */
-export const memberRef = (m: ExtractedMember): string => {
+/** The start and end of a beam, or the one point of a column. None without any grid. */
+const gridPoints = (m: ExtractedMember): GridRef[] => {
   const { start, end } = m.grid_refs ?? {}
-  if (!start || !(onGrid(start) || (end && onGrid(end)))) return ''
-  return end ? `${gridName(start, '/')} → ${gridName(end, '/')}` : gridName(start, ' / ')
+  if (!start || !(onGrid(start) || (end && onGrid(end)))) return []
+  return end ? [start, end] : [start]
 }
+
+/** Where a member is by grid alone. */
+export const memberRef = (m: ExtractedMember): string => {
+  const points = gridPoints(m)
+  return points.map((p) => gridName(p, points.length > 1 ? '/' : ' / ')).join(' → ')
+}
+
+/** A grid and the signed distance from it. */
+const fromGrid = (grid: string | null, offset: string | null) => {
+  if (!grid) return '—'
+  if (!offset) return grid
+  return `${grid} ${offset.startsWith('-') || offset === `0'-0"` ? '' : '+'}${offset}`
+}
+
+/** Each of the member's grid points with its offsets, labelled for the selected row's table. */
+export const memberEnds = (m: ExtractedMember) =>
+  gridPoints(m).map((p, i, points) => ({
+    label: points.length === 1 ? 'At' : i === 0 ? 'Start' : 'End',
+    x: fromGrid(p.grid_x, p.offset_x),
+    y: fromGrid(p.grid_y, p.offset_y),
+  }))
 
 /** So that a search for A/1 also finds A / 1. */
 const searchText = (text: string) => text.trim().toLowerCase().replace(/\s*\/\s*/g, '/')
