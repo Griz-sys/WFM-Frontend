@@ -1005,3 +1005,40 @@ describe('Grids: the table and the drawing together', () => {
     expect(within(field).getByText(/^(Check|Confirm)$/)).not.toHaveClass('visually-hidden')
   })
 })
+
+describe('Where a tool hint shows', () => {
+  const overDrawing = (container: HTMLElement) => container.querySelector<HTMLElement>('.stage-hint')!
+  const bottomBar = (container: HTMLElement) => container.querySelector<HTMLElement>('.statusbar')!
+
+  it('is over the drawing, and the legend stays in the bar under it', async () => {
+    const { container } = await openProcessedPage()
+    expect(overDrawing(container)).toBeEmptyDOMElement()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add a missed column (C)' }))
+    expect(overDrawing(container)).toHaveTextContent('Click where the missed column is.')
+    expect(bottomBar(container)).not.toHaveTextContent('Click where the missed column is.')
+    expect(bottomBar(container).querySelector('.legend')).not.toBeNull()
+  })
+
+  it('stays while members are picked by thickness', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await userEvent.keyboard('t')
+    await screen.findByText(/Click any member to pick every member/)
+    await userEvent.click(shapes(container)[0]!)
+    await screen.findByRole('toolbar', { name: 'Picked members' })
+    expect(overDrawing(container)).toHaveTextContent('Click any member to pick every member')
+  })
+
+  it('shows beside the picks while a Shift S box is armed', async () => {
+    const { container } = await openProcessedPage()
+    await waitFor(() => expect(shapes(container)).toHaveLength(3))
+    await zoomTo100()
+    await userEvent.keyboard('s')
+    await dragBox(90, 140)
+    await pickedCount(1)
+    await userEvent.keyboard('{Shift>}S{/Shift}')
+    expect(overDrawing(container)).toHaveTextContent('members inside join the picks')
+    await pickedCount(1)
+  })
+})

@@ -115,8 +115,6 @@ export interface PagerPage {
 
 interface StatusBarProps {
   legend: ReactNode
-  /** A tool's instruction, or the thickness switch's: takes the place of the legend. */
-  hint: ReactNode
   /** Several members picked: how many, and what to do with them. */
   bulk: { text: string; onEdit?: () => void; /** None of the picks is on the members list right now (its tab and search). */ editDisabled?: boolean; onDelete?: () => void; onClear: () => void } | null
   pages: PagerPage[]
@@ -131,8 +129,18 @@ interface StatusBarProps {
   zoom: ZoomControls
 }
 
-/** The bar under the drawing: legend or hint, the pages, what is shown, and zoom. Nothing sits over the drawing. */
-export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show, columnCount, columnsTitle, onShow, showOptions, zoom }: StatusBarProps) {
+/** A tool's instruction, or the thickness switch's, over the top of the drawing. The status region
+ *  stays mounted while empty so that screen readers announce a hint when it arrives. */
+export function StageHint({ children }: { children: ReactNode }) {
+  return (
+    <div className="stage-hint" role="status">
+      {children ? <div className="hint">{children}</div> : null}
+    </div>
+  )
+}
+
+/** The bar under the drawing: legend or picks, the pages, what is shown, and zoom. */
+export function ViewerStatusBar({ legend, bulk, pages, pageId, onGo, show, columnCount, columnsTitle, onShow, showOptions, zoom }: StatusBarProps) {
   const index = pages.findIndex((p) => p.id === pageId)
   const prev = index > 0 ? pages[index - 1] : undefined
   const next = index >= 0 && index < pages.length - 1 ? pages[index + 1] : undefined
@@ -145,10 +153,6 @@ export function ViewerStatusBar({ legend, hint, bulk, pages, pageId, onGo, show,
             {bulk.onEdit && <IconButton icon="edit" small tip="up" label="Edit together" disabled={bulk.editDisabled} onClick={bulk.onEdit} />}
             {bulk.onDelete && <IconButton icon="trash" small variant="danger" tip="up" label="Delete picked" onClick={bulk.onDelete} />}
             <IconButton icon="close" small variant="flat" tip="up" label="Clear picked" onClick={bulk.onClear} />
-          </div>
-        ) : hint ? (
-          <div className="hint" role="status">
-            {hint}
           </div>
         ) : (
           legend

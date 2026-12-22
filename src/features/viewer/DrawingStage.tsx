@@ -96,7 +96,7 @@ interface DrawingStageProps {
   focus: FocusRequest | null
   onSelect: (id: string | null) => void
   onHover: (id: string | null, at?: { x: number; y: number }) => void
-  /** The bar under the drawing (legend, hints, pages, what is shown, zoom): given the zoom controls. */
+  /** The bar under the drawing (legend, picks, pages, what is shown, zoom): given the zoom controls. */
   statusBar?: (zoom: ZoomControls) => ReactNode
   /** A new value asks to fit the whole page in the window (the F key). */
   fitNonce?: number
