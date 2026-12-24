@@ -270,6 +270,9 @@ export function PageViewerPage() {
     // pages only, as the export is, fetched once the page has been read. While it runs again it
     // keeps its old run but the backend refuses the export (409 page_not_processed).
     enabled: Boolean(runId) && isPlanPage && Boolean(current && isExtracted(current)),
+    // Run again refreshes it before the page shows it running: the 409 then is expected, and
+    // the last export stays on screen ("Could not refresh data — Run the page first").
+    meta: { suppressErrorToast: true },
   })
   const exportedAxes = useMemo(() => (tekla.data ? parseExportedGrids(tekla.data.grids_csv) : []), [tekla.data])
   const teklaColours = useMemo(() => {
