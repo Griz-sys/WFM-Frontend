@@ -379,7 +379,7 @@ describe('Grids panel: printed or scaled', () => {
     expect(screen.queryByRole('button', { name: /^Use the scaled/ })).toBeNull()
   })
 
-  it('switches a spacing that follows the print to the drawn value, to the inch as it is exported', async () => {
+  it('switches a spacing that follows the print to the drawn value, rounded to the inch', async () => {
     const { onEdit } = setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\"", { drawn_mm: 5000 })] })
     await userEvent.click(screen.getByRole('button', { name: "Use the scaled 16'-5\" for grid 2 from grid 1" }))
     expect(onEdit).toHaveBeenCalledWith('2', { reference: '1', distanceMm: 197 * 25.4 })

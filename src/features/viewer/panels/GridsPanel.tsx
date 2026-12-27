@@ -267,7 +267,7 @@ function SpacingChoice({
       Use {kind}
     </button>
   )
-  // to the inch, as the export sends a scaled distance
+  // rounded to the inch here only: the export sends positions to 0.1 mm
   const scaledMm = printed.drawnMm === null ? null : Math.round(printed.drawnMm / 25.4) * 25.4
   return (
     <>

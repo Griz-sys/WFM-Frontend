@@ -63,7 +63,7 @@ export function parseExportedGrids(csv: string): ExportedAxis[] {
 /** How far the export may differ from the printed spacing and still be "the same": the half
  *  inch the sheet's own dimensions are good to. */
 const AGREE_MM = 12.7
-/** How far the export may be from the drawn distance and still be it: each line is rounded to the inch. */
+/** How far the exported spacing may be from the drawn distance and still count as following the drawing. */
 const DRAWN_MM = 25.4
 
 export interface PrintedMatch {
