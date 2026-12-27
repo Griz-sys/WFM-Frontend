@@ -72,7 +72,7 @@ describe('The length shown while an end is dragged', () => {
     orientation: x1 === x2 ? 'vertical' : 'horizontal',
     drawn: true,
     bubbles: [],
-    person: false,
+    person: false, absent: false,
     secondary: false,
     reference: '',
     distance_text: '',

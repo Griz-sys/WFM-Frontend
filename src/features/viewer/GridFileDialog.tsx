@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { toApiError } from '../../api/errors'
@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert } from '../../components/ui/Field'
+import { MEMBER_CHANGE } from '../review/useMemberCache'
 
 interface GridFileDialogProps {
   page: DrawingPage
@@ -29,15 +30,22 @@ export function GridFileDialog({ page, onSaved, onClose }: GridFileDialogProps) 
   const [file, setFile] = useState<File | null>(null)
   const [reviewWarning, setReviewWarning] = useState<string | null>(null)
   const before = gridEditsOf(page.grid_edits)
+  const queryClient = useQueryClient()
+  // another change to the page saving: an import sent now would record its Undo from before it
+  const busy = useIsMutating({ mutationKey: MEMBER_CHANGE }) > 0
 
   const preview = useMutation({
     mutationFn: (chosen: File) => importPageGrids(page.id, chosen, false),
     meta: { suppressErrorToast: true },
   })
   const apply = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: (discardReview: boolean) => importPageGrids(page.id, file!, true, { discardReview }),
     meta: { suppressErrorToast: true },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
+      // the response carries no page, and the next change records its Undo from it: still saving
+      // until it has been read again
+      await queryClient.invalidateQueries({ queryKey: ['drawing-page', page.id], exact: true })
       const n = result.grids.filter((g) => g.status === 'set').length
       onSaved(before, `Distances from the grids file set on ${n} ${n === 1 ? 'grid' : 'grids'}: run the page again when you have finished with its grids`)
     },
@@ -46,6 +54,10 @@ export function GridFileDialog({ page, onSaved, onClose }: GridFileDialogProps) 
       if (apiError.code === 'review_in_progress') setReviewWarning(apiError.message)
     },
   })
+
+  const send = (discardReview: boolean) => {
+    if (!queryClient.isMutating({ mutationKey: MEMBER_CHANGE })) apply.mutate(discardReview)
+  }
 
   const rows = preview.data?.grids ?? []
   const setting = rows.filter((g) => g.status === 'set').length
@@ -104,7 +116,7 @@ export function GridFileDialog({ page, onSaved, onClose }: GridFileDialogProps) 
         )}
         <div className="button-row">
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!setting} loading={apply.isPending} onClick={() => apply.mutate(false)}>
+          <Button variant="primary" disabled={!setting} aria-disabled={(busy && !apply.isPending) || undefined} loading={apply.isPending} onClick={() => send(false)}>
             {setting ? `Apply to ${setting} ${setting === 1 ? 'grid' : 'grids'}` : 'Apply'}
           </Button>
         </div>
@@ -114,9 +126,9 @@ export function GridFileDialog({ page, onSaved, onClose }: GridFileDialogProps) 
         title="This page has review work"
         confirmLabel="Run again, keeping fixes"
         tone="danger"
-        pending={apply.isPending}
+        pending={busy}
         error={reviewWarning && apply.error && toApiError(apply.error).code !== 'review_in_progress' ? toApiError(apply.error).message : null}
-        onConfirm={() => apply.mutate(true)}
+        onConfirm={() => send(true)}
         onCancel={() => {
           setReviewWarning(null)
           apply.reset()

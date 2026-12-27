@@ -25,6 +25,8 @@ interface MemberOverlayProps {
   onHover: (id: string | null, at?: { x: number; y: number }) => void
   /** Members picked together (the thickness switch, or a box): drawn as picked. */
   pickedIds?: ReadonlySet<string>
+  /** Members lit without being picked. */
+  litIds?: ReadonlySet<string>
   /** Tekla checking colours by member id: each coloured member is drawn along its span too. */
   colours?: Map<string, TeklaColour> | null
   /** Given: the selected member's ends can be dragged; they snap to the page's grid crossings,
@@ -89,7 +91,7 @@ function landing(d: Moving, member: ExtractedMember, scaleRatio: number | null |
  * Outlines each detected member label on the drawing. Pointer only: the keyboard path to the
  * same members is the Quantities list (one focus stop per member there, not hundreds here).
  */
-export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, colours, onMoveEnd, grids, axes, rotation = 0, scaleRatio, savingEnd }: MemberOverlayProps) {
+export const MemberOverlay = memo(function MemberOverlay({ viewport, members, selectedId, hoveredId, onSelect, onOpen, onHover, pickedIds, litIds, colours, onMoveEnd, grids, axes, rotation = 0, scaleRatio, savingEnd }: MemberOverlayProps) {
   const span = useMemo<SpanContext>(() => ({ grids: grids ?? [], axes: axes ?? [], rotation, scaleRatio }), [grids, axes, rotation, scaleRatio])
   const shapes = useMemo(
     () =>
@@ -239,6 +241,7 @@ export const MemberOverlay = memo(function MemberOverlay({ viewport, members, se
             style: colour ? ({ '--tekla': TEKLA_COLOURS[colour].colour } as CSSProperties) : undefined,
             'data-selected': member.id === selectedId || undefined,
             'data-picked': pickedIds?.has(member.id) || undefined,
+            'data-lit': litIds?.has(member.id) || undefined,
             'data-hovered': member.id === hoveredId || undefined,
             className: `member-shape member-shape--${state}${line ? ' member-shape--line' : ''}`,
             onClick: (event: MouseEvent) => {

@@ -17,10 +17,22 @@ export function nearestGridPoint(points: GridPoint[] | null | undefined, point: 
   return best
 }
 
+/** What an absent grid (``GridLine.absent``) says of itself wherever it is shown. */
+export const ABSENT_GRID_NOTE = 'Not drawn on this plan: placed from other plans'
+
 /** A grid whose place is settled: set by a person, carried from another page, or spaced by a
- *  printed dimension (``printed``, by label). The rest are drawn boldly until they are. */
+ *  printed dimension (``printed``, by label). The rest are drawn boldly until they are. An absent
+ *  grid is settled too: a person chose to add it, and the project's other plans give its place. */
 export function isConfirmedGrid(grid: GridLine, printed?: ReadonlySet<string>): boolean {
-  return Boolean(grid.person || grid.from_page != null || printed?.has(grid.label))
+  return Boolean(grid.person || grid.absent || grid.from_page != null || printed?.has(grid.label))
+}
+
+/** The end of ``line`` farther from every bubble of ``grids``: a label there does not cover that of
+ *  a grid close by. */
+export function clearEnd(line: GridLine, grids: GridLine[]): [number, number] {
+  const bubbles = grids.flatMap((g) => g.bubbles)
+  const room = (x: number, y: number) => Math.min(...bubbles.map(([bx = 0, by = 0]) => Math.hypot(bx - x, by - y)))
+  return room(line.x2, line.y2) > room(line.x1, line.y1) ? [line.x2, line.y2] : [line.x1, line.y1]
 }
 
 const collator = new Intl.Collator(undefined, {

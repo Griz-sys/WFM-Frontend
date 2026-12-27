@@ -4,7 +4,7 @@ import { ApiError } from '../api/errors'
 import { signedFeetInchesSixteenths } from '../features/abm/format'
 import { parseFeetInches } from '../features/wireframe/gridPosition'
 
-import type { DrawingPage, DrawingSet } from '../api/types'
+import type { AbsentGrid, AbsentGridChange, DrawingPage, DrawingSet } from '../api/types'
 import { mockBackend } from './mockBackend'
 import { mockProjects } from './mockProjects'
 
@@ -113,14 +113,33 @@ type MockGridEdits = {
   grids: (Record<string, unknown> & { label: string; orientation: string; x: number; y: number; replaces?: string | null; replaces_at?: Ends | null })[]
   deleted: (string | { label: string; at: Ends })[]
   primary?: Record<string, Ends>
+  absent_ignored?: string[]
 }
+/** The grids offered on a page that doesn't draw them, by page id, as a test set them up. */
+let absentGrids: Record<string, AbsentGrid[]> = {}
 const drawnGridsOf = new Map<string, Record<string, unknown>[]>()
 
 function gridEditsOfMock(page: DrawingPage): MockGridEdits {
   const raw = (page.grid_edits ?? {}) as Partial<MockGridEdits>
   const edits: MockGridEdits = { grids: [...(raw.grids ?? [])], deleted: [...(raw.deleted ?? [])] }
   if (raw.primary) edits.primary = { ...raw.primary }
+  if (raw.absent_ignored?.length) edits.absent_ignored = [...raw.absent_ignored]
   return edits
+}
+
+/** The page's absent grids with the state its saved edits give them. The mock's ``off`` names a
+ *  member by its place in the grid's list, where the server stores the member's line. */
+function absentGridsOf(page: DrawingPage): AbsentGrid[] {
+  const edits = gridEditsOfMock(page)
+  return (absentGrids[page.id] ?? []).map((grid) => {
+    const record = edits.grids.find((r) => r.absent && r.label === grid.label)
+    const off = (record?.off ?? []) as Ends[]
+    return {
+      ...grid,
+      state: record ? 'used' : edits.absent_ignored?.includes(grid.label) ? 'ignored' : 'offered',
+      members: grid.members.map((m, i) => ({ ...m, snapped: Boolean(record) && !off.some(([place]) => place === i) })),
+    }
+  })
 }
 
 const deletedLabel = (entry: MockGridEdits['deleted'][number]) => (typeof entry === 'string' ? entry : entry.label)
@@ -166,7 +185,7 @@ function applyGridEdits(page: Mutable<DrawingPage>) {
     ...edits.grids.map((rec) => {
       const vertical = rec.orientation === 'vertical'
       const ends = vertical ? { x1: rec.x, y1: b, x2: rec.x, y2: t } : { x1: l, y1: rec.y, x2: r, y2: rec.y }
-      return { label: rec.label, ...ends, angle: vertical ? 90 : 0, orientation: rec.orientation, drawn: true, bubbles: [], person: true }
+      return { label: rec.label, ...ends, angle: vertical ? 90 : 0, orientation: rec.orientation, drawn: !rec.absent, bubbles: [], person: true, absent: Boolean(rec.absent) }
     }),
   ]
 }
@@ -890,6 +909,7 @@ export const mockDrawings = {
     outdatedPages = []
     batches = []
     drawnGridsOf.clear()
+    absentGrids = {}
     similarJobs = {}
     connectionLines = []
     connectionTemplates = []
@@ -927,6 +947,10 @@ export const mockDrawings = {
   },
   failPages(filename: string, pages: number[]) {
     failingPages[filename] = pages
+  },
+  /** Grids of the project that a page doesn't draw though members end there. */
+  offerAbsentGrids(pageId: string, grids: AbsentGrid[]) {
+    absentGrids[pageId] = grids
   },
   /** A page's members as the server holds them, to set up a case (a column read from its symbol …). */
   members(pageId: string) {
@@ -1598,6 +1622,28 @@ export const drawingHandlers = [
       }
     }
     page.grid_edits = edits
+    applyGridEdits(page)
+    return HttpResponse.json(page)
+  }),
+  http.get('*/api/v1/drawing-pages/:id/absent-grids/', ({ params }) => HttpResponse.json({ reason: null, grids: absentGridsOf(pageById(params.id as string)!) })),
+  http.post('*/api/v1/drawing-pages/:id/absent-grids/', async ({ params, request }) => {
+    const page = pageById(params.id as string)!
+    const { label, action, members = [] } = (await request.json()) as AbsentGridChange
+    const grid = absentGridsOf(page).find((g) => g.label === label)
+    if (!grid) return err(400, 'validation_error', 'Some fields are invalid.', { label: [`Grid ${label} can’t be offered on this page any more.`] })
+    if (action === 'snap' && !members.length) return err(400, 'validation_error', 'Some fields are invalid.', { members: ['Choose at least one member.'] })
+    const edits = gridEditsOfMock(page)
+    edits.grids = edits.grids.filter((r) => r.label !== label)
+    const ignored = (edits.absent_ignored ?? []).filter((l) => l !== label)
+    if (action === 'ignore') ignored.push(label)
+    if (ignored.length) edits.absent_ignored = ignored
+    else delete edits.absent_ignored
+    if (action === 'snap') {
+      const { line, direction, reference, distance_display } = grid
+      const off = grid.members.flatMap((m, i) => (members.includes(m.id) ? [] : [[i, 0, i, 0]]))
+      edits.grids.push({ label, orientation: direction === 'x' ? 'vertical' : 'horizontal', x: line.x1, y: line.y1, slope: null, real_angle: null, reference, distance_text: distance_display, distance_in: Number(grid.distance_mm) / 25.4, base: false, replaces: null, absent: true, span: [line.y1, line.y2], off })
+    }
+    ;(page as Mutable<DrawingPage>).grid_edits = edits
     applyGridEdits(page)
     return HttpResponse.json(page)
   }),

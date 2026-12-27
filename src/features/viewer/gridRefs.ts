@@ -70,7 +70,8 @@ export function distanceFromNearest(
   rotation: number,
   scaleRatio: number | null | undefined,
 ): { label: string; text: string | null } | null {
-  const list = placed(grids, rotation)[direction]
+  // a new grid cannot be measured from one the page doesn't draw
+  const list = placed(grids.filter((g) => !g.absent), rotation)[direction]
   const [x, y] = seen(point, rotation)
   const at = direction === 'vertical' ? x : y
   const n = nearest(list, at)

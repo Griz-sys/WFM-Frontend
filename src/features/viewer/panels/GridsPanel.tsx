@@ -52,6 +52,8 @@ interface GridsPanelProps {
   adding: boolean
   /** The page's scale, as a field that can be changed: it sets the distances between grids. */
   scale?: ReactNode
+  /** The project's grids this plan leaves out (``AbsentGrids``), above the tables. */
+  absent?: ReactNode
   onSelect: (label: string) => void
   onDelete?: (label: string) => void
   /** With a preset, the grid form opens filled in with that distance. */
@@ -74,7 +76,7 @@ function axisCaption(axis: ExportedAxis): string {
 
 /** The page's grids and the spacing between them as the export sends them to Tekla, beside what
  *  the drawing prints. Pressing a grid shows it on the drawing. */
-export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, exported, selected, hover, onHover, canEdit, adding, scale, onSelect, onDelete, onEdit, onAdd }: GridsPanelProps) {
+export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, exported, selected, hover, onHover, canEdit, adding, scale, absent, onSelect, onDelete, onEdit, onAdd }: GridsPanelProps) {
   const axes = useMemo(() => (exported.data ? parseExportedGrids(exported.data.grids_csv) : []), [exported.data])
   const fromTable = exported.data?.grid_spacing.from_table
   // All spacings together, or one direction (several directions only): the key of its axis.
@@ -84,6 +86,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
   const shownIndex = axes.length === 1 ? 0 : keys.indexOf(active)
   const shownAxis = axes[shownIndex]
   const drawnLabels = useMemo(() => [...new Set((runGrids ?? []).map((g) => g.label))], [runGrids])
+  const absentLabels = useMemo(() => new Set((runGrids ?? []).filter((g) => g.absent).map((g) => g.label)), [runGrids])
   // A grid pressed on the drawing: its row is brought into view.
   useEffect(() => {
     document.querySelector('.grid-row--selected')?.scrollIntoView?.({ block: 'nearest' })
@@ -104,15 +107,16 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
       {hasRun && runLoading && <LoadingState label="Loading the grids…" />}
       {hasRun && !runLoading && (
         <>
+          {absent}
           {!exportable ? (
             <>
               <p className="muted">Only plan pages are sent to Tekla, so there is no exported spacing for this page.</p>
-              <DrawnGrids labels={drawnLabels} printed={printed} selected={selected} onSelect={onSelect} />
+              <DrawnGrids labels={drawnLabels} absent={absentLabels} printed={printed} selected={selected} onSelect={onSelect} />
             </>
           ) : exported.error ? (
             <>
               <ErrorState title="Could not work out the exported spacing" error={exported.error} onRetry={() => void exported.refetch()} />
-              <DrawnGrids labels={drawnLabels} printed={printed} selected={selected} onSelect={onSelect} />
+              <DrawnGrids labels={drawnLabels} absent={absentLabels} printed={printed} selected={selected} onSelect={onSelect} />
             </>
           ) : exported.isPending && !exported.data ? (
             <LoadingState label="Working out the exported spacing…" />
@@ -145,6 +149,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
                   axis={shownAxis}
                   printed={printed}
                   fromTable={fromTable ?? []}
+                  absent={absentLabels}
                   selected={selected}
                   hover={hover}
                   onHover={onHover}
@@ -155,7 +160,7 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
                 />
               ) : (
                 <>
-                  <AllGrids axes={axes} printed={printed} selected={selected} hover={hover} onHover={onHover} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete} />
+                  <AllGrids axes={axes} printed={printed} absent={absentLabels} selected={selected} hover={hover} onHover={onHover} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} onDelete={onDelete} />
                   <AllSpacings rows={spacingRows(axes, printed)} selected={selected} canEdit={canEdit} onSelect={onSelect} onEdit={onEdit} />
                 </>
               )}
@@ -173,14 +178,21 @@ export function GridsPanel({ hasRun, exportable, runLoading, runGrids, printed, 
   )
 }
 
+/** Marks the row of a grid that was added from the project's other plans. */
+function AbsentNote() {
+  return <span className="muted grid-row__note">Not drawn here</span>
+}
+
 /** What the drawing has when there is no export to show: its grids and the spacings it prints. */
 function DrawnGrids({
   labels,
+  absent,
   printed,
   selected,
   onSelect,
 }: {
   labels: string[]
+  absent: ReadonlySet<string>
   printed: GridSpacing[] | null | undefined
   selected: string | null
   onSelect: (label: string) => void
@@ -194,6 +206,7 @@ function DrawnGrids({
             {labels.map((label) => (
               <li key={label}>
                 <SelectButton label={label} selected={selected} onSelect={onSelect} />
+                {absent.has(label) && <AbsentNote />}
               </li>
             ))}
           </ul>
@@ -269,6 +282,7 @@ function SpacingChoice({
 function AllGrids({
   axes,
   printed,
+  absent,
   selected,
   hover,
   onHover,
@@ -279,6 +293,7 @@ function AllGrids({
 }: {
   axes: ExportedAxis[]
   printed: GridSpacing[] | null | undefined
+  absent: ReadonlySet<string>
   selected: string | null
   hover?: string | null
   onHover?: (label: string | null) => void
@@ -318,6 +333,7 @@ function AllGrids({
                     {onDelete && <IconButton icon="trash" small variant="flat" tip="up" label={`Delete grid ${row.label}`} onClick={() => onDelete(row.label)} />}
                   </span>
                 )}
+                {absent.has(row.label) && <AbsentNote />}
               </th>
               <td>{row.direction}</td>
               <td className="num" title={`${row.fromFirstMm.toFixed(1)} mm`}>
@@ -386,6 +402,7 @@ function AxisTable({
   axis,
   printed,
   fromTable,
+  absent,
   selected,
   hover,
   onHover,
@@ -397,6 +414,7 @@ function AxisTable({
   axis: ExportedAxis
   printed: GridSpacing[] | null | undefined
   fromTable: string[]
+  absent: ReadonlySet<string>
   selected: string | null
   hover?: string | null
   onHover?: (label: string | null) => void
@@ -439,6 +457,7 @@ function AxisTable({
                   </span>
                 )}
                 {fromTable.includes(row.label) && <span className="muted grid-row__note">From grid table</span>}
+                {absent.has(row.label) && <AbsentNote />}
               </th>
               <td className="num" title={`${row.fromFirstMm.toFixed(1)} mm`}>
                 {row.spacingMm === null ? '—' : distance(row.fromFirstMm)}

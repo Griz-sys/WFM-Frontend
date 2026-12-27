@@ -60,4 +60,10 @@ describe('distanceFromNearest', () => {
     expect(distanceFromNearest([0, 430], 'horizontal', GRIDS, 0, RATIO)?.label).toBe('2')
     expect(distanceFromNearest([130, 0], 'vertical', [], 0, RATIO)).toBeNull()
   })
+
+  it('passes over a grid the page does not draw, though members are still placed by it', () => {
+    const grids = [...GRIDS, line('AA', 140, 0, 140, 500, { absent: true })]
+    expect(distanceFromNearest([130, 0], 'vertical', grids, 0, RATIO)?.label).toBe('A')
+    expect(refsAt([130, 90], grids, 0, RATIO).grid_x).toBe('AA')
+  })
 })

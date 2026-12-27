@@ -122,12 +122,13 @@ export function slopeGroups(grids: GridLine[]) {
 }
 
 /** The grids a new grid can be measured from: those of its own orientation as seen, or for a
- *  diagonal those of its group (the same slope). Never itself, a grid labelled as the form is, or an arc. */
+ *  diagonal those of its group (the same slope). Never itself, a grid labelled as the form is, an arc,
+ *  or a grid the page doesn't draw, which the server refuses to measure from. */
 export function referencesFor(grids: GridLine[], form: GridForm, editing: string | null, rotation: number): GridLine[] {
   const diagonal = form.orientation === 'diagonal'
   const groupSlope = form.group ? Number(form.group) : null
   return grids.filter((g) => {
-    if (g.label === editing || g.label === form.label || g.arc) return false
+    if (g.label === editing || g.label === form.label || g.arc || g.absent) return false
     if (!diagonal) return seenOrientation(kindOf(g), rotation) === form.orientation
     const slope = slopeOf(g)
     return groupSlope !== null && slope !== null && kindOf(g) === 'diagonal' && Math.abs(slope - groupSlope) <= SLOPE_TOLERANCE

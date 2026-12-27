@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { GridLine } from '../../api/types'
-import { gridsBox, nearestGridPoint, sortedGridPoints } from './grids'
+import { clearEnd, gridsBox, isConfirmedGrid, nearestGridPoint, sortedGridPoints } from './grids'
 
 const points = [
   { label: 'B/10', x: 900, y: 500 },
@@ -25,6 +25,32 @@ describe('grid intersections', () => {
 
 const line = (x1: number, y1: number, x2: number, y2: number, extra: Partial<GridLine> = {}) =>
   ({ label: 'A', x1, y1, x2, y2, bubbles: [], secondary: false, ...extra }) as unknown as GridLine
+
+describe('a confirmed grid', () => {
+  it('is one a person set, one carried from another page, or one spaced by a printed dimension', () => {
+    expect(isConfirmedGrid(line(0, 0, 0, 9))).toBe(false)
+    expect(isConfirmedGrid(line(0, 0, 0, 9, { person: true }))).toBe(true)
+    expect(isConfirmedGrid(line(0, 0, 0, 9, { from_page: 3 }))).toBe(true)
+    expect(isConfirmedGrid(line(0, 0, 0, 9), new Set(['A']))).toBe(true)
+  })
+
+  it('is also an absent grid, which a person chose and other plans place, though it is not drawn', () => {
+    expect(isConfirmedGrid(line(0, 0, 0, 9, { absent: true, drawn: false }))).toBe(true)
+  })
+})
+
+describe('the end of a line with room for its label', () => {
+  const absent = line(80, 118, 900, 118, { label: 'AA', absent: true })
+
+  it('is the one away from the bubbles, so the label does not cover that of a grid close by', () => {
+    expect(clearEnd(absent, [line(80, 100, 900, 100, { bubbles: [[80, 100, 9]] }), absent])).toEqual([900, 118])
+    expect(clearEnd(absent, [line(80, 100, 900, 100, { bubbles: [[900, 100, 9]] }), absent])).toEqual([80, 118])
+  })
+
+  it('is the start when no grid has a bubble', () => {
+    expect(clearEnd(absent, [absent])).toEqual([80, 118])
+  })
+})
 
 describe('the plan box (Fit plan)', () => {
   it('spans the grid lines and their bubbles, with a margin', () => {

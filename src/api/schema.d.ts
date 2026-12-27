@@ -185,6 +185,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drawing-pages/{id}/absent-grids/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The project's grids this plan doesn't draw though members end there: offered, and the
+         *     members a person ticks snapped to them. Shown at once; lengths follow when the page runs
+         *     again.
+         */
+        get: operations["drawing_pages_absent_grids_retrieve"];
+        put?: never;
+        /**
+         * @description The project's grids this plan doesn't draw though members end there: offered, and the
+         *     members a person ticks snapped to them. Shown at once; lengths follow when the page runs
+         *     again.
+         */
+        post: operations["drawing_pages_absent_grids_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drawing-pages/{id}/accept-all/": {
         parameters: {
             query?: never;
@@ -2316,6 +2342,119 @@ export interface components {
             /** @description Rows by section and type: the ABM page's table */
             groups_by_type: components["schemas"]["_TypeGroup"][];
         };
+        AbsentGrid: {
+            label: string;
+            direction: components["schemas"]["AbsentGridDirectionEnum"];
+            line: components["schemas"]["AbsentGridLine"];
+            /** @description The nearest grid the plan draws */
+            reference: string;
+            /**
+             * Format: decimal
+             * @description From the reference, signed: + is right / up as shown
+             */
+            distance_mm: string;
+            /** @description ft-in */
+            distance_display: string;
+            /** @description Plans that draw it; may be empty */
+            sheets: components["schemas"]["AbsentGridSheet"][];
+            state: components["schemas"]["AbsentGridStateEnum"];
+            members: components["schemas"]["AbsentGridMember"][];
+        };
+        /**
+         * @description * `snap` - snap
+         *     * `ignore` - ignore
+         *     * `reset` - reset
+         * @enum {string}
+         */
+        AbsentGridChangeActionEnum: "snap" | "ignore" | "reset";
+        AbsentGridChangeRequest: {
+            label: string;
+            /**
+             * @description snap: add the grid and snap the members given; ignore: stop offering it on this page; reset: take it off the page, or stop ignoring it
+             *
+             *     * `snap` - snap
+             *     * `ignore` - ignore
+             *     * `reset` - reset
+             */
+            action: components["schemas"]["AbsentGridChangeActionEnum"];
+            /** @description snap: the members to snap (at least one); the others stay where they are */
+            members?: string[];
+        };
+        /**
+         * @description * `x` - Runs up the sheet as shown
+         *     * `y` - Runs across the sheet as shown
+         * @enum {string}
+         */
+        AbsentGridDirectionEnum: "x" | "y";
+        AbsentGridLine: {
+            /**
+             * Format: double
+             * @description Line ends, PDF points
+             */
+            x1: number;
+            /** Format: double */
+            y1: number;
+            /** Format: double */
+            x2: number;
+            /** Format: double */
+            y2: number;
+        };
+        AbsentGridMember: {
+            /** Format: uuid */
+            id: string;
+            designation: string;
+            member_type: string;
+            /** @description Which of its points are at the grid; a column is start */
+            at: components["schemas"]["AbsentGridPointEnum"][];
+            /**
+             * Format: decimal
+             * @description The largest distance from the grid, before snapping
+             */
+            gap_mm: string;
+            /** @description ft-in */
+            gap_display: string;
+            /** @description True only when the grid is used and this member was ticked */
+            snapped: boolean;
+        };
+        /**
+         * @description * `start` - start
+         *     * `end` - end
+         * @enum {string}
+         */
+        AbsentGridPointEnum: "start" | "end";
+        AbsentGridSheet: {
+            /** Format: uuid */
+            page_id: string;
+            page_number: number;
+            /** @description As read from the title block; empty if none */
+            sheet_number: string;
+        };
+        /**
+         * @description * `offered` - offered
+         *     * `used` - used
+         *     * `ignored` - ignored
+         * @enum {string}
+         */
+        AbsentGridStateEnum: "offered" | "used" | "ignored";
+        /** @description The project's grids the plan doesn't draw though members end there. */
+        AbsentGrids: {
+            /**
+             * @description Why nothing can be offered; null = nothing prevents it
+             *
+             *     * `not_a_plan` - not_a_plan
+             *     * `not_placeable` - not_placeable
+             *     * `no_shared_grids` - no_shared_grids
+             */
+            reason: (components["schemas"]["AbsentGridsReasonEnum"] | components["schemas"]["NullEnum"]) | null;
+            grids: components["schemas"]["AbsentGrid"][];
+        };
+        /**
+         * @description * `not_a_plan` - not_a_plan
+         *     * `not_placeable` - not_placeable
+         *     * `no_shared_grids` - no_shared_grids
+         * @enum {string}
+         */
+        AbsentGridsReasonEnum: "not_a_plan" | "not_placeable" | "no_shared_grids";
         /**
          * @description * `user` - user
          *     * `system` - system
@@ -3387,6 +3526,11 @@ export interface components {
              * @default false
              */
             person: boolean;
+            /**
+             * @description Not drawn on this plan: placed from the project's grids, for the members a person snapped to it
+             * @default false
+             */
+            absent: boolean;
             /**
              * @description Another line with this label is the real grid (an offset line, a detail, the key plan): shown, but no grid points
              * @default false
@@ -6156,6 +6300,52 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DrawingPage"];
+                };
+            };
+        };
+    };
+    drawing_pages_absent_grids_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbsentGrids"];
+                };
+            };
+        };
+    };
+    drawing_pages_absent_grids_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AbsentGridChangeRequest"];
+            };
+        };
         responses: {
             200: {
                 headers: {

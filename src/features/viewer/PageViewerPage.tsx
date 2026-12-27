@@ -35,7 +35,7 @@ import { PickedPenDialog } from '../projects/ProjectPens'
 import { projectCan } from '../projects/useProjectPermissions'
 import { MemberEditor } from '../review/MemberEditor'
 import { MEMBER_CHANGE, useMemberCache } from '../review/useMemberCache'
-import { invalidateGridOutputs } from '../wireframe/gridQueries'
+import { invalidateGridOutputs, isGridOutput } from '../wireframe/gridQueries'
 import { BulkEditCard } from './BulkEditCard'
 import { ColourFilter } from './ColourFilter'
 import { DrawingStage, type FocusRequest, type GhostShape, type ZoomRequest } from './DrawingStage'
@@ -53,6 +53,7 @@ import { columnSymbolPoint, memberRef, memberShown, type MemberFilter } from './
 import { NewMemberCard } from './NewMemberCard'
 import { addedStep, memberStep, type BoxTake } from './pageHistory'
 import type { AreaBox } from './PageAreaControls'
+import { AbsentGrids } from './panels/AbsentGrids'
 import { GridsPanel } from './panels/GridsPanel'
 import { PageTab } from './PageTab'
 import { ScalePanel } from './panels/ScalePanel'
@@ -60,6 +61,7 @@ import { SetSimilarSearchStatus } from './SetSimilarSearchStatus'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { snapEnd } from './snapEnd'
 import { colourCounts, nextId, stepId, teklaColour, type TeklaClasses, type TeklaColour } from './teklaColours'
+import { useAbsentGrids } from './useAbsentGrids'
 import { usePageHistory } from './usePageHistory'
 import { usePagePdf } from './usePagePdf'
 import { usePagePreview } from './usePagePreview'
@@ -263,13 +265,15 @@ export function PageViewerPage() {
   // A deleted member is out of the list, the drawing and the ABM.
   const liveMembers = useMemo(() => allMembers.filter((m) => m.review_status !== 'rejected'), [allMembers])
   const isPlanPage = Boolean(current && kindGroup(current) === 'plan')
+  // While it runs again the page keeps its old run, but the backend refuses what is worked out
+  // from it (409 page_not_processed).
+  const planRead = Boolean(runId) && isPlanPage && Boolean(current && isExtracted(current))
   const tekla = useQuery({
     queryKey: ['drawing-page', pageId, 'tekla', runId],
     queryFn: () => getPageTekla(pageId),
     // The Grids tab, the grid hint on the drawing and the Tekla colours all read the export: plan
-    // pages only, as the export is, fetched once the page has been read. While it runs again it
-    // keeps its old run but the backend refuses the export (409 page_not_processed).
-    enabled: Boolean(runId) && isPlanPage && Boolean(current && isExtracted(current)),
+    // pages only, as the export is, fetched once the page has been read.
+    enabled: planRead,
   })
   const exportedAxes = useMemo(() => (tekla.data ? parseExportedGrids(tekla.data.grids_csv) : []), [tekla.data])
   const teklaColours = useMemo(() => {
@@ -371,10 +375,13 @@ export function PageViewerPage() {
   // A page's typed distances and exported grids feed the project's grid table and every page's
   // export (carry distances changes other pages), so those are refreshed as well.
   const refreshGrids = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId] })
+    // the page's own grid outputs are left to invalidateGridOutputs, or each would be fetched twice
+    void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId], predicate: (q) => !isGridOutput(q) })
     void queryClient.invalidateQueries({ queryKey: ['drawing-set', setId], predicate: (q) => q.queryKey[2] !== 'pdf' })
     void invalidateGridOutputs(queryClient, projectId)
   }, [queryClient, pageId, setId, projectId])
+  // Saved members update the cache in place, so what was worked out from them is refreshed here.
+  const refreshAbsentGrids = () => void queryClient.invalidateQueries({ queryKey: ['drawing-page', pageId, 'absent-grids'] })
   const history = usePageHistory({
     pageId,
     enabled: gridsEditable,
@@ -384,6 +391,7 @@ export function PageViewerPage() {
       if (step.kind === 'members') {
         setFormNonce((n) => n + 1)
         if (step.members.length === 1) setSelectedId(step.members[0]!.id)
+        refreshAbsentGrids()
         return
       }
       if (step.kind === 'columns' && !redo) setLastRemoved(null)
@@ -395,7 +403,21 @@ export function PageViewerPage() {
     const step = memberStep(cache.list(), saved)
     if (step) history.record(step)
     saved.forEach(cache.replace)
+    refreshAbsentGrids()
   }
+  const absent = useAbsentGrids({
+    pageId,
+    runId,
+    enabled: planRead,
+    shown: tab === 'grids',
+    onSaved: (saved) => {
+      history.record({ kind: 'grids', label: saved.label, edits: saved.before }, saved.pageId)
+      notify.success(saved.label, saved.note)
+      // the person may have gone to another page while it saved
+      if (saved.pageId !== pageId) void queryClient.invalidateQueries({ queryKey: ['drawing-page', saved.pageId] })
+      refreshGrids()
+    },
+  })
   // Team, 10 Dec 2026: a member end dragged on the drawing; the length follows at the page's scale.
   const moveEnd = useMutation({
     mutationKey: MEMBER_CHANGE,
@@ -816,10 +838,11 @@ export function PageViewerPage() {
   // ---- what the tool will draw, following the pointer ----
   // What was drawn so far is a prop; what follows the pointer is worked out inside the stage, so a
   // mouse move does not render this page again.
+  const { preview: absentPreview } = absent
   const ghost = useMemo<GhostShape[]>(() => {
-    if (!draft) return []
+    if (!draft) return absentPreview
     return draft.kind === 'beam' ? [{ kind: 'line', a: draft.points[0]!, b: draft.points[1]! }] : [{ kind: 'column', at: draft.points[0]! }]
-  }, [draft])
+  }, [draft, absentPreview])
   const ghostAt = useStableCallback((point: Point, scale: number): GhostShape[] => {
     const out: GhostShape[] = []
     if (!tool) return out
@@ -1011,6 +1034,7 @@ export function PageViewerPage() {
       refs={draftRefs}
       onAdded={(member) => {
         cache.append(member)
+        refreshAbsentGrids()
         history.record(addedStep(member))
         setDraft(null)
         setSelectedId(member.id)
@@ -1179,6 +1203,7 @@ export function PageViewerPage() {
             selectedId={selectedId}
             hoveredId={hoveredId}
             pickedIds={pickedIds}
+            litIds={absent.lit}
             onMoveEnd={canRun && !tool ? (member, geometry) => moveEnd.mutate({ member, geometry }) : undefined}
             savingEnd={moveEnd.isPending ? { id: moveEnd.variables.member.id, geometry: moveEnd.variables.geometry } : null}
             scaleRatio={scaleRatio}
@@ -1321,6 +1346,7 @@ export function PageViewerPage() {
                       canEdit={canRun}
                     />
                   }
+                  absent={<AbsentGrids absent={absent} canEdit={gridsEditable} onHoverMember={setHoveredId} />}
                   onSelect={showGridFromList}
                   onHover={setHoverGrid}
                   onEdit={editGridFromList}

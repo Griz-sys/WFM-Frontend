@@ -126,6 +126,12 @@ describe('a new grid opens with the closest grid of its group as reference', () 
     expect(referencesFor([v1, v2, h1], BLANK_GRID_FORM, 'V1', 0).map((g) => g.label)).toEqual(['V2'])
   })
 
+  it('never measures from a grid the page does not draw', () => {
+    const absent: GridLine = { ...grid('AA', 110, 0, 110, 1000, 'vertical'), absent: true }
+    expect(referencesFor([v1, v2, absent], BLANK_GRID_FORM, null, 0).map((g) => g.label)).toEqual(['V1', 'V2'])
+    expect(withNearestReference(BLANK_GRID_FORM, { grids: [v1, absent], point: [112, 500], editing: null, rotation: 0, scaleRatio: 96 }).reference).toBe('V1')
+  })
+
   it('opens an edited grid measured from the nearest other grid, never from itself', () => {
     // V1 sits at x = 100 and V2 at x = 400: 300 pt is 400" = 33'-4", on V2's left
     expect(initialForm(page(0), [v1, v2], 'V1', [100, 500])).toMatchObject({

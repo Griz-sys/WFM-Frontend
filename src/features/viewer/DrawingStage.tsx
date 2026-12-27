@@ -7,7 +7,7 @@ import type { ExportedAxis } from './exportedGrids'
 import { toViewportRect } from './geometry'
 import { DockedGridLabels } from './DockedGridLabels'
 import { arcScreenPoints } from './gridLabelDock'
-import { gridsBox, isConfirmedGrid } from './grids'
+import { ABSENT_GRID_NOTE, clearEnd, gridsBox, isConfirmedGrid } from './grids'
 import { MemberOverlay } from './MemberOverlay'
 import type { loadPdf, PageViewport } from './pdf'
 import { PdfPageCanvas } from './PdfPageCanvas'
@@ -79,6 +79,8 @@ interface DrawingStageProps {
   showLabels: boolean
   /** Members picked together (the thickness switch, a box): drawn as picked. */
   pickedIds?: ReadonlySet<string>
+  /** Members lit without being picked: those about to be snapped to an absent grid. */
+  litIds?: ReadonlySet<string>
   /** Double-click, Ctrl + click or ⌘ + click on a member: open it for editing. */
   onOpenMember?: (id: string) => void
   /** Tekla checking colours by member id (the "Tekla colours" switch), or none. */
@@ -100,7 +102,7 @@ interface DrawingStageProps {
   statusBar?: (zoom: ZoomControls) => ReactNode
   /** A new value asks to fit the whole page in the window (the F key). */
   fitNonce?: number
-  /** What a tool has drawn so far, shown while placing (the first point of a beam). */
+  /** Shapes drawn whether or not a tool is placing (a new member's line, an absent grid's preview). */
   ghost?: GhostShape[]
   /** What the tool would draw at the pointer (PDF points), shown while placing. Called as the pointer
    *  moves, inside the stage: the page is not rendered again for each move. */
@@ -491,6 +493,7 @@ export function DrawingStage(props: DrawingStageProps) {
                 selectedId={props.selectedId}
                 hoveredId={props.hoveredId}
                 pickedIds={props.pickedIds}
+                litIds={props.litIds}
                 onSelect={props.onSelect}
                 onOpen={placing ? undefined : props.onOpenMember}
                 onHover={props.onHover}
@@ -764,7 +767,9 @@ function GridOverlay({
         const [x2, y2] = viewport.convertToViewportPoint(g.x2, g.y2) as [number, number]
         const note = g.secondary ? ' (another line is the real grid; no grid points here)' : g.drawn ? '' : ' (only a stub is drawn; position inferred)'
         const carried = g.from_page != null ? `: ${g.distance_text} from ${g.reference} (typed on page ${g.from_page})` : ''
-        const title = <title>{`Grid ${g.label}${carried}${note}`}</title>
+        const name = g.absent ? `Grid ${g.label}. ${ABSENT_GRID_NOTE}` : `Grid ${g.label}`
+        const title = <title>{g.absent ? name : `${name}${carried}${note}`}</title>
+        const [labelX, labelY] = g.absent ? (viewport.convertToViewportPoint(...clearEnd(g, grids)) as [number, number]) : [x1, y1]
         const edit = onGridClick
           ? () => onGridClick(g.label, [(g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2], g)
           : undefined
@@ -774,6 +779,7 @@ function GridOverlay({
             data-drawn={g.drawn}
             data-secondary={g.secondary ? 'true' : undefined}
             data-person={g.person ? 'true' : undefined}
+            data-absent={g.absent ? 'true' : undefined}
             data-confirmed={isConfirmedGrid(g, printed) ? 'true' : 'false'}
             data-highlighted={g.label === highlight ? 'true' : undefined}
             data-hover={g.label === hover ? 'true' : undefined}
@@ -792,7 +798,7 @@ function GridOverlay({
               </line>
             )}
             {g.person && g.bubbles.length === 0 && (
-              <text x={x1} y={y1 - 8}>
+              <text x={labelX} y={labelY - 8}>
                 {g.label}
               </text>
             )}
@@ -805,7 +811,7 @@ function GridOverlay({
                 y2={y2}
                 role="button"
                 tabIndex={0}
-                aria-label={`Grid ${g.label}`}
+                aria-label={name}
                 onClick={(event) => {
                   event.stopPropagation()
                   edit()
