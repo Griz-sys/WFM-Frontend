@@ -744,7 +744,7 @@ export function PageViewerPage() {
     }
     if (tool === 'grid') {
       if (!detail) return
-      const form = { ...initialForm(detail, detailRun?.grids ?? [], null, location), orientation: gridDir }
+      const form = initialForm(detail, detailRun?.grids ?? [], null, location, gridDir)
       chooseTool(null)
       setGridDialog({ point: location, editing: null, form })
       return

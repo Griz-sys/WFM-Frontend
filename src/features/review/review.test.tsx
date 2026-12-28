@@ -182,22 +182,23 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
     // opens measured from the closest vertical grid (the only one, 1): the point is 350 pt to its
-    // right (the test's viewport puts the click at x = 500, grid 1 is at 150), 350 × 96 / 72 = 466 11/16"
+    // right (the test's viewport puts the click at x = 500, grid 1 is at 150), 350 × 96 / 72 = 466.67"
     expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
-    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 10 11/16"`)
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 10 5/8"`)
     expect(within(dialog).getByRole('button', { name: '+ (Right / Above)' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.type(within(dialog).getByLabelText('Grid Label'), '2')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
     await userEvent.selectOptions(within(dialog).getByLabelText('Reference Grid (Vertical)'), '1')
+    // a distance finer than the one filled in is kept as typed
     await userEvent.clear(within(dialog).getByLabelText('Distance from Ref (ft / in)'))
-    await userEvent.type(within(dialog).getByLabelText('Distance from Ref (ft / in)'), "10' 6\"")
+    await userEvent.type(within(dialog).getByLabelText('Distance from Ref (ft / in)'), "10' 6 3/16\"")
     await userEvent.click(within(dialog).getByRole('button', { name: '- (Left / Below)' }))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
     expect(await screen.findByText(/Grid “2” added: run the page again when you have finished/)).toBeInTheDocument()
     // shown at once; the page says its columns follow the grids when it runs again
     expect(await screen.findByRole('button', { name: 'Grids changed · run again' })).toBeInTheDocument()
     const [record] = (mockDrawings.sets[0]!.pages[0]!.grid_edits as { grids: Record<string, unknown>[] }).grids
-    expect(record).toMatchObject({ label: '2', orientation: 'vertical', reference: '1', distance: "10' 6\"", direction: '-' })
+    expect(record).toMatchObject({ label: '2', orientation: 'vertical', reference: '1', distance: "10' 6 3/16\"", direction: '-' })
     expect(page.id).toBeTruthy()
     expect(await screen.findByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
     refreshed()
@@ -265,17 +266,17 @@ describe('Add grids (as the old Wireframer)', () => {
     await userEvent.keyboard('g')
     await userEvent.click(screen.getByRole('img', { name: /Drawing/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
-    // horizontal: the closest is A (y = 95); the point is at y = 1284, 1189 pt above it: 1189 × 96 / 72 = 1585 5/16"
+    // horizontal: the closest is A (y = 95); the point is at y = 1284, 1189 pt above it: 1189 × 96 / 72 = 1585.33"
     await userEvent.click(within(dialog).getByRole('button', { name: 'Horizontal' }))
     expect(within(dialog).getByLabelText('Reference Grid (Horizontal)')).toHaveValue('A')
-    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`132' 1 5/16"`)
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`132' 1 3/8"`)
     // no reference: no distance
     await userEvent.selectOptions(within(dialog).getByLabelText('Reference Grid (Horizontal)'), '—')
     expect(within(dialog).queryByLabelText('Distance from Ref (ft / in)')).not.toBeInTheDocument()
     // and back to a vertical grid: measured from 1 again
     await userEvent.click(within(dialog).getByRole('button', { name: 'Vertical' }))
     expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
-    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 10 11/16"`)
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`38' 10 5/8"`)
   })
 
   it('a grid is edited from its row in the Grids tab; Delete Grid removes it', async () => {

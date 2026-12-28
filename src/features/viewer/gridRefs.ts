@@ -1,6 +1,6 @@
 import type { GridLine } from '../../api/types'
 import { signedFeetInchesSixteenths } from '../abm/format'
-import { kindOf, seen, seenOrientation } from './gridForm'
+import { kindOf, measuredMm, seen, seenOrientation } from './gridForm'
 
 export const MM_PER_POINT = 25.4 / 72
 
@@ -62,7 +62,8 @@ export function refsAt(point: [number, number], grids: GridLine[], rotation: num
   }
 }
 
-/** For the Add grid tool: the grid of that direction nearest the pointer and how far the pointer is from it. */
+/** For the Add grid tool: the grid of that direction nearest the pointer and how far the pointer is
+ *  from it, rounded as the grid form fills it in. */
 export function distanceFromNearest(
   point: [number, number],
   direction: 'vertical' | 'horizontal',
@@ -76,5 +77,5 @@ export function distanceFromNearest(
   const at = direction === 'vertical' ? x : y
   const n = nearest(list, at)
   if (!n) return null
-  return { label: n.label, text: scaleRatio ? signedFeetInchesSixteenths(String(Math.abs(at - n.at) * MM_PER_POINT * scaleRatio)) : null }
+  return { label: n.label, text: scaleRatio ? signedFeetInchesSixteenths(String(measuredMm(Math.abs(at - n.at), scaleRatio))) : null }
 }

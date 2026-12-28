@@ -708,8 +708,8 @@ describe('Adding a grid', () => {
     expect(within(direction).getByRole('button', { name: 'Horizontal' })).toHaveTextContent(/^H$/)
     moveTo(250, 300)
     await waitFor(() => expect(container.querySelector('.ghost-overlay__grid')).not.toBeNull())
-    // 100 points right of grid 1, at 1/8" = 1'-0": 11'-1 5/16"
-    expect(container.querySelector('.ghost-overlay__label')).toHaveTextContent(`11'-1 5/16" from 1`)
+    // 100 points right of grid 1, at 1/8" = 1'-0": 133.33"
+    expect(container.querySelector('.ghost-overlay__label')).toHaveTextContent(`11'-1 3/8" from 1`)
     await userEvent.keyboard('h')
     expect(within(direction).getByRole('button', { name: 'Horizontal' })).toHaveAttribute('aria-pressed', 'true')
 
@@ -717,12 +717,28 @@ describe('Adding a grid', () => {
     clickAt(250, 300)
     const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
     expect(within(dialog).getByLabelText('Reference Grid (Vertical)')).toHaveValue('1')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`11' 1 3/8"`)
     await userEvent.type(within(dialog).getByLabelText('Grid Label'), '2')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add Grid' }))
     expect(await screen.findByText(/Grid “2” added/)).toBeInTheDocument()
     // its row is shown, lit, in the Grids tab
     expect(screen.getByRole('tab', { name: /^Grids/ })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByRole('button', { name: 'Edit grid 2' })).toBeInTheDocument()
+  })
+
+  it('opens a horizontal grid measured from the nearest horizontal one, as previewed', async () => {
+    const { container } = await openProcessedPage()
+    await zoomTo100()
+    await userEvent.click(screen.getByRole('button', { name: 'Add a grid (G)' }))
+    await userEvent.keyboard('h')
+    moveTo(250, 300)
+    // grid A is at y = 95: 205 points are 273.33"
+    await waitFor(() => expect(container.querySelector('.ghost-overlay__label')).toHaveTextContent(`22'-9 3/8" from A`))
+    clickAt(250, 300)
+    const dialog = await screen.findByRole('dialog', { name: 'Add Grid Line' })
+    expect(within(dialog).getByRole('button', { name: 'Horizontal' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(dialog).getByLabelText('Reference Grid (Horizontal)')).toHaveValue('A')
+    expect(within(dialog).getByLabelText('Distance from Ref (ft / in)')).toHaveValue(`22' 9 3/8"`)
   })
 })
 

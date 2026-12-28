@@ -61,6 +61,12 @@ describe('distanceFromNearest', () => {
     expect(distanceFromNearest([130, 0], 'vertical', [], 0, RATIO)).toBeNull()
   })
 
+  it('rounds as the grid form does, by the scale of the drawing', () => {
+    // 40 points are 53.33" at 1/8" = 1'-0", and 26.67" at 1/4" = 1'-0"
+    expect(distanceFromNearest([140, 0], 'vertical', GRIDS, 0, 96)?.text).toBe(`4'-5 3/8"`)
+    expect(distanceFromNearest([140, 0], 'vertical', GRIDS, 0, 48)?.text).toBe(`2'-2 11/16"`)
+  })
+
   it('passes over a grid the page does not draw, though members are still placed by it', () => {
     const grids = [...GRIDS, line('AA', 140, 0, 140, 500, { absent: true })]
     expect(distanceFromNearest([130, 0], 'vertical', grids, 0, RATIO)?.label).toBe('A')

@@ -59,18 +59,18 @@ describe('a new grid opens with the closest grid of its group as reference', () 
     expect(form).toMatchObject({ orientation: 'vertical', reference: 'V2', distance: `10' 0"`, direction: '-' })
   })
 
-  it('rounds to the 1/16", and puts a grid right of its reference on +', () => {
+  it('rounds to the 1/8", and puts a grid right of its reference on +', () => {
     // 60 pt is 80"
     expect(initialForm(page(0), [v1, v2], null, [160, 500])).toMatchObject({ reference: 'V1', distance: `6' 8"`, direction: '+' })
-    // 40 pt is 53.33": 4'-5 5/16"
-    expect(initialForm(page(0), [v1, v2], null, [60, 500])).toMatchObject({ reference: 'V1', distance: `4' 5 5/16"`, direction: '-' })
+    // 40 pt is 53.33": 4'-5 3/8"
+    expect(initialForm(page(0), [v1, v2], null, [60, 500])).toMatchObject({ reference: 'V1', distance: `4' 5 3/8"`, direction: '-' })
   })
 
   it('takes a horizontal form’s nearer horizontal grid: above is +, below is -', () => {
     const ctx = { grids: [h1, h2, v1], editing: null, rotation: 0, scaleRatio: 96 }
     const horizontal = { ...BLANK_GRID_FORM, orientation: 'horizontal' as const }
     expect(withNearestReference(horizontal, { ...ctx, point: [500, 160] })).toMatchObject({ reference: 'H1', distance: `6' 8"`, direction: '+' })
-    expect(withNearestReference(horizontal, { ...ctx, point: [500, 60] })).toMatchObject({ reference: 'H1', distance: `4' 5 5/16"`, direction: '-' })
+    expect(withNearestReference(horizontal, { ...ctx, point: [500, 60] })).toMatchObject({ reference: 'H1', distance: `4' 5 3/8"`, direction: '-' })
   })
 
   it('measures along the sheet as seen when the page is stored turned (/Rotate 90)', () => {
@@ -94,8 +94,8 @@ describe('a new grid opens with the closest grid of its group as reference', () 
     const steep = grid('S1', 0, 1000, 1000, 0, 'diagonal')
     const ctx = { grids: [d1, d2, steep], editing: null, rotation: 0, scaleRatio: 96 }
     const diagonal = { ...BLANK_GRID_FORM, orientation: 'diagonal' as const, group: '1' }
-    // 200 / √2 = 141.4 pt from D1 (not D2, and not S1, which is another slope): 188.56" is 15'-8 9/16"
-    expect(withNearestReference(diagonal, { ...ctx, point: [600, 400] })).toMatchObject({ reference: 'D1', distance: `15' 8 9/16"`, direction: '+' })
+    // 200 / √2 = 141.4 pt from D1 (not D2, and not S1, which is another slope): 188.56" is 15'-8 1/2"
+    expect(withNearestReference(diagonal, { ...ctx, point: [600, 400] })).toMatchObject({ reference: 'D1', distance: `15' 8 1/2"`, direction: '+' })
     expect(withNearestReference(diagonal, { ...ctx, point: [400, 600] })).toMatchObject({ reference: 'D1', direction: '-' })
     // a new slope has no group to measure within
     expect(withNearestReference({ ...diagonal, group: '' }, { ...ctx, point: [600, 400] })).toMatchObject({ reference: '', distance: '' })
@@ -107,16 +107,36 @@ describe('a new grid opens with the closest grid of its group as reference', () 
     expect(measuredFrom(form, undefined, [310, 500], 0, 96)).toMatchObject({ reference: '', distance: '' })
   })
 
-  it('measures to the nearest 1/16", keeping a fraction the field takes', () => {
+  it('measures to the nearest 1/8", keeping a fraction the field takes', () => {
     const form = { ...BLANK_GRID_FORM, reference: 'V2' }
     // 172.125 pt × 96 / 72 = 229.5" = 19'-1 1/2"
     expect(measuredFrom(form, v1, [272.125, 500], 0, 96).distance).toBe(`19' 1 1/2"`)
     // a quarter inch is not rounded away
     expect(measuredFrom(form, v1, [100.1875, 500], 0, 96).distance).toBe(`0' 0 1/4"`)
-    // a point on the grid (under 1/32") has no distance
+    // a point on the grid (under 1/16") has no distance
     expect(measuredFrom(form, v1, [100.01, 500], 0, 96).distance).toBe('')
     // 15/16" and a bit more carries into the next inch
     expect(measuredFrom(form, v1, [100 + 0.97 * 0.75, 500], 0, 96).distance).toBe(`0' 1"`)
+  })
+
+  it.each([
+    [`1/16" = 1'-0"`, 192, 40, `8' 10 5/8"`],
+    ['1:100', 100, 40, `4' 7 1/2"`],
+    [`1/8" = 1'-0"`, 96, 40, `4' 5 3/8"`],
+    [`3/16" = 1'-0"`, 64, 40, `2' 11 9/16"`],
+    ['1:50', 50, 30, `1' 8 13/16"`],
+    [`1/4" = 1'-0"`, 48, 40, `2' 2 11/16"`],
+  ])('rounds by the scale of the drawing: to 1/8", or 1/16" on a larger one (%s)', (_, scaleRatio, points, distance) => {
+    expect(measuredFrom(BLANK_GRID_FORM, v1, [100 + points, 500], 0, scaleRatio).distance).toBe(distance)
+  })
+
+  it('measures a new horizontal grid from the nearest horizontal one', () => {
+    expect(initialForm(page(0), [v1, v2, h1, h2], null, [310, 160], 'horizontal')).toMatchObject({
+      orientation: 'horizontal',
+      reference: 'H1',
+      distance: `6' 8"`,
+      direction: '+',
+    })
   })
 
   it('offers the grids of its group, never itself or an arc', () => {
