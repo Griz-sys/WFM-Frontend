@@ -134,7 +134,7 @@ describe('Grids panel: grids the plan does not draw', () => {
     server.use(http.get(URL, () => (asked(), HttpResponse.json({ reason: null, grids: [] }))))
     setup({ absent: section })
     await waitFor(() => expect(asked).toHaveBeenCalled())
-    expect(screen.queryByRole('region', { name: 'Not drawn on this plan' })).toBeNull()
+    expect(screen.queryByRole('region', { name: /^Not drawn on this plan/ })).toBeNull()
     expect(screen.getByRole('table', { name: 'Grids' })).toBeInTheDocument()
   })
 

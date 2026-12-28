@@ -598,7 +598,9 @@ describe('Page workspace', () => {
 describe('Grids the plan does not draw', () => {
   const EARLIER = { grids: [], deleted: ['9'], absent_ignored: ['Z'] }
 
-  /** Opens the Grids tab of a run page where the first two members end at grid C. */
+  const unfold = async () => userEvent.click(await screen.findByRole('button', { name: /^Not drawn on this plan/ }))
+
+  /** Opens the review of grid C, where the first two members of a run page end. */
   async function openAbsentGrid() {
     const view = await openViewer()
     ;(view.page as { grid_edits: unknown }).grid_edits = EARLIER
@@ -606,6 +608,7 @@ describe('Grids the plan does not draw', () => {
     const [first, second] = mockDrawings.members(view.page.id)
     mockDrawings.offerAbsentGrids(view.page.id, [absentGrid([absentMember(first!.id), absentMember(second!.id, { designation: 'W12X26' })])])
     await userEvent.click(tab('Grids'))
+    await unfold()
     await userEvent.click(await screen.findByRole('button', { name: 'Review grid C' }))
     const lit = () => [...view.container.querySelectorAll('.member-overlay [data-lit]')].map((m) => m.getAttribute('data-member-id'))
     const previewed = () => view.container.querySelectorAll('.ghost-overlay__line').length
@@ -692,6 +695,7 @@ describe('Grids the plan does not draw', () => {
     expect(previewed()).toBe(0)
     expect(lit()).toEqual([])
     await userEvent.click(tab('Grids'))
+    await unfold()
     expect(await screen.findByRole('button', { name: 'Review grid C' })).toHaveAttribute('aria-expanded', 'false')
   })
 

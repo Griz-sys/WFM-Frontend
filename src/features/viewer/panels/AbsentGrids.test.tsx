@@ -77,6 +77,9 @@ function setup({ canEdit = true } = {}) {
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }))
+const TITLE = /^Not drawn on this plan/
+const header = () => button(TITLE)
+const unfold = () => press(TITLE)
 const review = () => screen.getByRole('group', { name: 'Members to snap to grid C' })
 const box = (name: RegExp) => within(review()).getByRole('checkbox', { name })
 const ticks = () => within(review()).getAllByRole<HTMLInputElement>('checkbox').map((c) => c.checked)
@@ -89,7 +92,8 @@ describe('Absent grids: the list', () => {
       absentGrid([beam], { label: 'E', sheets: [] }),
     ])
     setup()
-    const section = await screen.findByRole('region', { name: 'Not drawn on this plan' })
+    await unfold()
+    const section = await screen.findByRole('region', { name: TITLE })
     const rows = within(section).getAllByRole('listitem').map((r) => r.textContent)
     expect(rows[0]).toContain('Grid C · 3 members end here')
     expect(rows[0]).toContain('30\'-0" from B · drawn on S-101')
@@ -102,6 +106,7 @@ describe('Absent grids: the list', () => {
     const sheets = (n: number) => Array.from({ length: n }, (_, i) => ({ page_id: `${i}`, page_number: i + 1, sheet_number: `S-${i + 1}` }))
     serve([absentGrid([beam], { sheets: sheets(17) }), absentGrid([beam], { label: 'D', sheets: sheets(4) })])
     setup()
+    await unfold()
     expect(await screen.findByText(/drawn on S-1, S-2, S-3 and 14 more$/)).toHaveAttribute('title', expect.stringContaining('S-17'))
     expect(screen.getByText(/drawn on S-1, S-2, S-3, S-4$/)).toBeInTheDocument()
   })
@@ -109,6 +114,7 @@ describe('Absent grids: the list', () => {
   it('counts the snapped members of a used grid, and folds the ignored ones away', async () => {
     serve([absentGrid([{ ...beam, snapped: true }, both], { state: 'used' }), absentGrid([beam], { label: 'D', state: 'ignored' })])
     setup()
+    await unfold()
     expect(await screen.findByText(/1 of 2 members snapped/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Offer again: grid D' })).toBeNull()
     expect(button('Ignored (1)')).toHaveAttribute('aria-expanded', 'false')
@@ -119,8 +125,9 @@ describe('Absent grids: the list', () => {
   it('offers only Remove for a used grid that no member ends at any more', async () => {
     serve([absentGrid([], { state: 'used' })])
     setup()
+    await unfold()
     expect(await screen.findByText(/no members end here/)).toBeInTheDocument()
-    expect(screen.getAllByRole('button')).toEqual([button('Remove grid C')])
+    expect(screen.getAllByRole('button')).toEqual([header(), button('Remove grid C')])
   })
 
   it('says why grids cannot be compared', async () => {
@@ -141,8 +148,9 @@ describe('Absent grids: the list', () => {
   it('has no controls without edit rights', async () => {
     serve([absentGrid(members), absentGrid([beam], { label: 'D', state: 'used' })])
     setup({ canEdit: false })
+    await unfold()
     expect(await screen.findByText(/3 members end here/)).toBeInTheDocument()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button')).toEqual([header()])
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
@@ -156,10 +164,81 @@ describe('Absent grids: the list', () => {
   })
 })
 
+describe('Absent grids: folding', () => {
+  it('is folded at first, with how many grids there are of each kind in its header', async () => {
+    serve([
+      absentGrid(members),
+      absentGrid([beam], { label: 'D' }),
+      absentGrid([beam], { label: 'E', state: 'used' }),
+      absentGrid([beam], { label: 'F', state: 'ignored' }),
+    ])
+    setup()
+    expect(await screen.findByRole('button', { name: 'Not drawn on this plan 2 to review · 1 added · 1 ignored' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByText(/3 members end here/)).not.toBeVisible()
+    await unfold()
+    expect(header()).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/3 members end here/)).toBeVisible()
+    await userEvent.click(header())
+    expect(screen.getByText(/3 members end here/)).not.toBeVisible()
+  })
+
+  it('leaves out of its header the kinds it has none of', async () => {
+    serve([absentGrid(members)])
+    setup()
+    expect(await screen.findByRole('button', { name: 'Not drawn on this plan 1 to review' })).toBeInTheDocument()
+  })
+
+  it('stays open as the list changes', async () => {
+    const backend = serve([absentGrid(members), absentGrid([beam], { label: 'D' })])
+    setup()
+    await unfold()
+    backend.list = [absentGrid(members, { state: 'ignored' }), absentGrid([beam], { label: 'D' })]
+    await press('Ignore grid C')
+    expect(await screen.findByRole('button', { name: 'Not drawn on this plan 1 to review · 1 ignored' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('closes the open review as it folds, and takes its preview off the drawing', async () => {
+    serve([absentGrid(members)])
+    const { drawing, onHoverMember } = setup()
+    await unfold()
+    await press('Review grid C')
+    expect(drawing().lit).toEqual(['m1', 'm2', 'm3'])
+    await userEvent.click(header())
+    expect(drawing()).toEqual({ preview: [], lit: [] })
+    expect(onHoverMember).toHaveBeenLastCalledWith(null)
+    expect(header()).toHaveFocus()
+    await unfold()
+    expect(button('Review grid C')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('stays open while members are being snapped, so a refusal is seen', async () => {
+    serve([absentGrid(members)])
+    let answer = () => {}
+    const gate = new Promise<void>((done) => (answer = done))
+    server.use(
+      http.post(URL, async () => {
+        await gate
+        return HttpResponse.json({ error: { code: 'page_processing', message: 'The page is being processed.', details: {}, request_id: 'r' } }, { status: 409 })
+      }),
+    )
+    setup()
+    await unfold()
+    await press('Review grid C')
+    await press('Snap 3 members')
+    await userEvent.click(header())
+    expect(header()).toHaveAttribute('aria-expanded', 'true')
+    answer()
+    const refusal = await screen.findByRole('alert')
+    expect(refusal).toHaveTextContent('The page is being processed.')
+    expect(refusal).toBeVisible()
+  })
+})
+
 describe('Absent grids: the review', () => {
   it('starts with every member ticked and named by its section, end and gap', async () => {
     serve([absentGrid(members)])
     setup()
+    await unfold()
     await press('Review grid C')
     expect(ticks()).toEqual([true, true, true])
     expect(box(/^W16X26 · end · 0'-1 1\/4" away$/)).toBeChecked()
@@ -170,6 +249,7 @@ describe('Absent grids: the review', () => {
   it('snaps only the members left ticked, and hands over the edits from before for Undo', async () => {
     const backend = serve([absentGrid(members)])
     const { onSaved } = setup()
+    await unfold()
     await press('Review grid C')
     await userEvent.click(box(/^W12X26/))
     expect(screen.getByText('Unticked members stay where they are.')).toBeInTheDocument()
@@ -183,6 +263,7 @@ describe('Absent grids: the review', () => {
   it('cannot snap with none ticked', async () => {
     serve([absentGrid(members)])
     setup()
+    await unfold()
     await press('Review grid C')
     await press('Select none')
     expect(ticks()).toEqual([false, false, false])
@@ -196,6 +277,7 @@ describe('Absent grids: the review', () => {
   it('starts from the snapped members when they are changed', async () => {
     const backend = serve([absentGrid([{ ...beam, snapped: true }, both, column], { state: 'used' })])
     setup()
+    await unfold()
     await press('Change members of grid C')
     expect(ticks()).toEqual([true, false, false])
     await userEvent.click(box(/^HSS/))
@@ -206,6 +288,7 @@ describe('Absent grids: the review', () => {
   it('opens one grid at a time', async () => {
     serve([absentGrid(members), absentGrid([beam], { label: 'D' })])
     setup()
+    await unfold()
     await press('Review grid C')
     await press('Review grid D')
     expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Members to snap to grid D'])
@@ -216,6 +299,7 @@ describe('Absent grids: the review', () => {
   it('previews the grid and its ticked members on the drawing until it closes', async () => {
     serve([absentGrid(members)])
     const { drawing, rerender } = setup()
+    await unfold()
     await press('Review grid C')
     await userEvent.click(box(/^W12X26/))
     expect(drawing().preview).toContainEqual({ kind: 'line', a: [640, 300], b: [640, 1500] })
@@ -237,6 +321,7 @@ describe('Absent grids: the review', () => {
   it('lights a member while its row is hovered or focused, and no longer once the review closes', async () => {
     serve([absentGrid(members)])
     const { onHoverMember } = setup()
+    await unfold()
     await press('Review grid C')
     await userEvent.hover(box(/^W12X26/))
     expect(onHoverMember).toHaveBeenLastCalledWith('m2')
@@ -257,6 +342,7 @@ describe('Absent grids: Ignore, Offer again, Remove', () => {
   ] as const)('%s', async (name, state, action, label) => {
     const backend = serve([absentGrid(members, { state })])
     const { onSaved } = setup()
+    await unfold()
     if (state === 'ignored') await press('Ignored (1)')
     await press(name)
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ label, before: EDITS })))
@@ -267,6 +353,7 @@ describe('Absent grids: Ignore, Offer again, Remove', () => {
     serve([absentGrid(members)])
     refuse(409, 'page_processing', 'The page is being processed.')
     setup()
+    await unfold()
     await press('Ignore grid C')
     await waitFor(() => expect(toastStore.getSnapshot()).toEqual([expect.objectContaining({ tone: 'error', description: 'The page is being processed.' })]))
   })
@@ -277,13 +364,14 @@ describe('Absent grids: one change at a time', () => {
     serve([absentGrid(members)])
     setup()
     expect(screen.getByText(/Checking for grids/)).toBeInTheDocument()
-    expect(await screen.findByRole('region', { name: 'Not drawn on this plan' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: TITLE })).toBeInTheDocument()
     expect(screen.queryByText(/Checking for grids/)).toBeNull()
   })
 
   it('records each change against the page as the last save left it', async () => {
     serve([absentGrid(members), absentGrid([beam], { label: 'D' })])
     const { onSaved } = setup()
+    await unfold()
     await press('Ignore grid C')
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     await press('Ignore grid D')
@@ -294,6 +382,7 @@ describe('Absent grids: one change at a time', () => {
   it('saves nothing while another change to the page is saving, and shows it', async () => {
     const backend = serve([absentGrid(members), absentGrid([beam], { label: 'D', state: 'used' })])
     const { client } = setup()
+    await unfold()
     await press('Review grid C')
     let finish = () => {}
     const other = client.getMutationCache().build(client, { mutationKey: MEMBER_CHANGE, mutationFn: () => new Promise<void>((done) => (finish = done)) })
@@ -312,6 +401,7 @@ describe('Absent grids: one change at a time', () => {
     serve([absentGrid(members)])
     refuse(409, 'page_processing', 'The page is being processed.')
     setup()
+    await unfold()
     await press('Ignore grid C')
     await waitFor(() => expect(toastStore.getSnapshot()).toHaveLength(1))
     expect(button('Ignore grid C')).toHaveFocus()
@@ -323,6 +413,7 @@ describe('Absent grids: a refused save', () => {
     const backend = serve([absentGrid(members)])
     refuse(400, 'validation_error', 'Some fields are invalid.', { members: ['One of the members is not at grid C.'] })
     const { onSaved } = setup()
+    await unfold()
     await press('Review grid C')
     await userEvent.click(box(/^W12X26/))
     await press('Snap 2 members')
@@ -338,6 +429,7 @@ describe('Absent grids: a refused save', () => {
     const backend = serve([absentGrid(members)])
     refuse(400, 'validation_error', 'Some fields are invalid.', { label: ['Grid C can’t be offered here any more.'] })
     setup()
+    await unfold()
     await press('Review grid C')
     await userEvent.click(box(/^W12X26/))
     backend.list = []
@@ -354,6 +446,7 @@ describe('Absent grids: focus', () => {
   it('moves into the review, and back to the button of its row on Cancel', async () => {
     serve([absentGrid(members)])
     setup()
+    await unfold()
     await press('Review grid C')
     expect(review()).toHaveFocus()
     await press('Cancel')
@@ -363,6 +456,7 @@ describe('Absent grids: focus', () => {
   it('goes back to the button of its row after a save, which stays as the row changes', async () => {
     const backend = serve([absentGrid(members)])
     setup()
+    await unfold()
     await press('Review grid C')
     backend.list = [absentGrid(members.map((m) => ({ ...m, snapped: true })), { state: 'used' })]
     await press('Snap 3 members')
@@ -372,19 +466,21 @@ describe('Absent grids: focus', () => {
   it('goes to Review after Remove, not to the Ignore button that takes its place', async () => {
     const backend = serve([absentGrid(members, { state: 'used' })])
     setup()
+    await unfold()
     await screen.findByRole('button', { name: 'Remove grid C' })
     backend.list = [absentGrid(members)]
     await press('Remove grid C')
     expect(await screen.findByRole('button', { name: 'Review grid C' })).toHaveFocus()
   })
 
-  it('goes to the heading of the section when the row is gone', async () => {
+  it('goes to the header of the section when the row is gone', async () => {
     const backend = serve([absentGrid(members), absentGrid([beam], { label: 'D' })])
     setup()
+    await unfold()
     await screen.findByRole('button', { name: 'Ignore grid C' })
     backend.list = [absentGrid(members, { state: 'ignored' }), absentGrid([beam], { label: 'D' })]
     await press('Ignore grid C')
     await screen.findByRole('button', { name: 'Ignored (1)' })
-    expect(screen.getByRole('heading', { name: 'Not drawn on this plan' })).toHaveFocus()
+    expect(header()).toHaveFocus()
   })
 })

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { PageSection } from './PageSection'
 
@@ -57,6 +57,23 @@ describe('PageSection', () => {
       </PageSection>,
     )
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('leaves opening and closing to a parent that controls it', async () => {
+    const onToggle = vi.fn()
+    const section = (open: boolean) => (
+      <PageSection title="Flags" open={open} onToggle={onToggle}>
+        <p>Body</p>
+      </PageSection>
+    )
+    const { rerender } = render(section(false))
+    const toggle = screen.getByRole('button', { name: /Flags/ })
+    await userEvent.click(toggle)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    rerender(section(true))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('Body')).toBeVisible()
   })
 
   it('keeps the body mounted while closed, so typing in a form survives', async () => {
