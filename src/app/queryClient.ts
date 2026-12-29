@@ -6,6 +6,8 @@ import { notify } from '../components/feedback/toastStore'
 declare module '@tanstack/react-query' {
   interface Register {
     mutationMeta: { suppressErrorToast?: boolean; successMessage?: string }
+    // A query whose failure is expected at times says nothing when a background refresh fails.
+    queryMeta: { suppressErrorToast?: boolean }
   }
 }
 
@@ -31,7 +33,7 @@ export function createQueryClient() {
   const client = new QueryClient({
     queryCache: new QueryCache({
       onError: (error, query) => {
-        if (query.state.data !== undefined) {
+        if (query.state.data !== undefined && !query.meta?.suppressErrorToast) {
           notify.error('Could not refresh data', toApiError(error).message)
         }
       },

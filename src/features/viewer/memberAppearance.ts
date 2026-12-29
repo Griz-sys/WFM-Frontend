@@ -32,6 +32,7 @@ export const WARNING_LABELS: Record<string, string> = {
   scale_unconfirmed: 'Scale unconfirmed',
   column_by_leader: 'Column: height from levels',
   column_by_mark: 'Column: section from its mark in the column schedule',
+  column_by_size: 'Column: section from its drawn size, the one scheduled tube that size — check it',
   section_from_below: 'Column: section of the column below — check for a splice',
   column_joined: 'Column: one piece through the storeys above',
   column_on_below: 'Column: counted in the piece below',

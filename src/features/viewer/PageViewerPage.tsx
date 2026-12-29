@@ -274,6 +274,9 @@ export function PageViewerPage() {
     // The Grids tab, the grid hint on the drawing and the Tekla colours all read the export: plan
     // pages only, as the export is, fetched once the page has been read.
     enabled: planRead,
+    // Run again refreshes it before the page shows it running: the 409 then is expected, and
+    // the last export stays on screen ("Could not refresh data — Run the page first").
+    meta: { suppressErrorToast: true },
   })
   const exportedAxes = useMemo(() => (tekla.data ? parseExportedGrids(tekla.data.grids_csv) : []), [tekla.data])
   const teklaColours = useMemo(() => {
