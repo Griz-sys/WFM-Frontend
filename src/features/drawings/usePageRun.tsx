@@ -5,6 +5,7 @@ import { toApiError } from '../../api/errors'
 import { runPlan } from '../../api/processing'
 import type { DrawingPageListItem } from '../../api/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { isExtracted } from './pageState'
 import { isActiveJob } from './status'
 
 export interface PageRunAction {
@@ -43,7 +44,7 @@ export function usePageRun(page: DrawingPageListItem, canRun: boolean) {
 
   let action: PageRunAction | null = null
   if (canRun && page.thumbnail_status === 'ready' && !isActiveJob(job)) {
-    if (page.status === 'processed') action = { label: 'Run again', onClick: () => setConfirmRerun(true) }
+    if (isExtracted(page)) action = { label: 'Run again', onClick: () => setConfirmRerun(true) }
     else if (job?.status === 'failed') action = { label: 'Retry', onClick: () => mutation.mutate(false) }
     else if (page.status === 'pending' || page.status === 'failed') {
       action = { label: 'Run Plan', onClick: () => mutation.mutate(false) }
@@ -63,7 +64,7 @@ export function usePageRun(page: DrawingPageListItem, canRun: boolean) {
     >
       <p>
         The page is processed again and the new result replaces the current one. The previous result is kept in the
-        page’s history.
+        page’s history.{page.status === 'added' ? ' The page stays in the ABM, with the new result.' : ''}
       </p>
     </ConfirmDialog>
   )

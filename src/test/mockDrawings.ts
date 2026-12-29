@@ -1735,6 +1735,7 @@ export const drawingHandlers = [
       return err(409, 'review_in_progress', 'People have already reviewed or corrected members on this page. Running it again keeps their fixes and decisions on the same members, and shows what changed afterwards.')
     }
     const outcome = runOutcomes[page.page_number] ?? 'completed'
+    const inAbm = page.status === 'added' // stays in the ABM however the run ends
     const attempt = ++jobCounter
     const base = {
       id: crypto.randomUUID(),
@@ -1751,13 +1752,13 @@ export const drawingHandlers = [
     // A page's latest_job is a PageJob: the job without its run (the page shows that once, as
     // current_run). The run-plan response is the full ProcessingJob, run included.
     if (outcome === 'stay_processing') {
-      page.status = 'processing'
+      if (!inAbm) page.status = 'processing'
       const job = { ...base, status: 'processing', progress: 40, stage: 'Analysing page content' }
       page.latest_job = job as never
       return HttpResponse.json({ ...job, run: null }, { status: 202 })
     }
     if (outcome === 'failed') {
-      page.status = page.current_run ? 'processed' : 'failed'
+      if (!inAbm) page.status = page.current_run ? 'processed' : 'failed'
       const job = {
         ...base,
         status: 'failed',
@@ -1880,7 +1881,7 @@ export const drawingHandlers = [
             { id: crypto.randomUUID(), code: 'length_not_determined', severity: 'warning', message: 'Member labels were found, but their lengths are not measured yet.', bbox: null, member: null, run: run.id },
             { id: crypto.randomUUID(), code: 'scale_ambiguous', severity: 'warning', message: 'This page states more than one scale.', bbox: null, member: null, run: run.id },
           ]
-    page.status = 'processed'
+    if (!inAbm) page.status = 'processed'
     page.current_run = run as never
     const job = { ...base, status: outcome, progress: 100, stage: 'Done' }
     page.latest_job = job as never

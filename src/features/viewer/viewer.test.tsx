@@ -892,6 +892,38 @@ describe('Team feedback, 10 Dec 2026', () => {
     expect(await screen.findByRole('button', { name: 'Run extraction again' })).toBeInTheDocument()
   })
 
+  /** Opens page 1 afresh, already run and with the status given. */
+  async function openRunPage(status: 'reviewed' | 'added') {
+    const { project, page, unmount } = await openViewer()
+    await runPlan()
+    unmount()
+    Object.assign(page, { status })
+    renderApp(`/projects/${project.id}/pages/${page.id}`)
+    await screen.findByRole('heading', { level: 1, name: /^Page 1 of 3/ })
+    return page
+  }
+
+  it('runs a page in the ABM again from the top bar, and keeps it in the ABM', async () => {
+    const page = await openRunPage('added')
+    const firstRun = page.current_run!.id
+    await userEvent.click(await screen.findByRole('button', { name: 'Run extraction again' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Run page 1 again?' })
+    expect(within(dialog).getByText(/stays in the ABM/)).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Run again' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(page.current_run!.id).not.toBe(firstRun)
+    expect(page.status).toBe('added')
+    expect(await screen.findByRole('button', { name: 'Run extraction again' })).toBeInTheDocument()
+  })
+
+  it('offers to run a reviewed page again, without mentioning the ABM', async () => {
+    await openRunPage('reviewed')
+    await userEvent.click(await screen.findByRole('button', { name: 'Run extraction again' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Run page 1 again?' })
+    expect(within(dialog).queryByText(/stays in the ABM/)).not.toBeInTheDocument()
+  })
+
   it('pops up an alert on the run button when an older Steelo read the page', async () => {
     mockDrawings.outdate([1])
     await openViewer()

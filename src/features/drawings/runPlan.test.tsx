@@ -71,6 +71,17 @@ describe('Run extraction', () => {
     const card = await screen.findByRole('listitem', { name: 'Page 1' })
     expect(await within(card).findByText('Extracting…')).toBeInTheDocument()
     expect(within(card).getByRole('img', { name: 'In the ABM' })).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /Run extraction again/ })).not.toBeInTheDocument() // no double start
+  })
+
+  it.each(['processed', 'reviewed', 'added'] as const)('offers to run a page again when it is %s', async (status) => {
+    const project = mockProjects.create('Warehouse', OWNER)
+    mockBackend.startSession(OWNER)
+    await acceptUpload(project.id, new File(['%PDF-1.7 pages:1'], 'GA.pdf'))
+    Object.assign(mockDrawings.sets[0]!.pages[0]!, { status, thumbnail_status: 'ready' })
+    renderApp(`/projects/${project.id}`)
+    const card = await screen.findByRole('listitem', { name: 'Page 1' })
+    expect(await within(card).findByRole('button', { name: 'Run extraction again, Page 1' })).toBeInTheDocument()
   })
 
   it('shows a failure on the card and tries again', async () => {
