@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { invalidateGridOutputs } from './gridQueries'
 
 describe('what a grid change makes out of date', () => {
-  it('is the project grid table, the project export and the drawing pages’ exports, and nothing else', async () => {
+  it('is the project grid table, the project export, and the drawing pages’ exports and absent grids, and nothing else', async () => {
     const client = new QueryClient()
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     await invalidateGridOutputs(client, 'pr')
@@ -15,11 +15,12 @@ describe('what a grid change makes out of date', () => {
     expect(pages?.queryKey).toEqual(['drawing-page'])
   })
 
-  it('marks a page’s export stale but not its members, its issues or other projects’ tables', async () => {
+  it('marks a page’s export and its absent grids stale but not its members, its issues or other projects’ tables', async () => {
     const client = new QueryClient()
     const data = { ok: true }
     for (const key of [
       ['drawing-page', 'p1', 'tekla', 'r1'],
+      ['drawing-page', 'p1', 'absent-grids', 'r1'],
       ['drawing-page', 'p1', 'members', 'r1'],
       ['drawing-page', 'p1'],
       ['project-grids', 'pr'],
@@ -30,6 +31,7 @@ describe('what a grid change makes out of date', () => {
     await invalidateGridOutputs(client, 'pr')
     const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated
     expect(stale(['drawing-page', 'p1', 'tekla', 'r1'])).toBe(true)
+    expect(stale(['drawing-page', 'p1', 'absent-grids', 'r1'])).toBe(true)
     expect(stale(['project-grids', 'pr'])).toBe(true)
     expect(stale(['project-tekla', 'pr'])).toBe(true)
     expect(stale(['drawing-page', 'p1', 'members', 'r1'])).toBe(false)

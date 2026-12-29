@@ -112,6 +112,19 @@ describe('GridDialog on a label drawn more than once', () => {
 })
 
 describe('GridDialog on a label drawn once', () => {
+  it('says why the reference was refused', async () => {
+    const message = "Grid AA isn't drawn on this page: measure from a grid that is."
+    server.use(
+      http.post('*/api/v1/drawing-pages/:id/grids/', () =>
+        HttpResponse.json({ error: { code: 'validation_error', message: 'Some fields are invalid.', details: { reference: [message] }, request_id: 'r' } }, { status: 400 }),
+      ),
+    )
+    const a = line('A', 300)
+    const { dialog } = open([a], a)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save Grid' }))
+    expect(await within(dialog).findByText(message)).toBeInTheDocument()
+  })
+
   it('deletes by label, as before', async () => {
     const a = line('A', 300)
     const { dialog, onSaved } = open([a, line('1', 500)], a)

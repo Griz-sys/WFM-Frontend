@@ -1,9 +1,15 @@
-import { render, screen, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../../../api/errors'
 import type { GridLine, GridSpacing, PageTekla } from '../../../api/types'
+import { createTestQueryClient } from '../../../test/renderApp'
+import { server } from '../../../test/server'
+import { useAbsentGrids } from '../useAbsentGrids'
+import { AbsentGrids } from './AbsentGrids'
 import { GridsPanel } from './GridsPanel'
 
 const HEADER = 'index,direction,values,labels,angle_deg,origin_x_mm,origin_y_mm'
@@ -107,6 +113,53 @@ describe('Grids panel: all spacings', () => {
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()
     expect(screen.getByRole('table', { name: 'X grids' })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: 'All spacings' })).toBeNull()
+  })
+})
+
+describe('Grids panel: grids the plan does not draw', () => {
+  const URL = '*/api/v1/drawing-pages/p1/absent-grids/'
+
+  function Absent() {
+    const absent = useAbsentGrids({ pageId: 'p1', runId: 'r1', enabled: true, shown: true, onSaved: vi.fn() })
+    return <AbsentGrids absent={absent} canEdit onHoverMember={vi.fn()} />
+  }
+  const section = (
+    <QueryClientProvider client={createTestQueryClient()}>
+      <Absent />
+    </QueryClientProvider>
+  )
+
+  it('has no section for them when there are none', async () => {
+    const asked = vi.fn()
+    server.use(http.get(URL, () => (asked(), HttpResponse.json({ reason: null, grids: [] }))))
+    setup({ absent: section })
+    await waitFor(() => expect(asked).toHaveBeenCalled())
+    expect(screen.queryByRole('region', { name: /^Not drawn on this plan/ })).toBeNull()
+    expect(screen.getByRole('table', { name: 'Grids' })).toBeInTheDocument()
+  })
+
+  it('leaves the tables usable when they could not be loaded', async () => {
+    server.use(http.get(URL, () => HttpResponse.json({ error: { code: 'forbidden', message: 'No access.', details: {} } }, { status: 403 })))
+    const { onSelect } = setup({
+      absent: (
+        <QueryClientProvider client={createTestQueryClient()}>
+          <Absent />
+        </QueryClientProvider>
+      ),
+    })
+    expect(await within(await screen.findByRole('region', { name: 'Not drawn on this plan' })).findByRole('alert')).toHaveTextContent('No access.')
+    await userEvent.click(within(screen.getByRole('table', { name: 'Grids' })).getByRole('button', { name: 'B' }))
+    expect(onSelect).toHaveBeenCalledWith('B')
+  })
+
+  it('marks the row of one that was added, in every table', async () => {
+    setup({ runGrids: ['1', '2', '3', 'A', 'B', 'X1', 'X2'].map((l) => drawn(l, { absent: l === '2' })) })
+    const all = within(screen.getByRole('table', { name: 'Grids' }))
+    expect(all.getByRole('button', { name: '2' }).closest('tr')).toHaveTextContent('Not drawn here')
+    expect(all.getAllByText('Not drawn here')).toHaveLength(1)
+    await showing('X grids')
+    expect(rowOf('2')).toHaveTextContent('Not drawn here')
+    expect(rowOf('1')).not.toHaveTextContent('Not drawn here')
   })
 })
 
@@ -326,7 +379,7 @@ describe('Grids panel: printed or scaled', () => {
     expect(screen.queryByRole('button', { name: /^Use the scaled/ })).toBeNull()
   })
 
-  it('switches a spacing that follows the print to the drawn value, to the inch as it is exported', async () => {
+  it('switches a spacing that follows the print to the drawn value, rounded to the inch', async () => {
     const { onEdit } = setup({ printed: [printed(['1', '2'], 5791.2, "19'-0\"", { drawn_mm: 5000 })] })
     await userEvent.click(screen.getByRole('button', { name: "Use the scaled 16'-5\" for grid 2 from grid 1" }))
     expect(onEdit).toHaveBeenCalledWith('2', { reference: '1', distanceMm: 197 * 25.4 })

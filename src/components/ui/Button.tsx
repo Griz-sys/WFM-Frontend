@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 
 import { Spinner } from '../feedback/Spinner'
 
@@ -6,6 +6,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger'
   /** Shows a spinner, disables the button and announces the busy state. */
   loading?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 export function Button({

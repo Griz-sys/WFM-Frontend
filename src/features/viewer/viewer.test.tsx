@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 
+import { absentGrid, absentMember } from '../../test/absentGrid'
 import { mockBackend } from '../../test/mockBackend'
 import { acceptUpload, mockDrawings } from '../../test/mockDrawings'
 import { mockProjects } from '../../test/mockProjects'
@@ -591,6 +592,127 @@ describe('Page workspace', () => {
     mockBackend.startSession(OWNER)
     renderApp(`/projects/${project.id}/pages/00000000-0000-0000-0000-000000000000`)
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  })
+})
+
+describe('Grids the plan does not draw', () => {
+  const EARLIER = { grids: [], deleted: ['9'], absent_ignored: ['Z'] }
+
+  const unfold = async () => userEvent.click(await screen.findByRole('button', { name: /^Not drawn on this plan/ }))
+
+  /** Opens the review of grid C, where the first two members of a run page end. */
+  async function openAbsentGrid() {
+    const view = await openViewer()
+    ;(view.page as { grid_edits: unknown }).grid_edits = EARLIER
+    await runPlan()
+    const [first, second] = mockDrawings.members(view.page.id)
+    mockDrawings.offerAbsentGrids(view.page.id, [absentGrid([absentMember(first!.id), absentMember(second!.id, { designation: 'W12X26' })])])
+    await userEvent.click(tab('Grids'))
+    await unfold()
+    await userEvent.click(await screen.findByRole('button', { name: 'Review grid C' }))
+    const lit = () => [...view.container.querySelectorAll('.member-overlay [data-lit]')].map((m) => m.getAttribute('data-member-id'))
+    const previewed = () => view.container.querySelectorAll('.ghost-overlay__line').length
+    return { ...view, first: first!, second: second!, lit, previewed }
+  }
+
+  it('snaps the ticked members as one step, and Undo puts back the earlier grid edits', async () => {
+    const put: unknown[] = []
+    server.use(
+      http.put('*/api/v1/drawing-pages/:id/grids/', async ({ request }) => {
+        put.push(await request.clone().json())
+      }),
+    )
+    const { container, first, second, lit, previewed } = await openAbsentGrid()
+    expect(lit()).toEqual([first.id, second.id])
+    expect(previewed()).toBe(1)
+    expect(container.querySelector('[data-placing]')).toBeNull()
+    await userEvent.click(screen.getByRole('checkbox', { name: /^W12X26/ }))
+    expect(lit()).toEqual([first.id])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Snap 1 member' }))
+    expect(await screen.findByText(/1 of 2 members snapped/)).toBeInTheDocument()
+    expect(lit()).toEqual([])
+    expect(previewed()).toBe(0)
+    await waitFor(() => expect(container.querySelector('.grid-overlay [data-absent="true"] title')).toHaveTextContent('Grid C. Not drawn on this plan: placed from other plans'))
+    expect(container.querySelector('.grid-overlay [data-absent="true"]')).toHaveAttribute('data-confirmed', 'true')
+    const row = (await within(screen.getByRole('table', { name: 'Grids' })).findByRole('button', { name: 'C' })).closest('tr')!
+    expect(row).toHaveTextContent('Not drawn here')
+    expect(screen.getByRole('button', { name: /^Undo/ })).toHaveAttribute('aria-label', 'Undo: Grid “C” added, 1 member snapped to it (Ctrl+Z)')
+
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(await screen.findByText(/2 members end here/)).toBeInTheDocument()
+    expect(put).toEqual([expect.objectContaining({ grid_edits: EARLIER })])
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled()
+  })
+
+  it('records a change made after an Undo against what the Undo saved, before the page is read again', async () => {
+    const put: unknown[] = []
+    let held = false
+    let release = () => {}
+    const gate = new Promise<void>((done) => (release = done))
+    server.use(
+      http.put('*/api/v1/drawing-pages/:id/grids/', async ({ request }) => {
+        put.push(await request.clone().json())
+        // the page is not read again until released
+        held = true
+      }),
+      http.get('*/api/v1/drawing-pages/:id/', async () => {
+        if (held) await gate
+      }),
+    )
+    await openAbsentGrid()
+    await userEvent.click(screen.getByRole('button', { name: 'Snap 2 members' }))
+    await screen.findByText(/2 of 2 members snapped/)
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Ignore grid C' }))
+    await screen.findByRole('button', { name: 'Ignored (1)' })
+    held = false
+    release()
+    await userEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    await waitFor(() => expect(put).toHaveLength(2))
+    expect(put[1]).toEqual(expect.objectContaining({ grid_edits: EARLIER }))
+  })
+
+  it('asks once for the list and once for the export after a save', async () => {
+    const asked: string[] = []
+    const { container } = await openAbsentGrid()
+    await screen.findByRole('table', { name: 'Grids' })
+    server.events.on('request:start', ({ request }) => {
+      const what = /\/(absent-grids|tekla)\/$/.exec(request.url)?.[1]
+      if (what && request.method === 'GET') asked.push(what)
+    })
+    onTestFinished(() => server.events.removeAllListeners())
+    await userEvent.click(screen.getByRole('button', { name: 'Snap 2 members' }))
+    expect(await screen.findByText(/2 of 2 members snapped/)).toBeInTheDocument()
+    await waitFor(() => expect(container.querySelector('.grid-overlay [data-absent="true"]')).not.toBeNull())
+    expect(asked.toSorted()).toEqual(['absent-grids', 'tekla'])
+  })
+
+  it('takes the preview off the drawing when another tab is opened', async () => {
+    const { lit, previewed } = await openAbsentGrid()
+    expect(previewed()).toBe(1)
+    await userEvent.click(tab('Members'))
+    expect(previewed()).toBe(0)
+    expect(lit()).toEqual([])
+    await userEvent.click(tab('Grids'))
+    await unfold()
+    expect(await screen.findByRole('button', { name: 'Review grid C' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('asks for the list again after a member is changed on the page', async () => {
+    const asked = vi.fn()
+    server.events.on('request:start', ({ request }) => {
+      if (request.url.endsWith('/absent-grids/')) asked()
+    })
+    onTestFinished(() => server.events.removeAllListeners())
+    await openAbsentGrid()
+    expect(asked).toHaveBeenCalledTimes(1)
+    await userEvent.click(tab('Members'))
+    await userEvent.click(rowButton(1))
+    await userEvent.keyboard('{Delete}')
+    await waitFor(() => expect(memberRows()).toHaveLength(2))
+    await userEvent.click(tab('Grids'))
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
   })
 })
 

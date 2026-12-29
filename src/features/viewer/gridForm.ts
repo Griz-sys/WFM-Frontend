@@ -122,12 +122,13 @@ export function slopeGroups(grids: GridLine[]) {
 }
 
 /** The grids a new grid can be measured from: those of its own orientation as seen, or for a
- *  diagonal those of its group (the same slope). Never itself, a grid labelled as the form is, or an arc. */
+ *  diagonal those of its group (the same slope). Never itself, a grid labelled as the form is, an arc,
+ *  or a grid the page doesn't draw, which the server refuses to measure from. */
 export function referencesFor(grids: GridLine[], form: GridForm, editing: string | null, rotation: number): GridLine[] {
   const diagonal = form.orientation === 'diagonal'
   const groupSlope = form.group ? Number(form.group) : null
   return grids.filter((g) => {
-    if (g.label === editing || g.label === form.label || g.arc) return false
+    if (g.label === editing || g.label === form.label || g.arc || g.absent) return false
     if (!diagonal) return seenOrientation(kindOf(g), rotation) === form.orientation
     const slope = slopeOf(g)
     return groupSlope !== null && slope !== null && kindOf(g) === 'diagonal' && Math.abs(slope - groupSlope) <= SLOPE_TOLERANCE
@@ -151,6 +152,16 @@ function offsetFrom(orientation: Orientation, ref: GridLine, point: [number, num
   return (px - ax) * nx + (py - ay) * ny
 }
 
+// a PDF point is less than a real inch on a sheet whose ratio is below this
+const FINE_SCALE_RATIO = 72
+
+/** Real millimetres of a distance measured on the sheet (PDF points), rounded to what the drawing's
+ *  scale supports: to 1/16" when the ratio is below ``FINE_SCALE_RATIO``, and to 1/8" otherwise. */
+export function measuredMm(points: number, scaleRatio: number): number {
+  const step = scaleRatio < FINE_SCALE_RATIO ? 1 / 16 : 1 / 8
+  return Math.round((points * scaleRatio) / 72 / step) * step * MM_PER_INCH
+}
+
 /** 3213.1 → 10' 6 1/2" to the nearest 1/16"; '' when it rounds to nothing (what the distance field takes). */
 export function distanceText(mm: number): string {
   const text = signedFeetInchesSixteenths(String(mm))
@@ -171,7 +182,7 @@ export function measuredFrom(
   return {
     ...form,
     reference: ref.label,
-    distance: scaleRatio ? distanceText((Math.abs(offset) * scaleRatio * MM_PER_INCH) / 72) : '',
+    distance: scaleRatio ? distanceText(measuredMm(Math.abs(offset), scaleRatio)) : '',
     direction: offset < 0 ? '-' : '+',
   }
 }
@@ -225,14 +236,22 @@ function groupOf(grids: GridLine[], slope: number | null): string {
   return group ? String(group.slope) : ''
 }
 
-/** What the dialog opens with: a new grid at the point (measured from the closest grid), or the
- *  grid being edited (as seen), measured the same way unless it already has a reference. */
-export function initialForm(page: DrawingPage, grids: GridLine[], editing: string | null, point?: [number, number]): GridForm {
+/** What the dialog opens with: a new grid at the point (measured from the closest grid of its
+ *  ``orientation``), or the grid being edited (as seen, in its own orientation), measured the same
+ *  way unless it already has a reference. */
+export function initialForm(
+  page: DrawingPage,
+  grids: GridLine[],
+  editing: string | null,
+  point?: [number, number],
+  orientation: Orientation = 'vertical',
+): GridForm {
   const blank = BLANK_GRID_FORM
   const rotation = page.rotation
   const scaleRatio = page.current_run?.scale_ratio ?? null
   if (!editing) {
-    return point ? withNearestReference(blank, { grids, point, editing, rotation, scaleRatio }) : blank
+    const added = { ...blank, orientation }
+    return point ? withNearestReference(added, { grids, point, editing, rotation, scaleRatio }) : added
   }
   // A diagonal is measured within its slope group, so it opens in the group its own slope matches.
   const measured = (form: GridForm, slope: number | null): GridForm => {

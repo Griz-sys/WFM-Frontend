@@ -14,7 +14,7 @@ const line = (label: string, x1: number, y1: number, x2: number, y2: number): Gr
   orientation: x1 === x2 ? 'vertical' : 'horizontal',
   drawn: true,
   bubbles: [],
-  person: false,
+  person: false, absent: false,
   secondary: false,
   reference: '',
   distance_text: '',

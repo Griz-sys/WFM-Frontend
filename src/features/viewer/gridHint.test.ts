@@ -15,6 +15,7 @@ const grid = (label: string, orientation: GridLine['orientation'], x1: number, y
   drawn: true,
   bubbles: [],
   person: false,
+  absent: false,
   secondary: false,
   reference: '',
   distance_text: '',
@@ -69,6 +70,11 @@ describe('gridHint', () => {
     expect(gridHint('S', { grids: stub, rotation: 0, scaleRatio: 96, axes: [] })?.note).toBe('Only a stub is drawn; its position is inferred')
     const carried = [grid('K', 'vertical', 36, 0, 36, 20, { from_page: 3, reference: 'J', distance_text: '10\'-0"' })]
     expect(gridHint('K', { grids: carried, rotation: 0, scaleRatio: 96, axes: [] })?.note).toBe('10\'-0" from J, typed on page 3')
+  })
+
+  it('says that an absent grid is not drawn on the plan, not that a stub of it is', () => {
+    const absent = [grid('C', 'vertical', 36, 0, 36, 20, { drawn: false, person: true, absent: true, reference: 'B', distance_text: '30\'-0"' })]
+    expect(gridHint('C', { grids: absent, rotation: 0, scaleRatio: 96, axes: [] })?.note).toBe('Not drawn on this plan: placed from other plans')
   })
 
   it('prefers the real grid to a secondary line with the same label', () => {

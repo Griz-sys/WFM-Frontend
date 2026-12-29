@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 
 import { toApiError } from '../../api/errors'
@@ -9,6 +9,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { Dialog } from '../../components/ui/Dialog'
 import { FormAlert, SelectField, TextField } from '../../components/ui/Field'
 import { NO_ERRORS, toFormErrors, type FormErrors } from '../../lib/formErrors'
+import { MEMBER_CHANGE } from '../review/useMemberCache'
 import { measuredFrom, referencesFor, repeatedLine, seenDirection, seenOrientation, seenSlope, slopeGroups, withNearestReference, type GridForm } from './gridForm'
 
 interface GridDialogProps {
@@ -58,7 +59,11 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
   // the drawn line meant, when the label names several (person-placed lines go by their label)
   const at: LineEnds | undefined = repeated.clicked && !repeated.clicked.person ? line : undefined
 
+  const queryClient = useQueryClient()
+  // another change to the page saving: one sent now would record its Undo from before it
+  const busy = useIsMutating({ mutationKey: MEMBER_CHANGE }) > 0
   const save = useMutation({
+    mutationKey: MEMBER_CHANGE,
     mutationFn: ({ action, discardReview }: { action: GridAction; discardReview?: boolean }) => {
       // The form is the sheet as seen; the page keeps its grids in PDF terms (``gridForm``).
       const grid: PageGridInput = {
@@ -84,7 +89,8 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
       )
     },
     meta: { suppressErrorToast: true },
-    onSuccess: (_, { action }) => {
+    onSuccess: (saved, { action }) => {
+      queryClient.setQueryData(['drawing-page', page.id], saved)
       const label = action === 'delete' || action === 'pick' ? editing : form.label.trim()
       const done = { add: 'added', edit: 'updated', delete: 'deleted', pick: 'set to this line' }[action]
       const which =
@@ -103,13 +109,17 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
     },
   })
   const action = editing ? 'edit' : 'add'
+  const send = (change: { action: GridAction; discardReview?: boolean }) => {
+    if (!queryClient.isMutating({ mutationKey: MEMBER_CHANGE })) save.mutate(change)
+  }
+  const waiting = (busy && !save.isPending) || undefined
 
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!form.label.trim()) return setErrors({ fields: { label: ['Enter the grid label.'] }, form: null })
     if (diagonal && groupSlope === null && !form.slope.trim())
       return setErrors({ fields: { slope: ['Give the slope, pick two points, or choose a diagonal group.'] }, form: null })
-    save.mutate({ action })
+    send({ action })
   }
 
   const pill = (value: string, label: string, current: string, onPick: () => void) => (
@@ -138,7 +148,7 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
                 Saving or deleting changes this line only.
               </p>
               {!repeated.isReal && (
-                <Button onClick={() => save.mutate({ action: 'pick' })} loading={save.isPending && save.variables?.action === 'pick'}>
+                <Button aria-disabled={waiting} onClick={() => send({ action: 'pick' })} loading={save.isPending && save.variables?.action === 'pick'}>
                   Use this line as grid {editing}
                 </Button>
               )}
@@ -189,6 +199,7 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
             value={form.reference}
             onChange={(e) => onForm(measuredFrom(form, grids.find((g) => g.label === e.target.value), point, rotation, scaleRatio))}
             options={[{ value: '', label: '—' }, ...references.map((g) => ({ value: g.label, label: g.label }))]}
+            error={errors.fields.reference}
           />
           {form.reference && (
             <>
@@ -207,7 +218,7 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
             </>
           )}
           <div className="button-row">
-            <Button type="submit" variant="primary" loading={save.isPending && (save.variables?.action === 'add' || save.variables?.action === 'edit')}>
+            <Button type="submit" variant="primary" aria-disabled={waiting} loading={save.isPending && (save.variables?.action === 'add' || save.variables?.action === 'edit')}>
               {editing ? 'Save Grid' : 'Add Grid'}
             </Button>
             {diagonal && <Button onClick={onPickSlope}>Pick Points for Slope</Button>}
@@ -231,9 +242,9 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
         }
         confirmLabel={removeAll ? 'Delete all lines' : at ? 'Delete this line' : 'Delete grid'}
         tone="danger"
-        pending={save.isPending}
+        pending={busy}
         error={save.error && !reviewWarning ? toApiError(save.error).message : null}
-        onConfirm={() => save.mutate({ action: 'delete' })}
+        onConfirm={() => send({ action: 'delete' })}
         onCancel={() => {
           setConfirmDelete(false)
           setRemoveAll(false)
@@ -258,8 +269,8 @@ export function GridDialog({ page, grids, point, editing, line, form, onForm, hi
         title="This page has review work"
         confirmLabel="Run again, keeping fixes"
         tone="danger"
-        pending={save.isPending}
-        onConfirm={() => save.mutate({ action: save.variables?.action ?? action, discardReview: true })}
+        pending={busy}
+        onConfirm={() => send({ action: save.variables?.action ?? action, discardReview: true })}
         onCancel={() => {
           setReviewWarning(null)
           save.reset()

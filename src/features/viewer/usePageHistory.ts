@@ -92,7 +92,8 @@ export function usePageHistory({ pageId, enabled, members, cache, onStep }: Page
       case 'grids': {
         const page = await queryClient.fetchQuery({ queryKey: ['drawing-page', pageId], queryFn: () => getPage(pageId), staleTime: 0 })
         const edits = gridEditsOf(page.grid_edits)
-        await setPageGridEdits(pageId, step.edits)
+        // kept, so the next change records its Undo from this and not from the page read above
+        queryClient.setQueryData(['drawing-page', pageId], await setPageGridEdits(pageId, step.edits))
         return { after: { ...step, edits } }
       }
       case 'columns':
@@ -157,8 +158,9 @@ export function usePageHistory({ pageId, enabled, members, cache, onStep }: Page
   }, [enabled])
 
   return {
-    /** Adds a change just made. Nothing is left to redo after it. */
-    record: (step: PageStep) => change(pageId, (s) => ({ past: [...s.past, step], future: [] })),
+    /** Adds a change just made, on this page unless ``id`` names the one it was saved on. Nothing
+     *  is left to redo after it. */
+    record: (step: PageStep, id: string = pageId) => change(id, (s) => ({ past: [...s.past, step], future: [] })),
     undo: () => run(false),
     redo: () => run(true),
     /** The change that Undo would take back now. */

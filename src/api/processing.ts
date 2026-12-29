@@ -1,6 +1,6 @@
 import { apiClient } from './client'
 import type { components } from './schema'
-import type { DrawingPage, ProcessingJob, SimilarColumnsJob } from './types'
+import type { AbsentGridChange, AbsentGrids, DrawingPage, ProcessingJob, SimilarColumnsJob } from './types'
 
 type Schemas = components['schemas']
 
@@ -218,6 +218,12 @@ export interface PageGridRecord {
   replaces: string | null
   /** The ends of the drawn line replaced, when its label names several lines. */
   replaces_at?: LineEnds | null
+  /** Not drawn on this plan: placed from the project's other plans. */
+  absent?: boolean
+  /** The extent of an absent grid's line: that of the grid it is measured from. */
+  span?: [number, number]
+  /** The lines of the members left unticked when an absent grid was snapped to. */
+  off?: LineEnds[]
 }
 
 /** [x1, y1, x2, y2] of a grid line, PDF points: names one line of a label drawn more than once. */
@@ -229,6 +235,8 @@ export interface PageGridEdits {
   deleted: (string | { label: string; at: LineEnds })[]
   /** The line a person picked as the real grid of a repeated label. */
   primary?: Record<string, LineEnds>
+  /** Labels of absent grids a person chose not to be offered on this page. */
+  absent_ignored?: string[]
 }
 
 /** Add a grid, edit one (drawn or added), delete one, or pick which line of a repeated label is
@@ -242,6 +250,19 @@ export async function changePageGrid(
     ...change,
     discard_review: options.discardReview ?? false,
   })
+  return data
+}
+
+/** The project's grids this plan doesn't draw though members end there, with those members. */
+export async function getAbsentGrids(pageId: string): Promise<AbsentGrids> {
+  const { data } = await apiClient.get<AbsentGrids>(`/api/v1/drawing-pages/${pageId}/absent-grids/`)
+  return data
+}
+
+/** Adds an absent grid and snaps ``members`` to it (``snap``), stops offering it on this page
+ *  (``ignore``), or takes either back (``reset``). ``snap`` without members is refused. */
+export async function changeAbsentGrid(pageId: string, change: AbsentGridChange): Promise<DrawingPage> {
+  const { data } = await apiClient.post<DrawingPage>(`/api/v1/drawing-pages/${pageId}/absent-grids/`, change)
   return data
 }
 
@@ -264,6 +285,8 @@ export function gridEditsOf(raw: unknown): PageGridEdits {
   const edits: PageGridEdits = { grids: value.grids ?? [], deleted: value.deleted ?? [] }
   // kept, so undo and redo don't drop a person's pick
   if (value.primary && Object.keys(value.primary).length) edits.primary = value.primary
+  // kept, so undoing a later grid change does not offer an ignored grid again
+  if (value.absent_ignored?.length) edits.absent_ignored = value.absent_ignored
   return edits
 }
 

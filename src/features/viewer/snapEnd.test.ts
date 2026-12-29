@@ -4,7 +4,7 @@ import type { ExtractedMember, GridLine } from '../../api/types'
 import { endAtLength, snapEnd } from './snapEnd'
 
 const grid = (label: string, x1: number, y1: number, x2: number, y2: number): GridLine =>
-  ({ label, x1, y1, x2, y2, angle: 0, orientation: x1 === x2 ? 'vertical' : 'horizontal', drawn: true, bubbles: [], person: false, secondary: false, reference: '', distance_text: '' }) as GridLine
+  ({ label, x1, y1, x2, y2, angle: 0, orientation: x1 === x2 ? 'vertical' : 'horizontal', drawn: true, bubbles: [], person: false, absent: false, secondary: false, reference: '', distance_text: '' }) as GridLine
 
 const member = (id: string, geometry: number[][], designation = 'W16X26') => ({ id, designation, geometry }) as ExtractedMember
 

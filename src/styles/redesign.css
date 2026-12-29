@@ -326,6 +326,8 @@ button.pin { cursor: pointer; }
 .stage-col { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .stage-col > .stage { flex: 1; min-height: 0; border-radius: var(--radius-lg); box-shadow: var(--neu-inset); border: 0; }
 .stage-col .stage__notice { bottom: 70px; }
+/* The sheet is white in both themes, so what is drawn on it keeps the light theme's colours. */
+.ghost-overlay, .member-shape[data-lit] { --color-manual: #6d28d9; --color-primary: #1d4ed8; }
 .ghost-overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 3; }
 .ghost-overlay__line { stroke: var(--color-manual); stroke-width: 3; stroke-dasharray: 6 4; fill: none; vector-effect: non-scaling-stroke; }
 .ghost-overlay__grid { stroke: var(--color-primary); stroke-width: 2; stroke-dasharray: 10 6; vector-effect: non-scaling-stroke; }
@@ -341,6 +343,9 @@ button.pin { cursor: pointer; }
 .member-shape--line { fill: none; stroke-width: 5; stroke-linecap: round; stroke-opacity: 0.75; }
 .member-shape[data-picked] { stroke: #ea580c; fill: rgb(234 88 12 / 35%); stroke-dasharray: none; }
 .member-shape--line[data-picked] { fill: none; }
+.member-shape[data-lit] { stroke: var(--color-manual); stroke-width: 4; stroke-dasharray: none; stroke-opacity: 1; }
+/* Wider again, to single the hovered one out of a review whose members all start lit. */
+.member-shape[data-lit][data-hovered] { stroke-width: 7; }
 .flag-mark { pointer-events: none; }
 .flag-mark circle { fill: var(--state-look); }
 .flag-mark text { fill: #fff; font: 700 11px Inter, system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
@@ -472,6 +477,27 @@ button.pin { cursor: pointer; }
   .statusbar__left { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .tswitch i, .tswitch i::after { transition: none; } }
+
+/* The Grids tab: the project's grids this plan leaves out, and the review of their members */
+.absent-grids { flex: none; display: flex; flex-direction: column; gap: 8px; font-size: 0.875rem; }
+.absent-grids ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.absent-grids ul[hidden] { display: none; }
+.absent-grids p { margin: 0; }
+.absent-grids__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.absent-grids__acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.absent-grids__acts .button { min-height: 32px; padding: 0 var(--space-3); font-size: 0.82rem; }
+.absent-grids__ignored { align-self: flex-start; min-height: 24px; }
+/* Looks disabled but keeps its focus: a change waits while another is saving. */
+.button[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
+.absent-review { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius); box-shadow: var(--neu-inset-sm); }
+.absent-review:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+.absent-review__all { display: flex; gap: 16px; }
+.absent-review__all button { min-height: 24px; }
+.absent-review ul { gap: 2px; max-height: 40vh; overflow-y: auto; }
+.absent-review li { padding: 4px; border-radius: 6px; }
+.absent-review li:hover, .absent-review li:focus-within { background: var(--color-surface-raised); }
+.absent-review .checkbox { white-space: normal; }
+.absent-review .checkbox .muted { font-weight: 400; }
 
 /* The scale, a field of the Grids tab: green when settled, amber when it is to be checked */
 /* The Grids tab's first row: the scale and its edit button, then Add grids at the end */

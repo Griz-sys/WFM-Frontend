@@ -85,6 +85,11 @@ export type DimensionLine = Schemas['DimensionLine']
 export type GridPoint = Schemas['GridPoint']
 /** The spacing between two grid lines as the drawing prints it, checked against its scale. */
 export type GridSpacing = Schemas['GridSpacing']
+/** The project's grids a plan doesn't draw though its members end there. */
+export type AbsentGrids = Schemas['AbsentGrids']
+export type AbsentGrid = Schemas['AbsentGrid']
+export type AbsentGridMember = Schemas['AbsentGridMember']
+export type AbsentGridChange = Schemas['AbsentGridChangeRequest']
 export type JobStatus = Schemas['JobStatusEnum']
 export type PageKind = Schemas['PageKindEnum']
 
