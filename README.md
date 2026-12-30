@@ -83,3 +83,8 @@ With the flag, `/api/v1/auth/` calls go to the page's own origin and `vercel.jso
 them to the staging API, so the cookie is first-party. All other calls (including uploads,
 which a proxy might size-limit) still go straight to `VITE_API_BASE_URL`. Leave the flag unset
 where the frontend is a sibling subdomain of the API (e.g. `steelo.staging.steel.study`).
+
+## License
+
+© 2026-present VeCube. All Rights Reserved. Proprietary and confidential.
+See [LICENSE](LICENSE) for details.
